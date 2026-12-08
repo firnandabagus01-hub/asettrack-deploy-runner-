@@ -32,7 +32,8 @@ async function main() {
   const response=await fetch("https://api.github.com/repos/"+owner+"/"+releaseRepo+"/releases?per_page=100",{headers});
   if (!response.ok) throw new Error("GitHub Releases API failed: HTTP "+response.status+" "+(await response.text()).slice(0,300));
   const releases=await response.json();
-  const candidates=releases.filter(r=>!r.draft&&!r.prerelease&&parseTag(r.tag_name));
+  // Ignore experimental build-suffixed tags; only canonical Group releases may become current or appear in history.
+  const candidates=releases.filter(r=>!r.draft&&!r.prerelease&&parseTag(r.tag_name)?.canonical);
   if (!candidates.length) throw new Error("No stable Group release found.");
   candidates.sort(compare);
   const release=candidates[candidates.length-1], parsed=parseTag(release.tag_name), version=parsed.versionName;
@@ -63,7 +64,10 @@ async function main() {
     packageName:"com.palapa.toserba.group",tag:r.tag_name,version:parseTag(r.tag_name).versionName,
     releaseDate:r.published_at||"",notes:r.body||r.name||"Pembaruan AsetTrack Group."
   }));
-  const notes=String(release.body||("AsetTrack Group "+release.tag_name))
+  const samePublishedApk = code===oldCode && String(current.sha256).toLowerCase()===digest.toLowerCase();
+  const notes=String(samePublishedApk && current.releaseNotes
+      ? current.releaseNotes
+      : (release.body||("AsetTrack Group "+release.tag_name)))
     .replace(/\$\s*\{\s*VERSION_NAME\s*\}/g,version).replace(/\$\s*\{\s*VERSION_CODE\s*\}/g,String(code))
     .replace(/\{\s*VERSION_NAME\s*\}/g,version).replace(/\{\s*VERSION_CODE\s*\}/g,String(code));
   if (/\$?\s*\{\s*VERSION_(?:NAME|CODE)\s*\}/i.test(notes)) throw new Error("Unresolved version placeholder in release notes.");

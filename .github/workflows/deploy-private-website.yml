@@ -2,8 +2,6 @@ name: AsetTrack Website — Private Source Runner
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '17 4 * * *'
   repository_dispatch:
     types: [android_release_published]
 

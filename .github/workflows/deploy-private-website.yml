@@ -61,6 +61,16 @@ jobs:
           test -f firebase.emulator.json
           test -f scripts/validate-release.js
 
+      - name: Validate runner and notification worker JavaScript
+        run: |
+          set -euo pipefail
+          node --check scripts/sync-group-release-manifest.mjs
+          node --check source/notification-worker/check-apk-release.mjs
+
+      - name: Prepare APK notification worker before production deploy
+        working-directory: source/notification-worker
+        run: npm install --no-audit --no-fund
+
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
@@ -182,10 +192,7 @@ jobs:
         working-directory: source/notification-worker
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA }}
-        run: |
-          set -euo pipefail
-          npm install --no-audit --no-fund
-          npm run check-apk-release
+        run: npm run check-apk-release
 
       - name: Report deployed source identity
         if: success()

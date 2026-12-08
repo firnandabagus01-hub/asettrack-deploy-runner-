@@ -41,6 +41,14 @@ jobs:
             console.log("Firebase service-account identity verified for palapa-toserba.");
           '
 
+      - name: Checkout public runner tools
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/asettrack-deploy-runner-
+          ref: main
+          path: runner
+          persist-credentials: false
+
       - name: Checkout private AsetTrack-Web main
         uses: actions/checkout@v5
         with:
@@ -49,6 +57,13 @@ jobs:
           token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
           path: source
           persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: source/package-lock.json
 
       - name: Record exact private source commit
         working-directory: source
@@ -64,19 +79,12 @@ jobs:
       - name: Validate runner and notification worker JavaScript
         run: |
           set -euo pipefail
-          node --check scripts/sync-group-release-manifest.mjs
+          node --check runner/scripts/sync-group-release-manifest.mjs
           node --check source/notification-worker/check-apk-release.mjs
 
       - name: Prepare APK notification worker before production deploy
         working-directory: source/notification-worker
         run: npm install --no-audit --no-fund
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: source/package-lock.json
 
       - name: Install dependencies
         working-directory: source
@@ -139,7 +147,7 @@ jobs:
         working-directory: source
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node ../scripts/sync-group-release-manifest.mjs
+        run: node ../runner/scripts/sync-group-release-manifest.mjs
 
       - name: Build production website
         working-directory: source

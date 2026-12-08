@@ -31,10 +31,10 @@ jobs:
           test -n "$SOURCE_READ_TOKEN" || { echo "::error::Missing ASETTRACK_WEB_READ_TOKEN secret."; exit 1; }
           test -n "$FIREBASE_SERVICE_ACCOUNT_JSON" || { echo "::error::Missing Firebase deploy secret."; exit 1; }
           test "$FIREBASE_PROJECT_ID" = "palapa-toserba" || { echo "::error::Firebase project variable mismatch."; exit 1; }
-          test "$FIREBASE_APP_ID" = "1:852507681620:web:f2dbcba4183984b4651ec1" || { echo "::error::Firebase Web App ID mismatch."; exit 1; }
+          test "$FIREBASE_APP_ID" = "1:852507681620:web:00786e6321bbc181651ec1" || { echo "::error::Firebase Web App ID mismatch."; exit 1; }
           node -e '
             const c = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
-            if (c.project_id !== "palapa-toserba" || !/^[^\s@]+@[^\s@]+\.iam\.gserviceaccount\.com$/.test(c.client_email || "")) {
+            if (c.project_id !== "palapa-toserba" || !/^[^\\s@]+@[^\\s@]+\\.iam\\.gserviceaccount\\.com$/.test(c.client_email || "")) {
               throw new Error("Firebase service account identity mismatch");
             }
             console.log("Firebase service-account identity verified for palapa-toserba.");
@@ -100,7 +100,7 @@ jobs:
             if [ -z "${!name}" ]; then echo "::error::$name is missing in runner repository Actions Variables."; exit 1; fi
           done
           test "$VITE_FIREBASE_PROJECT_ID" = "palapa-toserba"
-          test "$VITE_FIREBASE_APP_ID" = "1:852507681620:web:f2dbcba4183984b4651ec1"
+          test "$VITE_FIREBASE_APP_ID" = "1:852507681620:web:00786e6321bbc181651ec1"
 
       - name: Run lint
         working-directory: source

@@ -1,0 +1,168 @@
+name: AsetTrack Website — Private Source Runner
+
+on:
+  workflow_dispatch:
+  # Enable this schedule only after the first manual validation and secret setup.
+  # schedule:
+  #   - cron: '17 3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asettrack-private-website-deploy
+  cancel-in-progress: false
+
+jobs:
+  validate-and-deploy:
+    # Only trusted runs from this runner repository's main branch may deploy.
+    if: github.repository == 'firnandabagus01-hub/asettrack-deploy-runner-' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check required credentials and production identity
+        env:
+          SOURCE_READ_TOKEN: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA }}
+          FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$SOURCE_READ_TOKEN" || { echo "::error::Missing ASETTRACK_WEB_READ_TOKEN secret."; exit 1; }
+          test -n "$FIREBASE_SERVICE_ACCOUNT_JSON" || { echo "::error::Missing Firebase deploy secret."; exit 1; }
+          test "$FIREBASE_PROJECT_ID" = "palapa-toserba" || { echo "::error::Firebase project variable mismatch."; exit 1; }
+          test "$FIREBASE_APP_ID" = "1:852507681620:web:f2dbcba4183984b4651ec1" || { echo "::error::Firebase Web App ID mismatch."; exit 1; }
+          node -e '
+            const c = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+            if (c.project_id !== "palapa-toserba" || !/^[^\s@]+@[^\s@]+\.iam\.gserviceaccount\.com$/.test(c.client_email || "")) {
+              throw new Error("Firebase service account identity mismatch");
+            }
+            console.log("Firebase service-account identity verified for palapa-toserba.");
+          '
+
+      - name: Checkout private AsetTrack-Web main
+        uses: actions/checkout@v4
+        with:
+          repository: firnandabagus01-hub/AsetTrack-Web
+          ref: main
+          token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Record exact private source commit
+        working-directory: source
+        run: |
+          set -euo pipefail
+          echo "AsetTrack-Web source SHA: $(git rev-parse HEAD)"
+          echo "Source branch: $(git branch --show-current)"
+          test -f package-lock.json
+          test -f firebase.json
+          test -f firebase.emulator.json
+          test -f scripts/validate-release.js
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+
+      - name: Install dependencies
+        working-directory: source
+        run: npm ci
+
+      - name: Install isolated IndexedDB and browser test tooling
+        working-directory: source
+        run: npm install --no-save --package-lock=false fake-indexeddb@6.2.4 @playwright/test@1.58.2
+
+      - name: Setup Java for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Chromium for browser E2E
+        working-directory: source
+        run: npx playwright install --with-deps chromium
+
+      - name: Validate Firebase build variables
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
+        run: |
+          set -euo pipefail
+          for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_APP_ID VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_MESSAGING_SENDER_ID VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_STORAGE_BUCKET VITE_FIREBASE_APPCHECK_SITE_KEY; do
+            if [ -z "${!name}" ]; then echo "::error::$name is missing in runner repository Actions Variables."; exit 1; fi
+          done
+          test "$VITE_FIREBASE_PROJECT_ID" = "palapa-toserba"
+          test "$VITE_FIREBASE_APP_ID" = "1:852507681620:web:f2dbcba4183984b4651ec1"
+
+      - name: Run lint
+        working-directory: source
+        run: npm run lint
+
+      - name: Run functional regression tests
+        working-directory: source
+        run: npm test
+
+      - name: Run Firestore emulator and browser E2E tests
+        working-directory: source
+        run: npx --yes firebase-tools@14.22.0 emulators:exec --config firebase.emulator.json --only auth,firestore "npm run test:firestore && npm run test:e2e"
+
+      - name: Validate release-critical website features
+        working-directory: source
+        run: node scripts/validate-release.js
+
+      - name: Build production website
+        working-directory: source
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
+        run: npm run build
+
+      - name: Verify App Check is embedded in production bundle
+        working-directory: source
+        env:
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
+        run: |
+          set -euo pipefail
+          grep -R -lF --include='*.js' -- "$VITE_FIREBASE_APPCHECK_SITE_KEY" dist/assets >/dev/null
+          grep -R -lF --include='*.js' -- "firebaseappcheck.googleapis.com" dist/assets >/dev/null
+
+      - name: Verify Firebase credential and deploy Firestore rules
+        working-directory: source
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA }}
+        run: |
+          set -euo pipefail
+          credential="$RUNNER_TEMP/firebase-deployer.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$credential"
+          chmod 600 "$credential"
+          trap 'rm -f "$credential"' EXIT
+          export GOOGLE_APPLICATION_CREDENTIALS="$credential"
+          npx --yes firebase-tools@14.22.0 deploy --only firestore:rules --project palapa-toserba --non-interactive
+
+      - name: Deploy verified build to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA }}
+          projectId: palapa-toserba
+          channelId: live
+          entryPoint: ./source
+
+      - name: Report deployed source identity
+        if: success()
+        working-directory: source
+        run: |
+          echo "Production deployment completed."
+          echo "Deployed AsetTrack-Web commit: $(git rev-parse HEAD)"

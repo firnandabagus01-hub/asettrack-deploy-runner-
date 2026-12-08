@@ -58,6 +58,13 @@ jobs:
           path: source
           persist-credentials: false
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+
       - name: Record exact private source commit
         working-directory: source
         run: |
@@ -78,13 +85,6 @@ jobs:
       - name: Prepare APK notification worker before production deploy
         working-directory: source/notification-worker
         run: npm install --no-audit --no-fund
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: source/package-lock.json
 
       - name: Install dependencies
         working-directory: source

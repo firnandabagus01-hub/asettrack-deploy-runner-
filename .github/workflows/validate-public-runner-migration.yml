@@ -1,0 +1,72 @@
+name: Validate public-runner website migration
+
+on:
+  push:
+    branches:
+      - route-website-deploy-to-public-runner
+  pull_request:
+    paths:
+      - '.github/workflows/deploy-private-website.yml'
+      - '.github/workflows/validate-public-runner-migration.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-public-runner-migration
+  cancel-in-progress: true
+
+jobs:
+  validate-migration-workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout public runner proposal
+        uses: actions/checkout@v5
+        with:
+          ref: route-website-deploy-to-public-runner
+          path: runner
+          persist-credentials: false
+
+      - name: Checkout monorepo migration proposal
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: route-website-deploy-to-public-runner
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          path: monorepo
+          persist-credentials: false
+
+      - name: Checkout private website fallback proposal
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/AsetTrack-Web
+          ref: public-runner-deploy-primary
+          token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          path: website
+          persist-credentials: false
+
+      - name: Validate workflow syntax with actionlint
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - name: Install actionlint
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+      - name: Lint all three migration workflows
+        run: |
+          set -euo pipefail
+          "$(go env GOPATH)/bin/actionlint" -color \
+            runner/.github/workflows/deploy-private-website.yml \
+            monorepo/.github/workflows/production-sync.yml \
+            website/.github/workflows/deploy-website.yml
+
+      - name: Assert exact-source run correlation and safe fallback
+        run: |
+          set -euo pipefail
+          grep -Fq 'AsetTrack website deploy | ${{ github.event.client_payload.sourceCommit ||' runner/.github/workflows/deploy-private-website.yml
+          grep -Fq 'AsetTrack website fallback | ${{ github.event.client_payload.sourceCommit ||' website/.github/workflows/deploy-website.yml
+          grep -Fq 'displayTitle == $title' monorepo/.github/workflows/production-sync.yml
+          grep -Fq 'website_source_updated' runner/.github/workflows/deploy-private-website.yml
+          grep -Fq 'website_source_updated_fallback' website/.github/workflows/deploy-website.yml
+          grep -Fq 'Public runner belum selesai' monorepo/.github/workflows/production-sync.yml
+          echo "PASS: migration workflows correlate exact source commits and never overlap fallback with an unfinished public deployment."

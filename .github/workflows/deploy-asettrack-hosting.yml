@@ -2,6 +2,11 @@ name: Deploy verified AsetTrack website via public runner
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/deploy-asettrack-hosting.yml'
 
 permissions:
   contents: read

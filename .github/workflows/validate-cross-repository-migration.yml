@@ -90,6 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci
+          npm install --no-save --package-lock=false fake-indexeddb@6.2.4
           npm run lint
           npm test
           npm run build

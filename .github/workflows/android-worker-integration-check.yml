@@ -1,0 +1,61 @@
+name: AsetTrack Android and Worker Integration Check
+
+on:
+  push:
+    branches:
+      - ops/android-worker-integration-check-20261209
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout public runner
+        uses: actions/checkout@v4
+      - name: Checkout verified monorepo main
+        uses: actions/checkout@v4
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: main
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          path: source
+      - name: Record source identity
+        working-directory: source
+        run: |
+          echo "Monorepo source commit: $(git rev-parse HEAD)"
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run Worker security and storage tests
+        working-directory: source/website
+        run: |
+          node --test tests/worker-security.test.js tests/storageWorkerSecurity.test.js
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Verify Android Worker authentication contract
+        working-directory: source/android
+        run: |
+          set -euo pipefail
+          WORKER_FILE="app/src/main/java/com/example/sync/AsetTrackSyncWorker.kt"
+          grep -F '.url("$ADMIN_URL/reset-status")' "$WORKER_FILE"
+          grep -F '.header("Authorization", "Bearer $idToken")' "$WORKER_FILE"
+          grep -F 'getIdToken(false)' "$WORKER_FILE"
+          if grep -R -nF '/sync-version' app/src/main/java; then
+            echo "::error::Android must not call internal-only /sync-version."
+            exit 1
+          fi
+      - name: Compile and test Android release variant (no APK)
+        working-directory: source/android
+        run: bash ./gradlew --no-daemon :app:compileReleaseKotlin :app:testReleaseUnitTest :app:lintRelease

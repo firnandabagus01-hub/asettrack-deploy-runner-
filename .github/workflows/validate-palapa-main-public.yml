@@ -34,7 +34,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          echo "Validated merged Palapa main after import PR #59: $(git rev-parse HEAD)"
+          echo "Post-merge verification target: Palapa main commit add8c184ff97d979cf364e6191e5d20c63695223; actual checkout: $(git rev-parse HEAD)"
           test -s website/workers/admin/worker.js
           test -s website/tests/assetCodeRecovery.test.js
       - uses: actions/setup-node@v5

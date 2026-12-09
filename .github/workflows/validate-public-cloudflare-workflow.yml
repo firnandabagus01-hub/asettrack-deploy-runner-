@@ -1,0 +1,46 @@
+name: Validate public Cloudflare Worker deployment workflow
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-cloudflare-workers-public.yml'
+      - '.github/workflows/validate-public-cloudflare-workflow.yml'
+  push:
+    branches: [test/cloudflare-public-workflow-validation]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-workflow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout runner repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Parse workflow YAML
+        run: |
+          npx --yes prettier@3.6.2 --parser yaml .github/workflows/deploy-cloudflare-workers-public.yml >/dev/null
+          npx --yes prettier@3.6.2 --parser yaml .github/workflows/validate-public-cloudflare-workflow.yml >/dev/null
+
+      - name: Assert deployment is manual and guarded
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const y = fs.readFileSync('.github/workflows/deploy-cloudflare-workers-public.yml', 'utf8');
+          const checks = [
+            ['manual dispatch exists', /workflow_dispatch:/.test(y)],
+            ['push trigger absent', !/^  push:/m.test(y)],
+            ['explicit DEPLOY guard exists', /inputs\\.confirm_production_deploy == 'DEPLOY'/.test(y)],
+            ['Admin deploy exists', /deploy --config source\\/\\.wrangler-deploy-admin\\.toml --keep-vars/.test(y)],
+            ['Storage deploy exists', /deploy --config source\\/\\.wrangler-deploy-storage\\.toml --keep-vars/.test(y)],
+            ['unsupported working-directory on uses absent', !/working-directory: source\\n\\s+uses:/.test(y)]
+          ];
+          for (const [label, ok] of checks) console.log((ok ? 'PASS ' : 'FAIL ') + label);
+          if (checks.some(([, ok]) => !ok)) process.exit(1);
+          NODE

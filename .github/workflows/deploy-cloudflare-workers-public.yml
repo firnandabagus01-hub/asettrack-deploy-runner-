@@ -1,9 +1,6 @@
 name: Deploy AsetTrack Cloudflare Workers via public runner
 
 on:
-  push:
-    branches:
-      - ops/one-time-cloudflare-deploy-20261209
   workflow_dispatch:
     inputs:
       confirm_production_deploy:
@@ -21,7 +18,7 @@ concurrency:
 jobs:
   deploy-workers:
     name: Deploy Admin then Storage using public runner
-    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/ops/one-time-cloudflare-deploy-20261209') || inputs.confirm_production_deploy == 'DEPLOY' }}
+    if: ${{ inputs.confirm_production_deploy == 'DEPLOY' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

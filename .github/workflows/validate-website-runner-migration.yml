@@ -46,15 +46,15 @@ jobs:
           const y = fs.readFileSync('/tmp/deploy-private-website.yml', 'utf8');
           const m = fs.readFileSync('/tmp/sync-group-release-manifest.mjs', 'utf8');
           const checks = [
-            ['manual trigger retained', y.includes('workflow_dispatch:')],
-            ['Android release dispatch retained', y.includes('android_release_published')],
-            ['website source dispatch enabled', y.includes('website_source_updated')],
-            ['daily recovery schedule present', y.includes("cron: '17 3 * * *'")],
-            ['deploy restricted to trusted main ref', y.includes("github.ref == 'refs/heads/main'")],
-            ['source commit equality guard exists', y.includes('ACTUAL_SOURCE_COMMIT') && y.includes('EXPECTED_SOURCE_COMMIT')],
-            ['deployment concurrency prevents overlap', y.includes('cancel-in-progress: false')],
-            ['Firebase project identity pinned', y.includes('palapa-toserba')],
-            ['Group package identity enforced in APK validator', m.includes('com.palapa.toserba.group')]
+            ['manual trigger retained', /workflow_dispatch:/.test(y)],
+            ['Android release dispatch retained', /android_release_published/.test(y)],
+            ['website source dispatch enabled', /website_source_updated/.test(y)],
+            ['daily recovery schedule present', /cron:\s*['"]17\s+3\s+\*\s+\*\s+\*['"]/.test(y)],
+            ['deploy restricted to trusted main ref', /github\.ref == ['"]refs\/heads\/main['"]/.test(y)],
+            ['source commit equality guard exists', /ACTUAL_SOURCE_COMMIT/.test(y) && /EXPECTED_SOURCE_COMMIT/.test(y)],
+            ['deployment concurrency prevents overlap', /cancel-in-progress:\s*false/.test(y)],
+            ['Firebase project identity pinned', /palapa-toserba/.test(y)],
+            ['Group package identity pinned in manifest validator', /com\.palapa\.toserba\.group/.test(m)]
           ];
           for (const [label, ok] of checks) console.log((ok ? 'PASS ' : 'FAIL ') + label);
           if (checks.some(([, ok]) => !ok)) process.exit(1);

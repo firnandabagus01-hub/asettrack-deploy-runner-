@@ -1,6 +1,7 @@
 # Public runner validation only; no production deployment is performed here.
 # Run this on the dedicated public validation branch only.
 # Free public-runner validation only; this workflow never deploys or mutates production.
+# Recheck current repository-secret access before validating PR 53.
 name: Validate AsetTrack asset-monitoring dashboard PR 37
 
 on:

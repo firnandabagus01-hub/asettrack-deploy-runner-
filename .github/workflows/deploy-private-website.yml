@@ -12,6 +12,8 @@ on:
 permissions:
   contents: read
 
+# PR validation is executed on the public runner by validate-website-runner-migration.yml.
+
 concurrency:
   group: asettrack-private-website-deploy
   cancel-in-progress: false

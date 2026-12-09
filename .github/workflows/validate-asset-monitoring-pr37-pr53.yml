@@ -24,7 +24,7 @@ jobs:
         with:
           repository: firnandabagus01-hub/AsetTrack-Web
           ref: feat/asset-health-monitoring-dashboard
-          token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
 
@@ -101,7 +101,7 @@ jobs:
       - name: Check whether the existing read token can read the private monorepo
         id: probe
         env:
-          READ_TOKEN: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          READ_TOKEN: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
         run: |
           set +e
           auth="$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
@@ -125,7 +125,7 @@ jobs:
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
           ref: fix/asset-monitoring-latest-scope
-          token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: mono
 

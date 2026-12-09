@@ -1,0 +1,92 @@
+name: Validate AsetTrack asset-monitoring dashboard PR 37
+
+on:
+  push:
+    branches:
+      - validate/asset-monitoring-pr37-pr53
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-asettrack-asset-monitoring
+  cancel-in-progress: true
+
+jobs:
+  validate-web-pr37:
+    name: validate-private-AsetTrack-Web-PR-37
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact private PR 37 source
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/AsetTrack-Web
+          ref: feat/asset-health-monitoring-dashboard
+          token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+
+      - name: Install locked dependencies
+        working-directory: source
+        run: npm ci
+
+      - name: Install isolated IndexedDB and browser test tooling
+        working-directory: source
+        run: npm install --no-save --package-lock=false fake-indexeddb@6.2.4 @playwright/test@1.58.2
+
+      - name: Install Chromium
+        working-directory: source
+        run: npx playwright install --with-deps chromium
+
+      - name: Lint source
+        working-directory: source
+        run: npm run lint
+
+      - name: Run functional regression tests
+        working-directory: source
+        run: npm test
+
+      - name: Setup Java for Firebase Emulator
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Run Firestore emulator and browser E2E tests
+        working-directory: source
+        run: npx --yes firebase-tools@14.22.0 emulators:exec --config firebase.emulator.json --only auth,firestore --project demo-asettrack "npm run test:firestore && npm run test:e2e"
+
+      - name: Validate critical Group features
+        working-directory: source
+        run: node scripts/validate-release.js
+
+      - name: Build website with production Firebase identity
+        working-directory: source
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
+        run: npm run build
+
+      - name: Verify App Check is embedded in the production bundle
+        working-directory: source
+        env:
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$VITE_FIREBASE_APPCHECK_SITE_KEY"
+          grep -R -lF --include='*.js' -- "$VITE_FIREBASE_APPCHECK_SITE_KEY" dist/assets >/dev/null
+          grep -R -lF --include='*.js' -- "firebaseappcheck.googleapis.com" dist/assets >/dev/null
+          echo "App Check production bundle validation passed."

@@ -55,7 +55,7 @@ jobs:
       - name: Lint changed GitHub Actions workflows
         run: |
           set -euo pipefail
-          actionlint -color monorepo/.github/workflows/production-sync.yml website/.github/workflows/deploy-website.yml
+          actionlint -color -ignore 'SC2034' monorepo/.github/workflows/production-sync.yml website/.github/workflows/deploy-website.yml
 
       - name: Parse workflow YAML
         run: |

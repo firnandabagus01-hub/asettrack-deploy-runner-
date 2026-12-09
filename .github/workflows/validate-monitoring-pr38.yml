@@ -1,0 +1,84 @@
+name: Validate AsetTrack monitoring fix PR 38
+
+on:
+  push:
+    branches:
+      - validate/monitoring-pr38
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-monitoring-pr38
+  cancel-in-progress: true
+
+jobs:
+  validate-web-monitoring-fix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout AsetTrack-Web PR 38 source
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/AsetTrack-Web
+          ref: fix/monitoring-no-false-green-and-worker-alignment
+          token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+
+      - name: Install locked dependencies
+        working-directory: source
+        run: npm ci
+
+      - name: Install isolated browser test tooling
+        working-directory: source
+        run: npm install --no-save --package-lock=false fake-indexeddb@6.2.4 @playwright/test@1.58.2
+
+      - name: Install Chromium
+        working-directory: source
+        run: npx playwright install --with-deps chromium
+
+      - name: Lint website source
+        working-directory: source
+        run: npm run lint
+
+      - name: Run website regression tests
+        working-directory: source
+        run: npm test
+
+      - name: Validate Worker JavaScript syntax
+        working-directory: source
+        run: node --check workers/admin/worker.js
+
+      - name: Setup Java for Firebase emulator
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Run Firestore emulator and browser E2E tests
+        working-directory: source
+        run: npx --yes firebase-tools@14.22.0 emulators:exec --config firebase.emulator.json --only auth,firestore --project demo-asettrack "npm run test:firestore && npm run test:e2e"
+
+      - name: Validate critical Group features
+        working-directory: source
+        run: node scripts/validate-release.js
+
+      - name: Build production website bundle with CI-only Firebase identity
+        working-directory: source
+        env:
+          VITE_FIREBASE_API_KEY: demo-api-key
+          VITE_FIREBASE_APP_ID: 1:1234567890:web:asettrack-ci
+          VITE_FIREBASE_AUTH_DOMAIN: localhost
+          VITE_FIREBASE_MESSAGING_SENDER_ID: '1234567890'
+          VITE_FIREBASE_PROJECT_ID: demo-asettrack
+          VITE_FIREBASE_STORAGE_BUCKET: demo-asettrack.appspot.com
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ci-app-check-site-key-not-used
+        run: npm run build

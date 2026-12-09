@@ -25,6 +25,20 @@ jobs:
           persist-credentials: false
           path: source
 
+      - name: Block stale source if AsetTrack-Web main has advanced
+        env:
+          READ_TOKEN: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
+          current="$(git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote https://github.com/firnandabagus01-hub/AsetTrack-Web.git refs/heads/main | awk '{print $1}')"
+          expected="5621aa6fcfb23e53980e0e579e5008685ab4525b"
+          if [ "$current" != "$expected" ]; then
+            echo "::error::AsetTrack-Web main has advanced beyond the validated commit. Revalidate the new main before deployment."
+            exit 1
+          fi
+          echo "AsetTrack-Web main still matches the validated source commit."
+
       - name: Setup Node.js 22
         uses: actions/setup-node@v5
         with:

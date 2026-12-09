@@ -24,7 +24,7 @@ jobs:
         with:
           repository: firnandabagus01-hub/AsetTrack-Web
           ref: feat/asset-health-monitoring-dashboard
-          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
           persist-credentials: false
           path: source
 

@@ -207,12 +207,42 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Compile Group release and run available Android unit tests without producing an APK
+      - name: Compile Group release and lint without producing an APK
         working-directory: mono/android
         run: |
           set -euo pipefail
-          bash ./gradlew --no-daemon :app:compileReleaseKotlin :app:lintRelease :app:testDebugUnitTest
-          bash ./gradlew --no-daemon :app:tasks --all --console=plain | tee /tmp/asettrack-android-gradle-tasks.txt
+          bash ./gradlew --no-daemon --max-workers=2 :app:compileReleaseKotlin
+          bash ./gradlew --no-daemon --max-workers=2 :app:lintRelease
+
+      - name: Run Android unit tests with transient Maven rate-limit retry
+        working-directory: mono/android
+        timeout-minutes: 25
+        run: |
+          set -uo pipefail
+          max_attempts=4
+          for attempt in $(seq 1 "$max_attempts"); do
+            echo "Android unit-test attempt $attempt/$max_attempts"
+            if bash ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest; then
+              echo "Android unit tests passed on attempt $attempt."
+              exit 0
+            fi
+
+            if [ "$attempt" -lt "$max_attempts" ]; then
+              delay=$((30 * (2 ** (attempt - 1))))
+              echo "Unit-test attempt failed. Retrying after ${delay}s; Gradle dependency cache will be retained."
+              sleep "$delay"
+            fi
+          done
+
+          echo "::error::Android unit tests did not complete successfully after $max_attempts attempts."
+          exit 1
+
+      - name: Record Android test task and source discovery
+        if: always()
+        working-directory: mono/android
+        run: |
+          set -euo pipefail
+          bash ./gradlew --no-daemon --offline :app:tasks --all --console=plain | tee /tmp/asettrack-android-gradle-tasks.txt
           {
             echo "### Android Gradle test task discovery"
             echo 'Available task names containing test:'

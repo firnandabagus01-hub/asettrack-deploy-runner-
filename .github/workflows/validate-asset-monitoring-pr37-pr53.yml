@@ -3,7 +3,7 @@
 # Free public-runner validation only; this workflow never deploys or mutates production.
 # Recheck current repository-secret access before validating PR 53.
 # Android nullable Firestore payload type fix verification rerun.
-name: Validate AsetTrack asset-monitoring dashboard PR 37
+name: Validate merged AsetTrack asset-monitoring main commits
 
 on:
   push:
@@ -23,11 +23,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Checkout exact private PR 37 source
+      - name: Checkout exact merged AsetTrack-Web main commit
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/AsetTrack-Web
-          ref: feat/asset-health-monitoring-dashboard
+          ref: 5621aa6fcfb23e53980e0e579e5008685ab4525b
           token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
           persist-credentials: false
           path: source
@@ -109,7 +109,7 @@ jobs:
         run: |
           set +e
           auth="$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
-          if [ -n "$READ_TOKEN" ] && git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote https://github.com/firnandabagus01-hub/Palapa-Production-Work.git refs/heads/fix/asset-monitoring-latest-scope >/dev/null 2>&1; then
+          if [ -n "$READ_TOKEN" ] && git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote https://github.com/firnandabagus01-hub/Palapa-Production-Work.git 7c1560242df99407140253173b31866528726f4b >/dev/null 2>&1; then
             echo "accessible=true" >> "$GITHUB_OUTPUT"
             echo "Existing read token can access the private monorepo." >> "$GITHUB_STEP_SUMMARY"
           else
@@ -124,11 +124,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Checkout exact private monorepo PR 53 source
+      - name: Checkout exact merged Palapa-Production-Work main commit
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: fix/asset-monitoring-latest-scope
+          ref: 7c1560242df99407140253173b31866528726f4b
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: mono

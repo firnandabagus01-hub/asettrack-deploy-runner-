@@ -1,0 +1,69 @@
+name: Validate AsetTrack asset-code recovery PR 58
+
+on:
+  push:
+    branches:
+      - validate/pr58-asset-code-recovery
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-pr58-asset-code-recovery
+  cancel-in-progress: true
+
+jobs:
+  validate-pr58-worker:
+    name: validate-PR58-Worker-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact PR 58 source commit
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: 6cadba4d01fad05a731cd0c16c0813a6015e95c2
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+
+      - name: Verify source identity
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "6cadba4d01fad05a731cd0c16c0813a6015e95c2"
+          test -s website/workers/admin/worker.js
+          test -s .github/workflows/validate-monorepo.yml
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Validate Worker JavaScript syntax
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --check website/workers/admin/worker.js
+          node --check website/workers/storage/worker.js
+
+      - name: Validate shared lifecycle and recovery safety contracts
+        working-directory: source
+        run: |
+          set -euo pipefail
+          grep -F 'function isActiveAssetDocument(asset)' website/workers/admin/worker.js
+          grep -F 'function normalizeAssetCode(value)' website/workers/admin/worker.js
+          grep -F 'if ("timestampValue" in value)' website/workers/admin/worker.js
+          grep -F 'const expectedCode = normalizeAssetCode(body.assetCode);' website/workers/admin/worker.js
+          grep -F 'const ownerDeleted = !isActiveAssetDocument(owner);' website/workers/admin/worker.js
+          grep -F 'matchingAssets.filter(isActiveAssetDocument)' website/workers/admin/worker.js
+          grep -F 'field: { fieldPath: "branchCloudId" }' website/workers/admin/worker.js
+          grep -F 'if (documents.length >= 100) return documents;' website/workers/admin/worker.js
+          echo "PR 58 lifecycle, normalization, timestamp and fail-closed guards passed."
+
+      - name: Confirm no production mutation or deployment was introduced
+        working-directory: source
+        run: |
+          set -euo pipefail
+          ! git diff --name-only ba41be68c85dd9a5824a3efad518dbea9be86b88...HEAD | grep -E 'firebase\.json|firestore\.rules|functions/|\.github/workflows/.*deploy'
+          echo "PR 58 validation scope is limited to source and CI guard."

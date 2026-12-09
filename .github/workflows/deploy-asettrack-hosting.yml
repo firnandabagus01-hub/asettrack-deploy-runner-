@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/AsetTrack-Web
-          ref: ee9c02df6abafec9e96f6f88b4b4dad329a42b32
+          ref: ecb58f7ac5f895c530fc2746d733dd1e5ee0e494
           token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
           persist-credentials: false
           path: source
@@ -37,7 +37,7 @@ jobs:
           set -euo pipefail
           auth="$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
           current="$(git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote https://github.com/firnandabagus01-hub/AsetTrack-Web.git refs/heads/main | awk '{print $1}')"
-          expected="ee9c02df6abafec9e96f6f88b4b4dad329a42b32"
+          expected="ecb58f7ac5f895c530fc2746d733dd1e5ee0e494"
           if [ "$current" != "$expected" ]; then
             echo "::error::AsetTrack-Web main has advanced beyond the validated commit. Revalidate the new main before deployment."
             exit 1

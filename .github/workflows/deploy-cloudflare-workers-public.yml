@@ -7,11 +7,6 @@ on:
         description: Type DEPLOY to authorize deployment of Admin then Storage
         required: true
         type: string
-  push:
-    branches:
-      - feat/public-runner-cloudflare-worker-deploy
-    paths:
-      - '.github/workflows/deploy-cloudflare-workers-public.yml'
 
 permissions:
   contents: read
@@ -23,7 +18,7 @@ concurrency:
 jobs:
   deploy-workers:
     name: Deploy Admin then Storage using public runner
-    if: ${{ github.event_name == 'push' || inputs.confirm_production_deploy == 'DEPLOY' }}
+    if: ${{ inputs.confirm_production_deploy == 'DEPLOY' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -79,9 +74,6 @@ jobs:
 
       - name: Generate Admin Worker configuration
         working-directory: source
-        env:
-          COMPAT_DATE: ${{ env.ADMIN_COMPATIBILITY_DATE }}
-          COMPAT_FLAGS: ${{ env.ADMIN_COMPATIBILITY_FLAGS }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -90,8 +82,8 @@ jobs:
               f.write(
                   'name = "palapa-asettrack-admin"\n'
                   'main = "website/workers/admin/worker.js"\n'
-                  + "compatibility_date = " + json.dumps(os.environ["COMPAT_DATE"]) + "\n"
-                  + "compatibility_flags = " + json.dumps(json.loads(os.environ["COMPAT_FLAGS"])) + "\n"
+                  + "compatibility_date = " + json.dumps(os.environ["ADMIN_COMPATIBILITY_DATE"]) + "\n"
+                  + "compatibility_flags = " + json.dumps(json.loads(os.environ["ADMIN_COMPATIBILITY_FLAGS"])) + "\n"
                   + '[[services]]\n'
                   + 'binding = "PHOTO_STORAGE"\n'
                   + 'service = "palapa-asettrack-storage"\n'
@@ -99,18 +91,14 @@ jobs:
           PY
 
       - name: Deploy Admin Worker first
-        working-directory: source
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config .wrangler-deploy-admin.toml --keep-vars
+          command: deploy --config source/.wrangler-deploy-admin.toml --keep-vars
 
       - name: Generate Storage Worker configuration
         working-directory: source
-        env:
-          COMPAT_DATE: ${{ env.STORAGE_COMPATIBILITY_DATE }}
-          COMPAT_FLAGS: ${{ env.STORAGE_COMPATIBILITY_FLAGS }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -119,8 +107,8 @@ jobs:
               f.write(
                   'name = "palapa-asettrack-storage"\n'
                   'main = "website/workers/storage/worker.js"\n'
-                  + "compatibility_date = " + json.dumps(os.environ["COMPAT_DATE"]) + "\n"
-                  + "compatibility_flags = " + json.dumps(json.loads(os.environ["COMPAT_FLAGS"])) + "\n"
+                  + "compatibility_date = " + json.dumps(os.environ["STORAGE_COMPATIBILITY_DATE"]) + "\n"
+                  + "compatibility_flags = " + json.dumps(json.loads(os.environ["STORAGE_COMPATIBILITY_FLAGS"])) + "\n"
                   + '[[services]]\n'
                   + 'binding = "ADMIN_WORKER"\n'
                   + 'service = "palapa-asettrack-admin"\n'
@@ -128,12 +116,11 @@ jobs:
           PY
 
       - name: Deploy Storage Worker second
-        working-directory: source
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config .wrangler-deploy-storage.toml --keep-vars
+          command: deploy --config source/.wrangler-deploy-storage.toml --keep-vars
 
       - name: Verify both deployed Worker health endpoints
         run: |

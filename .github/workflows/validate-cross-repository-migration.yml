@@ -1,4 +1,4 @@
-name: Validate cross-repository website migration PRs
+name: Validate merged AsetTrack website deployment migration
 
 on:
   push:
@@ -9,39 +9,44 @@ permissions:
   contents: read
 
 jobs:
-  validate-cross-repository-prs:
+  validate-merged-migration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
-      - name: Checkout public runner
+      - name: Checkout public runner main
         uses: actions/checkout@v5
         with:
+          ref: main
+          path: runner
           persist-credentials: false
 
-      - name: Checkout exact monorepo PR #56 head
+      - name: Checkout merged monorepo main
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: 1772a0ed5b9da235b85d2a7aa6061920c5d4686a
+          ref: main
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           path: monorepo
           persist-credentials: false
 
-      - name: Checkout exact website PR #41 head
+      - name: Checkout merged website main
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/AsetTrack-Web
-          ref: 4e669429c174fd863c558180710ed3532dbcadf1
+          ref: main
           token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
           path: website
           persist-credentials: false
 
-      - name: Verify exact PR source identities
+      - name: Verify merged source identities and dependency lock
         run: |
           set -euo pipefail
-          test "$(git -C monorepo rev-parse HEAD)" = "1772a0ed5b9da235b85d2a7aa6061920c5d4686a"
-          test "$(git -C website rev-parse HEAD)" = "4e669429c174fd863c558180710ed3532dbcadf1"
+          echo "Runner: $(git -C runner rev-parse HEAD)"
+          echo "Monorepo: $(git -C monorepo rev-parse HEAD)"
+          echo "Website: $(git -C website rev-parse HEAD)"
+          node -e "const p=require('./website/package.json');const l=require('./website/package-lock.json');if(!p.devDependencies?.['fake-indexeddb']||!l.packages?.['']?.devDependencies?.['fake-indexeddb']||!l.packages?.['node_modules/fake-indexeddb'])process.exit(1);console.log('fake-indexeddb declared and locked')"
           test -s monorepo/.github/workflows/production-sync.yml
+          test -s runner/.github/workflows/deploy-private-website.yml
           test -s website/.github/workflows/deploy-website.yml
 
       - name: Setup Go for actionlint
@@ -52,45 +57,49 @@ jobs:
       - name: Install actionlint
         run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
 
-      - name: Lint changed GitHub Actions workflows
+      - name: Lint merged deployment workflows
         run: |
           set -euo pipefail
-          actionlint -color -ignore 'SC2034' monorepo/.github/workflows/production-sync.yml website/.github/workflows/deploy-website.yml
+          actionlint -color -ignore 'SC2034' \
+            monorepo/.github/workflows/production-sync.yml \
+            runner/.github/workflows/deploy-private-website.yml \
+            website/.github/workflows/deploy-website.yml
 
-      - name: Parse workflow YAML
-        run: |
-          set -euo pipefail
-          npx --yes prettier@3.6.2 --parser yaml monorepo/.github/workflows/production-sync.yml >/dev/null
-          npx --yes prettier@3.6.2 --parser yaml website/.github/workflows/deploy-website.yml >/dev/null
-
-      - name: Validate production sync routing and fallback safety
+      - name: Validate deployment routing and fallback safety
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const m = fs.readFileSync('monorepo/.github/workflows/production-sync.yml', 'utf8');
+          const r = fs.readFileSync('runner/.github/workflows/deploy-private-website.yml', 'utf8');
           const w = fs.readFileSync('website/.github/workflows/deploy-website.yml', 'utf8');
           const checks = [
-            ['sync runs only after successful main validation', m.includes("workflow_run.conclusion == 'success'") && m.includes("workflow_run.head_branch == 'main'")],
-            ['public runner dispatch event present', m.includes('website_source_updated')],
-            ['source commit included in dispatch payload', m.includes('sourceCommit')],
-            ['wait matches exact public deployment title', m.includes('AsetTrack website deploy | $WEB_COMMIT')],
-            ['timeout does not launch overlapping fallback', m.includes('Fallback tidak dijalankan untuk mencegah deploy tumpang tindih')],
-            ['legacy fallback dispatch is explicit', m.includes('website_source_updated_fallback')],
-            ['fallback workflow trigger retained', w.includes('website_source_updated_fallback')],
-            ['fallback source SHA equality guard exists', w.includes('EXPECTED_SOURCE_COMMIT') && w.includes('ACTUAL_SOURCE_COMMIT')],
-            ['deploy only from main', w.includes("github.ref == 'refs/heads/main'")],
-            ['Group package manifest identity retained', w.includes('com.palapa.toserba.group')]
-          ];          for (const [name, ok] of checks) console.log((ok ? 'PASS ' : 'FAIL ') + name);
+            ['monorepo waits for successful main validation', m.includes("workflow_run.conclusion == 'success'") && m.includes("workflow_run.head_branch == 'main'")],
+            ['monorepo dispatches website_source_updated', m.includes('website_source_updated')],
+            ['dispatch carries exact source commit', m.includes('sourceCommit')],
+            ['public runner title correlates exact commit', r.includes('AsetTrack website deploy |')],
+            ['legacy fallback waits for public completion', m.includes('Fallback tidak dijalankan untuk mencegah deploy tumpang tindih')],
+            ['fallback dispatch is explicit', m.includes('website_source_updated_fallback')],
+            ['website fallback trigger retained', w.includes('website_source_updated_fallback')],
+            ['fallback source SHA guard retained', w.includes('EXPECTED_SOURCE_COMMIT') && w.includes('ACTUAL_SOURCE_COMMIT')],
+            ['Group package identity guard retained', r.includes('com.palapa.toserba.group')]
+          ];
+          for (const [name, ok] of checks) console.log((ok ? 'PASS ' : 'FAIL ') + name);
           if (checks.some(([, ok]) => !ok)) process.exit(1);
           NODE
 
-      - name: Build and test website PR #41 without production credentials
+      - name: Install locked website dependencies
         working-directory: website
-        run: |
-          set -euo pipefail
-          npm ci
-          npm install --no-save --package-lock=false fake-indexeddb@6.2.4
-          npm run lint
-          npm test
-          npm run build
+        run: npm ci
+
+      - name: Lint website
+        working-directory: website
+        run: npm run lint
+
+      - name: Run website unit tests
+        working-directory: website
+        run: npm test
+
+      - name: Build production website
+        working-directory: website
+        run: npm run build

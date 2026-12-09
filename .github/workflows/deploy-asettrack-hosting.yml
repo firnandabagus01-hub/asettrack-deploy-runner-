@@ -26,13 +26,13 @@ jobs:
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
           ref: add8c184ff97d979cf364e6191e5d20c63695223
-          token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
 
       - name: Block stale source if Palapa main has advanced
         env:
-          READ_TOKEN: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          READ_TOKEN: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
         run: |
           set -euo pipefail
           auth="$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"

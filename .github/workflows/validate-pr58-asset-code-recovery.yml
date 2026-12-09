@@ -1,4 +1,4 @@
-name: Validate AsetTrack asset-code recovery PR 58
+name: Validate AsetTrack asset-code recovery merged main
 
 on:
   push:
@@ -18,20 +18,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - name: Checkout exact PR 58 source commit
+      - name: Checkout exact merged main commit
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: 583e1b913895687854ee9945ea9c0d618f91fff9
+          ref: af641124e226d11c4ee57033fa378d2ef39e8369
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
 
-      - name: Verify source identity
+      - name: Verify merged main source identity
         working-directory: source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "583e1b913895687854ee9945ea9c0d618f91fff9"
+          test "$(git rev-parse HEAD)" = "af641124e226d11c4ee57033fa378d2ef39e8369"
           test -s website/workers/admin/worker.js
           test -s website/tests/assetCodeRecovery.test.js
 

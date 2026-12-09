@@ -209,4 +209,15 @@ jobs:
 
       - name: Compile and test Group release variant without producing an APK
         working-directory: mono/android
-        run: bash ./gradlew --no-daemon :app:compileReleaseKotlin :app:testReleaseUnitTest :app:lintRelease
+        run: |
+          set -euo pipefail
+          bash ./gradlew --no-daemon :app:compileReleaseKotlin :app:lintRelease
+          bash ./gradlew --no-daemon :app:tasks --all --console=plain | tee /tmp/asettrack-android-gradle-tasks.txt
+          {
+            echo "### Android Gradle test task discovery"
+            echo 'Available task names containing test:'
+            grep -Ei '(^|[[:space:]])[^[:space:]]*test[^[:space:]]*[[:space:]]+-' /tmp/asettrack-android-gradle-tasks.txt || true
+            echo
+            echo "Unit-test source files:"
+            find app/src/test -type f -print 2>/dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"

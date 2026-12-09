@@ -1,3 +1,4 @@
+# Free public-runner validation only; this workflow never deploys or mutates production.
 name: Validate AsetTrack asset-monitoring dashboard PR 37
 
 on:

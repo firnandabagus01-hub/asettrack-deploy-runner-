@@ -73,6 +73,7 @@ jobs:
           const m = fs.readFileSync('monorepo/.github/workflows/production-sync.yml', 'utf8');
           const r = fs.readFileSync('runner/.github/workflows/deploy-private-website.yml', 'utf8');
           const w = fs.readFileSync('website/.github/workflows/deploy-website.yml', 'utf8');
+          const manifest = fs.readFileSync('runner/scripts/sync-group-release-manifest.mjs', 'utf8');
           const checks = [
             ['monorepo waits for successful main validation', m.includes("workflow_run.conclusion == 'success'") && m.includes("workflow_run.head_branch == 'main'")],
             ['monorepo dispatches website_source_updated', m.includes('website_source_updated')],
@@ -82,7 +83,7 @@ jobs:
             ['fallback dispatch is explicit', m.includes('website_source_updated_fallback')],
             ['website fallback trigger retained', w.includes('website_source_updated_fallback')],
             ['fallback source SHA guard retained', w.includes('EXPECTED_SOURCE_COMMIT') && w.includes('ACTUAL_SOURCE_COMMIT')],
-            ['Group package identity guard retained', r.includes('com.palapa.toserba.group')]
+            ['Group package identity guard retained', manifest.includes('com.palapa.toserba.group')]
           ];
           for (const [name, ok] of checks) console.log((ok ? 'PASS ' : 'FAIL ') + name);
           if (checks.some(([, ok]) => !ok)) process.exit(1);

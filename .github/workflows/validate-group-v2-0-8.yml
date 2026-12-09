@@ -1,4 +1,4 @@
-name: Validate AsetTrack Group v2.0.8 source
+name: Validate AsetTrack Group v2.0.8 complete candidate
 
 on:
   push:
@@ -9,15 +9,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: validate-group-v2.0.8
-  cancel-in-progress: true
+  group: validate-group-v2.0.8-complete
+  cancel-in-progress: false
 
 jobs:
-  android-group-release-checks:
+  website-worker:
+    name: website-worker-emulator-browser-and-build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Checkout exact Group v2.0.8 candidate source
+      - name: Checkout exact PR #54 source
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
@@ -25,46 +26,94 @@ jobs:
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
-      - name: Confirm immutable candidate commit
+      - name: Assert immutable source
         working-directory: source
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "65b2530014d5cebc9e45b284681b58cd93ea439d"
-          echo "Validated exact PR #54 source: $(git rev-parse HEAD)"
-
-      - name: Setup JDK 21
-        uses: actions/setup-java@v5
+          echo "Exact PR #54 candidate confirmed."
+      - uses: actions/setup-node@v5
         with:
-          distribution: temurin
-          java-version: '21'
+          node-version: 22
+          cache: npm
+          cache-dependency-path: source/website/package-lock.json
+      - name: Install website and browser dependencies
+        working-directory: source/website
+        run: |
+          set -euo pipefail
+          npm ci
+          npm install --no-save --package-lock=false fake-indexeddb@6.2.4 @playwright/test@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Validate Worker syntax, security boundaries and asset recovery
+        working-directory: source/website
+        run: |
+          set -euo pipefail
+          node --check workers/admin/worker.js
+          node --check workers/storage/worker.js
+          node --test tests/assetCodeRecovery.test.js tests/worker-security.test.js
+          grep -F 'function isActiveAssetDocument(asset)' workers/admin/worker.js
+          grep -F 'function normalizeAssetCode(value)' workers/admin/worker.js
+          grep -F 'async function verifyFirebaseIdToken' workers/admin/worker.js
+      - name: Website lint and unit tests
+        working-directory: source/website
+        run: |
+          set -euo pipefail
+          npm run lint
+          npm test
+      - name: Firestore emulator and browser E2E tests
+        working-directory: source/website
+        run: npx --yes firebase-tools@14.22.0 emulators:exec --config firebase.emulator.json --only auth,firestore --project demo-asettrack "npm run test:firestore && npm run test:e2e"
+      - name: Validate release metadata
+        working-directory: source/website
+        run: node scripts/validate-release.js
+      - name: Production website build and App Check bootstrap
+        working-directory: source/website
+        env:
+          VITE_FIREBASE_API_KEY: demo-api-key
+          VITE_FIREBASE_APP_ID: 1:1234567890:web:asettrack-ci
+          VITE_FIREBASE_AUTH_DOMAIN: localhost
+          VITE_FIREBASE_MESSAGING_SENDER_ID: "1234567890"
+          VITE_FIREBASE_PROJECT_ID: demo-asettrack
+          VITE_FIREBASE_STORAGE_BUCKET: demo-asettrack.appspot.com
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ci-app-check-site-key-not-used
+        run: |
+          set -euo pipefail
+          npm run build
+          grep -R -lF --include='*.js' -- "$VITE_FIREBASE_APPCHECK_SITE_KEY" dist/assets >/dev/null
+          grep -R -lF --include='*.js' -- "firebaseappcheck.googleapis.com" dist/assets >/dev/null
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+  android-release:
+    name: android-release-compile-unit-tests-and-lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout exact PR #54 source
+        uses: actions/checkout@v5
         with:
-          packages: platform-tools platforms;android-36 build-tools;36.0.0
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Verify Group package and release version
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: 65b2530014d5cebc9e45b284681b58cd93ea439d
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+      - name: Assert immutable source and Group package
         working-directory: source
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "65b2530014d5cebc9e45b284681b58cd93ea439d"
           grep -F 'applicationId = "com.palapa.toserba.group"' android/app/build.gradle.kts
           grep -F 'versionName = "2.0.8"' android/app/build.gradle.kts
           if grep -R -nE 'com\.aistudio\.assetcare\.tqnvx|applicationId = "com\.palapa\.toserba"' android/app; then
             echo "::error::Non-Group application ID detected."
             exit 1
           fi
-
-      - name: Compile production Release Kotlin
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile Release, run unit tests and Release lint
         working-directory: source/android
-        run: ./gradlew --no-daemon --build-cache :app:compileReleaseKotlin
-
-      - name: Run Release lint
-        working-directory: source/android
-        run: ./gradlew --no-daemon --build-cache :app:lintRelease
-
-      - name: Run Android unit tests
-        working-directory: source/android
-        run: ./gradlew --no-daemon --build-cache :app:testDebugUnitTest
+        run: bash ./gradlew --no-daemon --build-cache :app:compileReleaseKotlin :app:testDebugUnitTest :app:lintRelease

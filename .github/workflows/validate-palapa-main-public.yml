@@ -35,7 +35,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          echo "Validated Palapa main: $(git rev-parse HEAD)"
+          echo "Validated Palapa import PR source: $(git rev-parse HEAD)"
           test -s website/workers/admin/worker.js
           test -s website/tests/assetCodeRecovery.test.js
       - uses: actions/setup-node@v5

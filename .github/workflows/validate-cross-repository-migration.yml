@@ -1,0 +1,91 @@
+name: Validate cross-repository website migration PRs
+
+on:
+  push:
+    branches: [validate-cross-repo-migration-pr56-pr41]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-cross-repository-prs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout public runner
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Checkout exact monorepo PR #56 head
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: 1772a0ed5b9da235b85d2a7aa6061920c5d4686a
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          path: monorepo
+          persist-credentials: false
+
+      - name: Checkout exact website PR #41 head
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/AsetTrack-Web
+          ref: 4e669429c174fd863c558180710ed3532dbcadf1
+          token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          path: website
+          persist-credentials: false
+
+      - name: Verify exact PR source identities
+        run: |
+          set -euo pipefail
+          test "$(git -C monorepo rev-parse HEAD)" = "1772a0ed5b9da235b85d2a7aa6061920c5d4686a"
+          test "$(git -C website rev-parse HEAD)" = "4e669429c174fd863c558180710ed3532dbcadf1"
+          test -s monorepo/.github/workflows/production-sync.yml
+          test -s website/.github/workflows/deploy-website.yml
+
+      - name: Install actionlint
+        uses: rhysd/actionlint@v1
+
+      - name: Lint changed GitHub Actions workflows
+        run: |
+          set -euo pipefail
+          actionlint -color monorepo/.github/workflows/production-sync.yml website/.github/workflows/deploy-website.yml
+
+      - name: Parse workflow YAML
+        run: |
+          set -euo pipefail
+          npx --yes prettier@3.6.2 --parser yaml monorepo/.github/workflows/production-sync.yml >/dev/null
+          npx --yes prettier@3.6.2 --parser yaml website/.github/workflows/deploy-website.yml >/dev/null
+
+      - name: Validate production sync routing and fallback safety
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const m = fs.readFileSync('monorepo/.github/workflows/production-sync.yml', 'utf8');
+          const w = fs.readFileSync('website/.github/workflows/deploy-website.yml', 'utf8');
+          const checks = [
+            ['sync runs only after successful main validation', /workflow_run\\.conclusion == 'success'/.test(m) && /workflow_run\\.head_branch == 'main'/.test(m)],
+            ['public runner dispatch event present', /website_source_updated/.test(m)],
+            ['source commit included in dispatch payload', /sourceCommit/.test(m)],
+            ['wait matches exact public deployment title', /AsetTrack website deploy \\| \\$WEB_COMMIT/.test(m)],
+            ['timeout does not launch overlapping fallback', /Fallback tidak dijalankan untuk mencegah deploy tumpang tindih/.test(m)],
+            ['legacy fallback dispatch is explicit', /website_source_updated_fallback/.test(m)],
+            ['fallback workflow trigger retained', /website_source_updated_fallback/.test(w)],
+            ['fallback source SHA equality guard exists', /EXPECTED_SOURCE_COMMIT/.test(w) && /ACTUAL_SOURCE_COMMIT/.test(w)],
+            ['deploy only from main', /github\\.ref == 'refs\\/heads\\/main'/.test(w)],
+            ['Group package manifest identity retained', /com\\.palapa\\.toserba\\.group/.test(w)]
+          ];
+          for (const [name, ok] of checks) console.log((ok ? 'PASS ' : 'FAIL ') + name);
+          if (checks.some(([, ok]) => !ok)) process.exit(1);
+          NODE
+
+      - name: Build and test website PR #41 without production credentials
+        working-directory: website
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run lint
+          npm test
+          npm run build

@@ -17,46 +17,46 @@ concurrency:
 
 jobs:
   deploy-hosting:
-    name: Build and deploy approved AsetTrack-Web commit to Firebase Hosting
+    name: Build and deploy validated monorepo website commit to Firebase Hosting
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - name: Checkout exact validated AsetTrack-Web main commit
+      - name: Checkout exact validated Palapa main commit
         uses: actions/checkout@v5
         with:
-          repository: firnandabagus01-hub/AsetTrack-Web
-          ref: 76170edf4eee61141457a2133207084329273142
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: add8c184ff97d979cf364e6191e5d20c63695223
           token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
           persist-credentials: false
           path: source
 
-      - name: Block stale source if AsetTrack-Web main has advanced
+      - name: Block stale source if Palapa main has advanced
         env:
           READ_TOKEN: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
         run: |
           set -euo pipefail
           auth="$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
-          current="$(git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote https://github.com/firnandabagus01-hub/AsetTrack-Web.git refs/heads/main | awk '{print $1}')"
-          expected="76170edf4eee61141457a2133207084329273142"
+          current="$(git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote https://github.com/firnandabagus01-hub/Palapa-Production-Work.git refs/heads/main | awk '{print $1}')"
+          expected="add8c184ff97d979cf364e6191e5d20c63695223"
           if [ "$current" != "$expected" ]; then
-            echo "::error::AsetTrack-Web main has advanced beyond the validated commit. Revalidate the new main before deployment."
+            echo "::error::Palapa main has advanced beyond the validated commit. Revalidate the new main before deployment."
             exit 1
           fi
-          echo "AsetTrack-Web main still matches the validated source commit."
+          echo "Palapa main still matches the validated source commit."
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: source/package-lock.json
+          cache-dependency-path: source/website/package-lock.json
 
       - name: Install locked dependencies
-        working-directory: source
+        working-directory: source/website
         run: npm ci
 
       - name: Verify production Firebase configuration
-        working-directory: source
+        working-directory: source/website
         env:
           VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
@@ -83,8 +83,14 @@ jobs:
           }
           echo "Production Firebase identity verified."
 
+      - name: Run website regression tests
+        working-directory: source/website
+        run: |
+          npm run lint
+          npm test
+
       - name: Build production website
-        working-directory: source
+        working-directory: source/website
         env:
           VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
@@ -96,7 +102,7 @@ jobs:
         run: npm run build
 
       - name: Verify App Check in production bundle
-        working-directory: source
+        working-directory: source/website
         env:
           VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
         run: |
@@ -105,13 +111,13 @@ jobs:
           grep -R -lF --include='*.js' -- "firebaseappcheck.googleapis.com" dist/assets >/dev/null
           echo "App Check bundle verification passed."
 
-      - name: Verify Firebase deploy credential before any production action
+      - name: Verify Firebase deploy credential before production action
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA }}
         run: |
           set -euo pipefail
           test -n "$FIREBASE_SERVICE_ACCOUNT_JSON" || {
-            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA secret in this public runner repository. No production changes were made."
+            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA secret. No production changes were made."
             exit 1
           }
           node <<'NODE'
@@ -124,7 +130,7 @@ jobs:
           NODE
 
       - name: Deploy Hosting only (no Firestore rules or Functions changes)
-        working-directory: source
+        working-directory: source/website
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA }}
         run: |
@@ -135,3 +141,11 @@ jobs:
           trap 'rm -f "$credential_file"' EXIT
           export GOOGLE_APPLICATION_CREDENTIALS="$credential_file"
           npx --yes firebase-tools@14.22.0 deploy --only hosting --project palapa-toserba --non-interactive
+
+      - name: Report deployed source identity
+        if: success()
+        working-directory: source
+        run: |
+          echo "Production Hosting deployment completed."
+          echo "Deployed Palapa main commit: add8c184ff97d979cf364e6191e5d20c63695223"
+          echo "Website directory: website/"

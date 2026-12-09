@@ -1,5 +1,5 @@
 # Free public-runner validation only; this workflow never deploys or mutates production.
-name: Validate AsetTrack asset-monitoring dashboard PR 37
+name: Validate Palapa monorepo and AsetTrack website on public runner
 
 on:
   push:
@@ -98,20 +98,17 @@ jobs:
     outputs:
       accessible: ${{ steps.probe.outputs.accessible }}
     steps:
-      - name: Check whether the existing read token can read the private monorepo
+      - name: Require read-only access to the private monorepo main branch
         id: probe
         env:
           READ_TOKEN: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
         run: |
-          set +e
+          set -euo pipefail
+          test -n "$READ_TOKEN" || { echo "::error::PALAPA_MONOREPO_READ_TOKEN is missing."; exit 1; }
           auth="$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
-          if [ -n "$READ_TOKEN" ] && git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote https://github.com/firnandabagus01-hub/Palapa-Production-Work.git refs/heads/fix/asset-monitoring-latest-scope >/dev/null 2>&1; then
-            echo "accessible=true" >> "$GITHUB_OUTPUT"
-            echo "Existing read token can access the private monorepo." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "accessible=false" >> "$GITHUB_OUTPUT"
-            echo "Existing AsetTrack-Web read token cannot access Palapa-Production-Work. Worker validation was not attempted; use a separate read-only token for the monorepo." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote https://github.com/firnandabagus01-hub/Palapa-Production-Work.git refs/heads/main >/dev/null
+          echo "accessible=true" >> "$GITHUB_OUTPUT"
+          echo "Read-only token can access Palapa-Production-Work/main." >> "$GITHUB_STEP_SUMMARY"
 
   validate-monorepo-pr53:
     name: validate-private-Palapa-monorepo-PR-53
@@ -124,7 +121,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: fix/asset-monitoring-latest-scope
+          ref: main
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: mono
@@ -184,3 +181,18 @@ jobs:
           VITE_FIREBASE_STORAGE_BUCKET: demo-asettrack.appspot.com
           VITE_FIREBASE_APPCHECK_SITE_KEY: ci-app-check-site-key-not-used
         run: npm run build
+
+      - name: Setup Android SDK for Group release validation
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify production Group package and run release validation
+        working-directory: mono/android
+        run: |
+          set -euo pipefail
+          grep -R -nF 'applicationId = "com.palapa.toserba.group"' app/build.gradle.kts app
+          bash ./gradlew --no-daemon :app:compileReleaseKotlin :app:testDebugUnitTest :app:lintRelease

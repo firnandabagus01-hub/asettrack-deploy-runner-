@@ -1,0 +1,79 @@
+name: Validate Android XLSX import parity on public runner
+
+on:
+  push:
+    branches:
+      - validate/android-import-parity
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-xlsx-import-parity-public
+  cancel-in-progress: false
+
+jobs:
+  android-import-validation:
+    name: Android Group import validation (public GitHub-hosted runner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact Android source branch
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: fix/android-xlsx-import-parity-20261210
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+
+      - name: Verify exact source commit and Group identity
+        working-directory: source
+        run: |
+          set -euo pipefail
+          ACTUAL_SOURCE_SHA="$(git rev-parse HEAD)"
+          EXPECTED_SOURCE_SHA="93a140f4590bade01f0ccbced9e2ce734dfc00ba"
+          test "$ACTUAL_SOURCE_SHA" = "$EXPECTED_SOURCE_SHA"
+          grep -F 'applicationId = "com.palapa.toserba.group"' android/app/build.gradle.kts
+          grep -F 'OpenDocument()' android/app/src/main/java/com/example/ui/dialogs/AssetImportDialog.kt
+          grep -F 'xlsxToCsvText(bytes)' android/app/src/main/java/com/example/ui/dialogs/AssetImportDialog.kt
+          ! grep -F '(1000..9999).random()' android/app/src/main/java/com/example/ui/dialogs/AssetImportDialog.kt
+          echo "Validated source SHA: $ACTUAL_SOURCE_SHA"
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compile production Release Kotlin
+        working-directory: source/android
+        run: bash ./gradlew --no-daemon --build-cache :app:compileReleaseKotlin
+
+      - name: Run Android import regression and unit tests
+        working-directory: source/android
+        run: bash ./gradlew --no-daemon --build-cache :app:testDebugUnitTest
+
+      - name: Run Release lint
+        working-directory: source/android
+        run: bash ./gradlew --no-daemon --build-cache :app:lintRelease
+
+      - name: Report validation boundary
+        run: |
+          {
+            echo "## Android XLSX import validation"
+            echo "- Runner: ubuntu-24.04 (public GitHub-hosted)"
+            echo "- Source: Palapa-Production-Work / fix/android-xlsx-import-parity-20261210"
+            echo "- Exact source SHA: 93a140f4590bade01f0ccbced9e2ce734dfc00ba"
+            echo "- Checks: Group package, direct XLSX parser, corrupt-row rejection, release compilation, unit tests, release lint."
+            echo "- Production deployment and APK publication: not performed."
+          } >> "$GITHUB_STEP_SUMMARY"

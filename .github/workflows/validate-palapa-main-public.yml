@@ -34,7 +34,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          echo "Validated Palapa main: $(git rev-parse HEAD)"
+          echo "Validated merged Palapa main after import PR #59: $(git rev-parse HEAD)"
           test -s website/workers/admin/worker.js
           test -s website/tests/assetCodeRecovery.test.js
       - uses: actions/setup-node@v5

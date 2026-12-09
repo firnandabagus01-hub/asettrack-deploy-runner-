@@ -1,0 +1,33 @@
+name: Validate manual Cloudflare Worker deployment workflow
+
+on:
+  push:
+    branches:
+      - validate/worker-manual-deploy
+
+permissions:
+  contents: read
+
+jobs:
+  validate-cloudflare-deploy-workflow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout monorepo workflow candidate
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: fix/manual-worker-deploy-preserve-runtime-settings
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+
+      - name: Parse GitHub Actions YAML
+        working-directory: source
+        run: npx --yes prettier@3.6.2 --parser yaml .github/workflows/deploy-cloudflare-workers.yml >/dev/null
+
+      - name: Validate Worker source syntax
+        working-directory: source
+        run: |
+          node --check website/workers/admin/worker.js
+          node --check website/workers/storage/worker.js

@@ -1,0 +1,115 @@
+name: Validate Palapa main on public runner
+
+on:
+  push:
+    branches:
+      - main
+      - ops/continuous-main-validation-public-runner
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: palapa-main-public-validation
+  cancel-in-progress: false
+
+jobs:
+  website-worker:
+    name: website-worker-emulator-and-browser-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout latest Palapa monorepo main
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: main
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+      - name: Record exact source commit
+        working-directory: source
+        run: |
+          set -euo pipefail
+          echo "Validated Palapa main: $(git rev-parse HEAD)"
+          test -s website/workers/admin/worker.js
+          test -s website/tests/assetCodeRecovery.test.js
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: source/website/package-lock.json
+      - name: Install website dependencies and browser test tools
+        working-directory: source/website
+        run: |
+          set -euo pipefail
+          npm ci
+          npm install --no-save --package-lock=false fake-indexeddb@6.2.4 @playwright/test@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Worker syntax, security, and asset-code recovery tests
+        working-directory: source/website
+        run: |
+          set -euo pipefail
+          node --check workers/admin/worker.js
+          node --check workers/storage/worker.js
+          node --test tests/assetCodeRecovery.test.js tests/worker-security.test.js
+      - name: Website lint and unit tests
+        working-directory: source/website
+        run: |
+          set -euo pipefail
+          npm run lint
+          npm test
+      - name: Firestore emulator and browser offline-import E2E
+        working-directory: source/website
+        run: npx --yes firebase-tools@14.22.0 emulators:exec --config firebase.emulator.json --only auth,firestore --project demo-asettrack "npm run test:firestore && npm run test:e2e"
+      - name: Validate release metadata
+        working-directory: source/website
+        run: node scripts/validate-release.js
+      - name: Production-mode website build and App Check bootstrap
+        working-directory: source/website
+        env:
+          VITE_FIREBASE_API_KEY: demo-api-key
+          VITE_FIREBASE_APP_ID: 1:1234567890:web:asettrack-ci
+          VITE_FIREBASE_AUTH_DOMAIN: localhost
+          VITE_FIREBASE_MESSAGING_SENDER_ID: "1234567890"
+          VITE_FIREBASE_PROJECT_ID: demo-asettrack
+          VITE_FIREBASE_STORAGE_BUCKET: demo-asettrack.appspot.com
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ci-app-check-site-key-not-used
+        run: |
+          set -euo pipefail
+          npm run build
+          grep -R -lF --include='*.js' -- "$VITE_FIREBASE_APPCHECK_SITE_KEY" dist/assets >/dev/null
+          grep -R -lF --include='*.js' -- "firebaseappcheck.googleapis.com" dist/assets >/dev/null
+
+  android-release:
+    name: android-release-compile-unit-tests-and-lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: source/android
+    steps:
+      - name: Checkout latest Palapa monorepo main
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: main
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate Group release identity and compile release sources
+        run: |
+          set -euo pipefail
+          grep -R -F 'com.palapa.toserba.group' app/build.gradle* app/src
+          bash ./gradlew --no-daemon :app:compileReleaseKotlin :app:testDebugUnitTest :app:lintRelease

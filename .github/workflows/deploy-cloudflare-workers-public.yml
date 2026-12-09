@@ -1,0 +1,162 @@
+name: Deploy AsetTrack Cloudflare Workers via public runner
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production_deploy:
+        description: Type DEPLOY to authorize deployment of Admin then Storage
+        required: true
+        type: string
+  push:
+    branches:
+      - feat/public-runner-cloudflare-worker-deploy
+    paths:
+      - '.github/workflows/deploy-cloudflare-workers-public.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asettrack-public-cloudflare-workers
+  cancel-in-progress: false
+
+jobs:
+  deploy-workers:
+    name: Deploy Admin then Storage using public runner
+    if: ${{ github.event_name == 'push' || inputs.confirm_production_deploy == 'DEPLOY' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout verified monorepo main
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: main
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+
+      - name: Validate credentials and source before deployment
+        working-directory: source
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MONOREPO_TOKEN: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$CF_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN in public runner repository secrets."; exit 1; }
+          test -n "$CF_ACCOUNT" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID in public runner repository secrets."; exit 1; }
+          test -n "$MONOREPO_TOKEN" || { echo "::error::Missing PALAPA_MONOREPO_READ_TOKEN in public runner repository secrets."; exit 1; }
+          node --check website/workers/admin/worker.js
+          node --check website/workers/storage/worker.js
+          echo "Credentials are present and both Worker source files pass JavaScript syntax checks."
+
+      - name: Read each existing Worker's runtime settings
+        working-directory: source
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          fetch_settings() {
+            local script_name="$1"
+            local prefix="$2"
+            local response
+            response="$(curl --fail --silent --show-error \
+              -H "Authorization: Bearer $CF_TOKEN" \
+              -H "Accept: application/json" \
+              "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/$script_name/settings")"
+            printf '%s' "$response" | jq -e '.success == true and (.result.compatibility_date | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}"))' >/dev/null || {
+              echo "::error::Could not read valid existing runtime settings for $script_name. Deployment stopped before changing either Worker."
+              exit 1
+            }
+            echo "${prefix}_COMPATIBILITY_DATE=$(printf '%s' "$response" | jq -r '.result.compatibility_date' | cut -c1-10)" >> "$GITHUB_ENV"
+            echo "${prefix}_COMPATIBILITY_FLAGS=$(printf '%s' "$response" | jq -c '.result.compatibility_flags // []')" >> "$GITHUB_ENV"
+          }
+          fetch_settings "palapa-asettrack-admin" "ADMIN"
+          fetch_settings "palapa-asettrack-storage" "STORAGE"
+          echo "Both existing Worker runtime configurations captured independently."
+
+      - name: Generate Admin Worker configuration
+        working-directory: source
+        env:
+          COMPAT_DATE: ${{ env.ADMIN_COMPATIBILITY_DATE }}
+          COMPAT_FLAGS: ${{ env.ADMIN_COMPATIBILITY_FLAGS }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          with open(".wrangler-deploy-admin.toml", "w", encoding="utf-8") as f:
+              f.write(
+                  'name = "palapa-asettrack-admin"\n'
+                  'main = "website/workers/admin/worker.js"\n'
+                  + "compatibility_date = " + json.dumps(os.environ["COMPAT_DATE"]) + "\n"
+                  + "compatibility_flags = " + json.dumps(json.loads(os.environ["COMPAT_FLAGS"])) + "\n"
+                  + '[[services]]\n'
+                  + 'binding = "PHOTO_STORAGE"\n'
+                  + 'service = "palapa-asettrack-storage"\n'
+              )
+          PY
+
+      - name: Deploy Admin Worker first
+        working-directory: source
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config .wrangler-deploy-admin.toml --keep-vars
+
+      - name: Generate Storage Worker configuration
+        working-directory: source
+        env:
+          COMPAT_DATE: ${{ env.STORAGE_COMPATIBILITY_DATE }}
+          COMPAT_FLAGS: ${{ env.STORAGE_COMPATIBILITY_FLAGS }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          with open(".wrangler-deploy-storage.toml", "w", encoding="utf-8") as f:
+              f.write(
+                  'name = "palapa-asettrack-storage"\n'
+                  'main = "website/workers/storage/worker.js"\n'
+                  + "compatibility_date = " + json.dumps(os.environ["COMPAT_DATE"]) + "\n"
+                  + "compatibility_flags = " + json.dumps(json.loads(os.environ["COMPAT_FLAGS"])) + "\n"
+                  + '[[services]]\n'
+                  + 'binding = "ADMIN_WORKER"\n'
+                  + 'service = "palapa-asettrack-admin"\n'
+              )
+          PY
+
+      - name: Deploy Storage Worker second
+        working-directory: source
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config .wrangler-deploy-storage.toml --keep-vars
+
+      - name: Verify both deployed Worker health endpoints
+        run: |
+          set -euo pipefail
+          verify_health() {
+            local url="$1"
+            local label="$2"
+            for attempt in $(seq 1 12); do
+              local response
+              response="$(curl --silent --show-error "$url" || true)"
+              if printf '%s' "$response" | jq -e '.ready == true' >/dev/null 2>&1; then
+                echo "$label health check passed."
+                return 0
+              fi
+              sleep 5
+            done
+            echo "::error::$label health check failed after deployment."
+            return 1
+          }
+          verify_health "https://palapa-asettrack-admin.firnanda-bagus01.workers.dev/health" "Admin Worker"
+          verify_health "https://palapa-asettrack-storage.firnanda-bagus01.workers.dev/health" "Storage Worker"
+
+      - name: Remove temporary deployment configuration
+        if: always()
+        working-directory: source
+        run: rm -f .wrangler-deploy-admin.toml .wrangler-deploy-storage.toml

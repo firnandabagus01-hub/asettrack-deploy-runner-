@@ -1,0 +1,132 @@
+name: Deploy verified AsetTrack website via public runner
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asettrack-public-hosting-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-hosting:
+    name: Build and deploy approved AsetTrack-Web commit to Firebase Hosting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact validated AsetTrack-Web main commit
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/AsetTrack-Web
+          ref: 5621aa6fcfb23e53980e0e579e5008685ab4525b
+          token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+
+      - name: Block stale source if AsetTrack-Web main has advanced
+        env:
+          READ_TOKEN: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
+          current="$(git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote https://github.com/firnandabagus01-hub/AsetTrack-Web.git refs/heads/main | awk '{print $1}')"
+          expected="5621aa6fcfb23e53980e0e579e5008685ab4525b"
+          if [ "$current" != "$expected" ]; then
+            echo "::error::AsetTrack-Web main has advanced beyond the validated commit. Revalidate the new main before deployment."
+            exit 1
+          fi
+          echo "AsetTrack-Web main still matches the validated source commit."
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+
+      - name: Install locked dependencies
+        working-directory: source
+        run: npm ci
+
+      - name: Verify production Firebase configuration
+        working-directory: source
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
+        run: |
+          set -euo pipefail
+          for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_APP_ID VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_MESSAGING_SENDER_ID VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_STORAGE_BUCKET VITE_FIREBASE_APPCHECK_SITE_KEY; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Required production variable $name is missing in the public runner repository."
+              exit 1
+            fi
+          done
+          test "$VITE_FIREBASE_PROJECT_ID" = "palapa-toserba" || {
+            echo "::error::Firebase project mismatch; deployment blocked."
+            exit 1
+          }
+          test "$VITE_FIREBASE_APP_ID" = "1:852507681620:web:f2dbcba4183984b4651ec1" || {
+            echo "::error::Firebase Web App identity mismatch; deployment blocked."
+            exit 1
+          }
+          echo "Production Firebase identity verified."
+
+      - name: Build production website
+        working-directory: source
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
+        run: npm run build
+
+      - name: Verify App Check in production bundle
+        working-directory: source
+        env:
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
+        run: |
+          set -euo pipefail
+          grep -R -lF --include='*.js' -- "$VITE_FIREBASE_APPCHECK_SITE_KEY" dist/assets >/dev/null
+          grep -R -lF --include='*.js' -- "firebaseappcheck.googleapis.com" dist/assets >/dev/null
+          echo "App Check bundle verification passed."
+
+      - name: Verify Firebase deploy credential before any production action
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA }}
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_SERVICE_ACCOUNT_JSON" || {
+            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA secret in this public runner repository. No production changes were made."
+            exit 1
+          }
+          node <<'NODE'
+          const c = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+          if (!c.client_email || !c.client_email.endsWith('.iam.gserviceaccount.com') || c.project_id !== 'palapa-toserba') {
+            console.error('Service account identity mismatch; deployment blocked.');
+            process.exit(1);
+          }
+          console.log('Firebase deploy credential verified for project palapa-toserba.');
+          NODE
+
+      - name: Deploy Hosting only (no Firestore rules or Functions changes)
+        working-directory: source
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA }}
+        run: |
+          set -euo pipefail
+          credential_file="$RUNNER_TEMP/firebase-hosting-deployer.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$credential_file"
+          chmod 600 "$credential_file"
+          trap 'rm -f "$credential_file"' EXIT
+          export GOOGLE_APPLICATION_CREDENTIALS="$credential_file"
+          npx --yes firebase-tools@14.22.0 deploy --only hosting --project palapa-toserba --non-interactive

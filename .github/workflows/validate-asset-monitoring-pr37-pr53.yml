@@ -207,11 +207,11 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Compile and test Group release variant without producing an APK
+      - name: Compile Group release and run available Android unit tests without producing an APK
         working-directory: mono/android
         run: |
           set -euo pipefail
-          bash ./gradlew --no-daemon :app:compileReleaseKotlin :app:lintRelease
+          bash ./gradlew --no-daemon :app:compileReleaseKotlin :app:lintRelease :app:testDebugUnitTest
           bash ./gradlew --no-daemon :app:tasks --all --console=plain | tee /tmp/asettrack-android-gradle-tasks.txt
           {
             echo "### Android Gradle test task discovery"

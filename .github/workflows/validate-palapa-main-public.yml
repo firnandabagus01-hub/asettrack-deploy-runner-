@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - ops/continuous-main-validation-public-runner
+      - ops/validate-import-pr59
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
@@ -26,7 +27,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: main
+          ref: fix/import-auto-name-code
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
@@ -96,7 +97,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: main
+          ref: fix/import-auto-name-code
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source

@@ -91,3 +91,96 @@ jobs:
           grep -R -lF --include='*.js' -- "$VITE_FIREBASE_APPCHECK_SITE_KEY" dist/assets >/dev/null
           grep -R -lF --include='*.js' -- "firebaseappcheck.googleapis.com" dist/assets >/dev/null
           echo "App Check production bundle validation passed."
+
+  probe-monorepo-read-access:
+    name: probe-read-only-access-to-Palapa-monorepo
+    runs-on: ubuntu-24.04
+    outputs:
+      accessible: ${{ steps.probe.outputs.accessible }}
+    steps:
+      - name: Check whether the existing read token can read the private monorepo
+        id: probe
+        env:
+          READ_TOKEN: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+        run: |
+          set +e
+          auth="$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
+          if [ -n "$READ_TOKEN" ] && git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote https://github.com/firnandabagus01-hub/Palapa-Production-Work.git refs/heads/fix/asset-monitoring-latest-scope >/dev/null 2>&1; then
+            echo "accessible=true" >> "$GITHUB_OUTPUT"
+            echo "Existing read token can access the private monorepo." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "accessible=false" >> "$GITHUB_OUTPUT"
+            echo "Existing AsetTrack-Web read token cannot access Palapa-Production-Work. Worker validation was not attempted; use a separate read-only token for the monorepo." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  validate-monorepo-pr53:
+    name: validate-private-Palapa-monorepo-PR-53
+    needs: probe-monorepo-read-access
+    if: needs.probe-monorepo-read-access.outputs.accessible == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact private monorepo PR 53 source
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: fix/asset-monitoring-latest-scope
+          token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
+          persist-credentials: false
+          path: mono
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mono/website/package-lock.json
+
+      - name: Install locked monorepo website dependencies
+        working-directory: mono/website
+        run: npm ci
+
+      - name: Install isolated IndexedDB and browser test tooling
+        working-directory: mono/website
+        run: npm install --no-save --package-lock=false fake-indexeddb@6.2.4 @playwright/test@1.58.2
+
+      - name: Validate Worker syntax
+        working-directory: mono
+        run: |
+          set -euo pipefail
+          node --check website/workers/admin/worker.js
+          node --check website/workers/storage/worker.js
+
+      - name: Lint monorepo website
+        working-directory: mono/website
+        run: npm run lint
+
+      - name: Run monorepo website regression tests
+        working-directory: mono/website
+        run: npm test
+
+      - name: Setup Java for Firebase Emulator
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Run Firestore emulator and browser E2E tests
+        working-directory: mono/website
+        run: npx --yes firebase-tools@14.22.0 emulators:exec --config firebase.emulator.json --only auth,firestore --project demo-asettrack "npm run test:firestore && npm run test:e2e"
+
+      - name: Validate critical Group features
+        working-directory: mono/website
+        run: node scripts/validate-release.js
+
+      - name: Build monorepo website without production deployment
+        working-directory: mono/website
+        env:
+          VITE_FIREBASE_API_KEY: demo-api-key
+          VITE_FIREBASE_APP_ID: 1:1234567890:web:asettrack-ci
+          VITE_FIREBASE_AUTH_DOMAIN: localhost
+          VITE_FIREBASE_MESSAGING_SENDER_ID: '1234567890'
+          VITE_FIREBASE_PROJECT_ID: demo-asettrack
+          VITE_FIREBASE_STORAGE_BUCKET: demo-asettrack.appspot.com
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ci-app-check-site-key-not-used
+        run: npm run build

@@ -71,16 +71,16 @@ jobs:
           const m = fs.readFileSync('monorepo/.github/workflows/production-sync.yml', 'utf8');
           const w = fs.readFileSync('website/.github/workflows/deploy-website.yml', 'utf8');
           const checks = [
-            ['sync runs only after successful main validation', /workflow_run\\.conclusion == 'success'/.test(m) && /workflow_run\\.head_branch == 'main'/.test(m)],
+            ['sync runs only after successful main validation', /workflow_run\.conclusion == 'success'/.test(m) && /workflow_run\.head_branch == 'main'/.test(m)],
             ['public runner dispatch event present', /website_source_updated/.test(m)],
             ['source commit included in dispatch payload', /sourceCommit/.test(m)],
-            ['wait matches exact public deployment title', /AsetTrack website deploy \\| \\$WEB_COMMIT/.test(m)],
+            ['wait matches exact public deployment title', /AsetTrack website deploy \| \$WEB_COMMIT/.test(m)],
             ['timeout does not launch overlapping fallback', /Fallback tidak dijalankan untuk mencegah deploy tumpang tindih/.test(m)],
             ['legacy fallback dispatch is explicit', /website_source_updated_fallback/.test(m)],
             ['fallback workflow trigger retained', /website_source_updated_fallback/.test(w)],
             ['fallback source SHA equality guard exists', /EXPECTED_SOURCE_COMMIT/.test(w) && /ACTUAL_SOURCE_COMMIT/.test(w)],
-            ['deploy only from main', /github\\.ref == 'refs\\/heads\\/main'/.test(w)],
-            ['Group package manifest identity retained', /com\\.palapa\\.toserba\\.group/.test(w)]
+            ['deploy only from main', /github\.ref == 'refs\/heads\/main'/.test(w)],
+            ['Group package manifest identity retained', /com\.palapa\.toserba\.group/.test(w)]
           ];
           for (const [name, ok] of checks) console.log((ok ? 'PASS ' : 'FAIL ') + name);
           if (checks.some(([, ok]) => !ok)) process.exit(1);

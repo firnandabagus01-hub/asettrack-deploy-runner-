@@ -141,6 +141,10 @@ jobs:
         working-directory: mono/website
         run: npm install --no-save --package-lock=false fake-indexeddb@6.2.4 @playwright/test@1.58.2
 
+      - name: Install Chromium for monorepo E2E
+        working-directory: mono/website
+        run: npx --yes playwright@1.58.2 install --with-deps chromium
+
       - name: Validate Worker syntax
         working-directory: mono
         run: |

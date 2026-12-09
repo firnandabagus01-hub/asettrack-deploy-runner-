@@ -2,7 +2,7 @@
 # Run this on the dedicated public validation branch only.
 # Free public-runner validation only; this workflow never deploys or mutates production.
 # Recheck current repository-secret access before validating PR 53.
-# Secret update verification rerun.
+# Android nullable Firestore payload type fix verification rerun.
 name: Validate AsetTrack asset-monitoring dashboard PR 37
 
 on:

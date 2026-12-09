@@ -58,4 +58,4 @@ jobs:
           fi
       - name: Compile and test Android release variant (no APK)
         working-directory: source/android
-        run: bash ./gradlew --no-daemon :app:tasks --all
+        run: bash ./gradlew --no-daemon :app:compileReleaseKotlin :app:testDebugUnitTest :app:lintRelease

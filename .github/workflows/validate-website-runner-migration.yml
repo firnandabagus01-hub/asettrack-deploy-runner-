@@ -1,0 +1,57 @@
+name: Validate website runner migration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-private-website.yml'
+      - '.github/workflows/validate-website-runner-migration.yml'
+  push:
+    branches: [validate-website-runner-migration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-migration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout validator
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Fetch proposed migration PR
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin pull/23/head:refs/remotes/origin/pr-23
+          git show refs/remotes/origin/pr-23:.github/workflows/deploy-private-website.yml > /tmp/deploy-private-website.yml
+
+      - name: Parse workflow YAML
+        run: |
+          set -euo pipefail
+          npx --yes prettier@3.6.2 --parser yaml .github/workflows/validate-website-runner-migration.yml >/dev/null
+          npx --yes prettier@3.6.2 --parser yaml /tmp/deploy-private-website.yml >/dev/null
+
+      - name: Assert safe dispatch and deployment guards
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const y = fs.readFileSync('/tmp/deploy-private-website.yml', 'utf8');
+          const checks = [
+            ['manual trigger retained', /workflow_dispatch:/.test(y)],
+            ['Android release dispatch retained', /android_release_published/.test(y)],
+            ['website source dispatch enabled', /website_source_updated/.test(y)],
+            ['daily schedule moved to public runner', /cron:\s*['"]17\s+3\s+\*\s+\*\s+\*['"]/.test(y)],
+            ['deploy restricted to trusted main ref', /github\.ref == ['"]refs\/heads\/main['"]/.test(y)],
+            ['source commit equality guard exists', /ACTUAL_SOURCE_COMMIT/.test(y) && /EXPECTED_SOURCE_COMMIT/.test(y)],
+            ['deployment concurrency prevents overlap', /cancel-in-progress:\s*false/.test(y)],
+            ['Firebase project identity pinned', /palapa-toserba/.test(y)],
+            ['Group package identity pinned', /com\.palapa\.toserba\.group/.test(y)]
+          ];
+          for (const [label, ok] of checks) console.log((ok ? 'PASS ' : 'FAIL ') + label);
+          if (checks.some(([, ok]) => !ok)) process.exit(1);
+          NODE

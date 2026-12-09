@@ -58,6 +58,21 @@ jobs:
           path: source
           persist-credentials: false
 
+      - name: Reject stale or mismatched website source dispatch
+        if: github.event_name == 'repository_dispatch' && github.event.action == 'website_source_updated'
+        env:
+          EXPECTED_SOURCE_COMMIT: ${{ github.event.client_payload.sourceCommit }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          ACTUAL_SOURCE_COMMIT="$(git rev-parse HEAD)"
+          test -n "$EXPECTED_SOURCE_COMMIT"
+          if [ "$ACTUAL_SOURCE_COMMIT" != "$EXPECTED_SOURCE_COMMIT" ]; then
+            echo "::error::Stale website dispatch: expected $EXPECTED_SOURCE_COMMIT but main is $ACTUAL_SOURCE_COMMIT. Deployment stopped."
+            exit 1
+          fi
+          echo "Exact website source commit verified: $ACTUAL_SOURCE_COMMIT."
+
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:

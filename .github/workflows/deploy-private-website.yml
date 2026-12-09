@@ -1,5 +1,7 @@
 name: AsetTrack Website — Private Source Runner
 
+run-name: AsetTrack website deploy | ${{ github.event.client_payload.sourceCommit || 'scheduled-or-manual' }}
+
 on:
   workflow_dispatch:
   schedule:

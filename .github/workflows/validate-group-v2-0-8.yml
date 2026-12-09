@@ -21,10 +21,16 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: release/group-v2.0.8-batch-monitoring
+          ref: 65b2530014d5cebc9e45b284681b58cd93ea439d
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
+      - name: Confirm immutable candidate commit
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "65b2530014d5cebc9e45b284681b58cd93ea439d"
+          echo "Validated exact PR #54 source: $(git rev-parse HEAD)"
 
       - name: Setup JDK 21
         uses: actions/setup-java@v5

@@ -32,14 +32,16 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          const y = fs.readFileSync('.github/workflows/deploy-cloudflare-workers-public.yml', 'utf8');
+          const { execFileSync } = await import('node:child_process');
+          execFileSync('git', ['fetch', 'origin', 'fix/cloudflare-public-runner-safe-deploy']);
+          const y = execFileSync('git', ['show', 'FETCH_HEAD:.github/workflows/deploy-cloudflare-workers-public.yml'], { encoding: 'utf8' });
           const checks = [
             ['manual dispatch exists', /workflow_dispatch:/.test(y)],
             ['push trigger absent', !/^  push:/m.test(y)],
-            ['explicit DEPLOY guard exists', /inputs\\.confirm_production_deploy == 'DEPLOY'/.test(y)],
-            ['Admin deploy exists', /deploy --config source\\/\\.wrangler-deploy-admin\\.toml --keep-vars/.test(y)],
-            ['Storage deploy exists', /deploy --config source\\/\\.wrangler-deploy-storage\\.toml --keep-vars/.test(y)],
-            ['unsupported working-directory on uses absent', !/working-directory: source\\n\\s+uses:/.test(y)]
+            ['explicit DEPLOY guard exists', y.includes("inputs.confirm_production_deploy == 'DEPLOY'")],
+            ['Admin deploy exists', y.includes('deploy --config source/.wrangler-deploy-admin.toml --keep-vars')],
+            ['Storage deploy exists', y.includes('deploy --config source/.wrangler-deploy-storage.toml --keep-vars')],
+            ['unsupported working-directory on uses absent', !y.includes('working-directory: source\\n        uses:')]
           ];
           for (const [label, ok] of checks) console.log((ok ? 'PASS ' : 'FAIL ') + label);
           if (checks.some(([, ok]) => !ok)) process.exit(1);

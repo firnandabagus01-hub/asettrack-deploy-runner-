@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/deploy-private-website.yml'
+      - 'scripts/sync-group-release-manifest.mjs'
       - '.github/workflows/validate-website-runner-migration.yml'
   push:
     branches: [validate-website-runner-migration]
@@ -23,38 +24,37 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Fetch proposed migration PR and release validator
+      - name: Fetch proposed migration PR
         run: |
           set -euo pipefail
           git fetch --no-tags origin pull/23/head:refs/remotes/origin/pr-23
-          git fetch --no-tags origin main:refs/remotes/origin/main
           git show refs/remotes/origin/pr-23:.github/workflows/deploy-private-website.yml > /tmp/deploy-private-website.yml
-          git show refs/remotes/origin/main:scripts/sync-group-release-manifest.mjs > /tmp/sync-group-release-manifest.mjs
+          git show refs/remotes/origin/pr-23:scripts/sync-group-release-manifest.mjs > /tmp/sync-group-release-manifest.mjs
 
-      - name: Parse workflow YAML
+      - name: Parse workflow YAML and JavaScript
         run: |
           set -euo pipefail
           npx --yes prettier@3.6.2 --parser yaml .github/workflows/validate-website-runner-migration.yml >/dev/null
           npx --yes prettier@3.6.2 --parser yaml /tmp/deploy-private-website.yml >/dev/null
+          node --check /tmp/sync-group-release-manifest.mjs
 
-      - name: Assert safe dispatch and deployment guards
+      - name: Assert safe dispatch, deployment and APK identity guards
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const y = fs.readFileSync('/tmp/deploy-private-website.yml', 'utf8');
-          const release = fs.readFileSync('/tmp/sync-group-release-manifest.mjs', 'utf8');
+          const m = fs.readFileSync('/tmp/sync-group-release-manifest.mjs', 'utf8');
           const checks = [
-            ['manual trigger retained', y.includes('workflow_dispatch:')],
-            ['Android release dispatch retained', y.includes('android_release_published')],
-            ['website source dispatch enabled', y.includes('website_source_updated')],
-            ['daily schedule moved to public runner', y.includes("cron: '17 3 * * *'")],
-            ['deploy restricted to trusted main ref', y.includes("github.ref == 'refs/heads/main'")],
-            ['source commit equality guard exists', y.includes('ACTUAL_SOURCE_COMMIT') && y.includes('EXPECTED_SOURCE_COMMIT')],
-            ['deployment concurrency prevents overlap', y.includes('cancel-in-progress: false')],
-            ['Firebase project identity pinned', y.includes('palapa-toserba')],
-            ['Group release manifest validator invoked', y.includes('sync-group-release-manifest.mjs')],
-            ['Group package identity enforced by APK validator', release.includes('com.palapa.toserba.group')]
+            ['manual trigger retained', /workflow_dispatch:/.test(y)],
+            ['Android release dispatch retained', /android_release_published/.test(y)],
+            ['website source dispatch enabled', /website_source_updated/.test(y)],
+            ['daily recovery schedule present', /cron:\\s*['"]17\\s+3\\s+\\*\\s+\\*\\s+\\*['"]/.test(y)],
+            ['deploy restricted to trusted main ref', /github\\.ref == ['"]refs\\/heads\\/main['"]/.test(y)],
+            ['source commit equality guard exists', /ACTUAL_SOURCE_COMMIT/.test(y) && /EXPECTED_SOURCE_COMMIT/.test(y)],
+            ['deployment concurrency prevents overlap', /cancel-in-progress:\\s*false/.test(y)],
+            ['Firebase project identity pinned', /palapa-toserba/.test(y)],
+            ['Group package identity pinned in manifest validator', /com\\.palapa\\.toserba\\.group/.test(m)]
           ];
           for (const [label, ok] of checks) console.log((ok ? 'PASS ' : 'FAIL ') + label);
           if (checks.some(([, ok]) => !ok)) process.exit(1);

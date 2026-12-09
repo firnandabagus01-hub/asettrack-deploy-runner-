@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           ACTUAL_SOURCE_SHA="$(git rev-parse HEAD)"
-          EXPECTED_SOURCE_SHA="93a140f4590bade01f0ccbced9e2ce734dfc00ba"
+          EXPECTED_SOURCE_SHA="638b02de62dc7d1449a06437f21949f381d7ac99"
           test "$ACTUAL_SOURCE_SHA" = "$EXPECTED_SOURCE_SHA"
           grep -F 'applicationId = "com.palapa.toserba.group"' android/app/build.gradle.kts
           grep -F 'OpenDocument()' android/app/src/main/java/com/example/ui/dialogs/AssetImportDialog.kt
@@ -73,7 +73,7 @@ jobs:
             echo "## Android XLSX import validation"
             echo "- Runner: ubuntu-24.04 (public GitHub-hosted)"
             echo "- Source: Palapa-Production-Work / fix/android-xlsx-import-parity-20261210"
-            echo "- Exact source SHA: 93a140f4590bade01f0ccbced9e2ce734dfc00ba"
+            echo "- Exact source SHA: 638b02de62dc7d1449a06437f21949f381d7ac99"
             echo "- Checks: Group package, direct XLSX parser, corrupt-row rejection, release compilation, unit tests, release lint."
             echo "- Production deployment and APK publication: not performed."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -3,7 +3,7 @@ name: Validate AsetTrack Group v2.0.8 complete candidate
 on:
   push:
     branches:
-      - validate/group-v2.0.8
+      - validate/group-v2.0.8-refresh-pr63
 
 permissions:
   contents: read
@@ -18,11 +18,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Checkout exact PR #54 source
+      - name: Checkout exact PR #63 source
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: 65b2530014d5cebc9e45b284681b58cd93ea439d
+          ref: 742c1194969b16bf50078612783810430f58662e
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
@@ -30,8 +30,8 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "65b2530014d5cebc9e45b284681b58cd93ea439d"
-          echo "Exact PR #54 candidate confirmed."
+          test "$(git rev-parse HEAD)" = "742c1194969b16bf50078612783810430f58662e"
+          echo "Exact PR #63 candidate confirmed."
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -87,11 +87,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - name: Checkout exact PR #54 source
+      - name: Checkout exact PR #63 source
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: 65b2530014d5cebc9e45b284681b58cd93ea439d
+          ref: 742c1194969b16bf50078612783810430f58662e
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
@@ -99,7 +99,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "65b2530014d5cebc9e45b284681b58cd93ea439d"
+          test "$(git rev-parse HEAD)" = "742c1194969b16bf50078612783810430f58662e"
           grep -F 'applicationId = "com.palapa.toserba.group"' android/app/build.gradle.kts
           grep -F 'versionName = "2.0.8"' android/app/build.gradle.kts
           if grep -R -nE 'com\.aistudio\.assetcare\.tqnvx|applicationId = "com\.palapa\.toserba"' android/app; then

@@ -44,8 +44,13 @@ jobs:
           test -s monorepo/.github/workflows/production-sync.yml
           test -s website/.github/workflows/deploy-website.yml
 
+      - name: Setup Go for actionlint
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.5'
+
       - name: Install actionlint
-        uses: rhysd/actionlint@v1
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
 
       - name: Lint changed GitHub Actions workflows
         run: |

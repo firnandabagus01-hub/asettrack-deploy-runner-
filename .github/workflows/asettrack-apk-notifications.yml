@@ -10,8 +10,9 @@ on:
     # Poll the published manifest frequently so releases do not depend on
     # cross-repository dispatch permissions or the website repository runner.
     - cron: "*/15 * * * *"
-  repository_dispatch:
-    types: [android_release_published]
+  workflow_run:
+    workflows: ["AsetTrack Website — Private Source Runner"]
+    types: [completed]
 
 permissions:
   contents: read

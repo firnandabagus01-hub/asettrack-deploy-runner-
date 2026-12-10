@@ -121,6 +121,7 @@ jobs:
         shell: bash
         env:
           RELEASE_ID: ${{ steps.verify.outputs.release_id }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           gh api --method PATCH "repos/$RELEASE_REPO/releases/$RELEASE_ID" -F draft=false

@@ -164,11 +164,7 @@ jobs:
       - name: Lint production, backup, and runner workflows
         run: |
           set -euo pipefail
-          "$(go env GOPATH)/bin/actionlint" -color \
-            source/.github/workflows/production-sync.yml \
-            source/.github/workflows/validate-monorepo.yml \
-            source/.github/workflows/backup-to-b2.yml \
-            runner/.github/workflows/validate-palapa-main-public.yml
+          "$(go env GOPATH)/bin/actionlint" -color source/.github/workflows/production-sync.yml source/.github/workflows/validate-monorepo.yml source/.github/workflows/backup-to-b2.yml runner/.github/workflows/validate-palapa-main-public.yml
 
   dispatch-production-gate:
     name: Dispatch verified public validation to private production gate

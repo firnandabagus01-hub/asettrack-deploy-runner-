@@ -15,6 +15,8 @@ concurrency:
 jobs:
   website:
     name: website-worker-emulator-and-browser-tests
+    outputs:
+      source_commit: ${{ steps.identity.outputs.source_commit }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -33,11 +35,12 @@ jobs:
           cache: npm
           cache-dependency-path: monorepo/website/package-lock.json
       - name: Record and verify source identity
+        id: identity
         working-directory: monorepo
         run: |
           set -euo pipefail
           test -d android && test -d website
-          echo "SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "source_commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "Validated monorepo source: $(git rev-parse HEAD)"
       - name: Install website dependencies
         working-directory: monorepo/website
@@ -167,18 +170,17 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Dispatch only the exact successfully validated current main source
+      - name: Dispatch only the exact successfully validated source
         env:
-          DISPATCH_TOKEN: ${{ secrets.PALAPA_PRODUCTION_DISPATCH_TOKEN }}
-          SOURCE_COMMIT: ${{ github.event.repository.name == 'asettrack-deploy-runner-' && '' || '' }}
+          GH_TOKEN: ${{ secrets.PALAPA_PRODUCTION_DISPATCH_TOKEN }}
+          SOURCE_COMMIT: ${{ needs.website.outputs.source_commit }}
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          test -n "$DISPATCH_TOKEN" || { echo "::error::Missing PALAPA_PRODUCTION_DISPATCH_TOKEN secret. No production action was triggered."; exit 1; }
-          SOURCE_COMMIT="$(gh api repos/firnandabagus01-hub/Palapa-Production-Work/commits/main --jq .sha)"
+          test -n "$GH_TOKEN" || { echo "::error::Missing PALAPA_PRODUCTION_DISPATCH_TOKEN secret. No production action was triggered."; exit 1; }
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
           gh api --method POST repos/firnandabagus01-hub/Palapa-Production-Work/dispatches \
             -f event_type=public_monorepo_validation_passed \
-            -F "client_payload[sourceCommit]=$SOURCE_COMMIT" \
-            -F "client_payload[validationRunId]=$RUN_ID"
-        env:
-          GH_TOKEN: ${{ secrets.PALAPA_PRODUCTION_DISPATCH_TOKEN }}
+            -f "client_payload[sourceCommit]=$SOURCE_COMMIT" \
+            -f "client_payload[validationRunId]=$RUN_ID"

@@ -1,0 +1,194 @@
+name: Validate Palapa main on public runner
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/validate-palapa-main.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: palapa-main-public-validation
+  cancel-in-progress: false
+
+jobs:
+  website:
+    name: website-worker-emulator-and-browser-tests
+    outputs:
+      source_commit: ${{ steps.identity.outputs.source_commit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout public validation runner
+        uses: actions/checkout@v5
+      - name: Checkout exact Palapa monorepo main
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: ${{ needs.website.outputs.source_commit }}
+          path: monorepo
+          token: ${{ secrets.PALAPA_PRODUCTION_DISPATCH_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: monorepo/website/package-lock.json
+      - name: Record and verify source identity
+        id: identity
+        working-directory: monorepo
+        run: |
+          set -euo pipefail
+          test -d android && test -d website
+          echo "source_commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Validated monorepo source: $(git rev-parse HEAD)"
+      - name: Install website dependencies
+        working-directory: monorepo/website
+        run: |
+          npm ci
+          npm install --no-save --package-lock=false fake-indexeddb@6.2.4 @playwright/test@1.58.2
+      - name: Install Chromium
+        working-directory: monorepo/website
+        run: npx playwright install --with-deps chromium
+      - name: Lint and unit tests
+        working-directory: monorepo/website
+        run: |
+          npm run lint
+          npm test
+      - name: Setup Java for Firebase Emulator
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Firestore and browser E2E emulator tests
+        working-directory: monorepo/website
+        run: npx --yes firebase-tools@14.22.0 emulators:exec --config firebase.emulator.json --only auth,firestore --project demo-asettrack "npm run test:firestore && npm run test:e2e"
+      - name: Validate release-critical website features
+        working-directory: monorepo/website
+        run: node scripts/validate-release.js
+      - name: Build production bundle without deployment
+        working-directory: monorepo/website
+        env:
+          VITE_FIREBASE_API_KEY: demo-api-key
+          VITE_FIREBASE_APP_ID: 1:1234567890:web:asettrack-ci
+          VITE_FIREBASE_AUTH_DOMAIN: localhost
+          VITE_FIREBASE_MESSAGING_SENDER_ID: '1234567890'
+          VITE_FIREBASE_PROJECT_ID: demo-asettrack
+          VITE_FIREBASE_STORAGE_BUCKET: demo-asettrack.appspot.com
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ci-app-check-site-key-not-used
+        run: npm run build
+      - name: Verify App Check production bundle
+        working-directory: monorepo/website
+        env:
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ci-app-check-site-key-not-used
+        run: |
+          set -euo pipefail
+          grep -R -lF --include='*.js' -- "$VITE_FIREBASE_APPCHECK_SITE_KEY" dist/assets >/dev/null
+          grep -R -lF --include='*.js' -- "firebaseappcheck.googleapis.com" dist/assets >/dev/null
+      - name: Validate Worker syntax and sync/auth guards
+        working-directory: monorepo
+        run: |
+          set -euo pipefail
+          node --check website/workers/admin/worker.js
+          node --check website/workers/storage/worker.js
+          grep -F 'function isActiveAssetDocument(asset)' website/workers/admin/worker.js
+          grep -F 'function normalizeAssetCode(value)' website/workers/admin/worker.js
+          grep -F 'if ("timestampValue" in value)' website/workers/admin/worker.js
+          grep -F 'const expectedCode = normalizeAssetCode(body.assetCode);' website/workers/admin/worker.js
+          grep -F 'const ownerDeleted = !isActiveAssetDocument(owner);' website/workers/admin/worker.js
+          grep -F 'matchingAssets.filter(isActiveAssetDocument)' website/workers/admin/worker.js
+          grep -F 'field: { fieldPath: "branchCloudId" }' website/workers/admin/worker.js
+          grep -F 'if (documents.length >= 100) return documents;' website/workers/admin/worker.js
+          if grep -nF -e 'accounts:lookup?key=' -e 'accounts:signUp?key=' website/workers/admin/worker.js; then
+            echo "::error::Legacy public Identity Toolkit auth calls remain."
+            exit 1
+          fi
+          grep -F 'async function verifyFirebaseIdToken' website/workers/admin/worker.js
+          grep -F '/accounts:lookup' website/workers/admin/worker.js
+          grep -F 'url.pathname === "/asset-sync-report"' website/workers/admin/worker.js
+          grep -F 'LOCAL_SYNC_PENDING' website/workers/admin/worker.js
+          grep -F 'reportPendingAssetSyncHealth' android/app/src/main/java/com/example/ui/AssetViewModel.kt
+          grep -F 'Pindai Semua Aset Aktif & Sinkronisasi' website/src/App.jsx
+          grep -F '/projects/${PROJECT}/accounts?key=' website/workers/admin/worker.js
+      - name: Upload website diagnostics
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: palapa-website-e2e-diagnostics
+          path: monorepo/website/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  android:
+    name: android-release-compile-unit-tests-and-lint
+    needs: [website]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: main
+          path: monorepo
+          token: ${{ secrets.PALAPA_PRODUCTION_DISPATCH_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify Group identity and App Check provider split
+        working-directory: monorepo/android
+        run: |
+          set -euo pipefail
+          grep -F 'applicationId = "com.palapa.toserba.group"' app/build.gradle.kts
+          grep -F 'PlayIntegrityAppCheckProviderFactory.getInstance()' app/src/release/java/com/example/AppCheckProviderInstaller.kt
+          ! grep -F 'DebugAppCheckProviderFactory' app/src/release/java/com/example/AppCheckProviderInstaller.kt
+          grep -F 'AppCheckProviderInstaller.install(FirebaseAppCheck.getInstance())' app/src/main/java/com/example/AssetCareApplication.kt
+      - name: Verify Android reset-status client authentication contract
+        working-directory: monorepo/android
+        run: |
+          set -euo pipefail
+          WORKER_FILE="app/src/main/java/com/example/sync/AsetTrackSyncWorker.kt"
+          VIEWMODEL_FILE="app/src/main/java/com/example/ui/AssetViewModel.kt"
+          grep -F '.url("$ADMIN_URL/reset-status")' "$WORKER_FILE"
+          grep -F '.url("$adminWorkerUrl/reset-status")' "$VIEWMODEL_FILE"
+          grep -F '.header("Authorization", "Bearer $idToken")' "$WORKER_FILE"
+          grep -F '.header("Authorization", "Bearer $idToken")' "$VIEWMODEL_FILE"
+          grep -F 'getIdToken(false)' "$WORKER_FILE"
+          grep -F 'getIdToken(false)' "$VIEWMODEL_FILE"
+          ! grep -R -nF '/sync-version' app/src/main/java
+      - name: Compile Group Release, run unit tests, and lint without APK assembly
+        working-directory: monorepo/android
+        run: bash ./gradlew --no-daemon :app:compileGroupReleaseKotlin :app:testDebugUnitTest :app:lintGroupRelease
+
+  dispatch-production:
+    name: dispatch-verified-source-to-production
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [website, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Dispatch only the exact successfully validated source
+        env:
+          GH_TOKEN: ${{ secrets.PALAPA_PRODUCTION_DISPATCH_TOKEN }}
+          SOURCE_COMMIT: ${{ needs.website.outputs.source_commit }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "::error::Missing PALAPA_PRODUCTION_DISPATCH_TOKEN secret. No production action was triggered."; exit 1; }
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api --method POST repos/firnandabagus01-hub/Palapa-Production-Work/dispatches \
+            -f event_type=public_monorepo_validation_passed \
+            -f "client_payload[sourceCommit]=$SOURCE_COMMIT" \
+            -f "client_payload[validationRunId]=$RUN_ID"

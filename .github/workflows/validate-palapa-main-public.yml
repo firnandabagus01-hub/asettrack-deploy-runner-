@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - ops/continuous-main-validation-public-runner
+      - ops/dispatch-verified-monorepo-validation
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:

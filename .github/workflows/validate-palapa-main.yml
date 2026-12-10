@@ -1,6 +1,10 @@
 name: Validate Palapa main on public runner
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/validate-palapa-main.yml'
   push:
     branches: [main]
   workflow_dispatch:
@@ -166,6 +170,7 @@ jobs:
 
   dispatch-production:
     name: dispatch-verified-source-to-production
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: [website, android]
     runs-on: ubuntu-24.04
     permissions:

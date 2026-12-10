@@ -5,12 +5,11 @@ run-name: AsetTrack APK FCM | ${{ github.event.client_payload.versionName || git
 on:
   workflow_dispatch:
   schedule:
-    - cron: "47 3 * * *"
+    # Poll the published manifest frequently so releases do not depend on
+    # cross-repository dispatch permissions or the website repository runner.
+    - cron: "*/15 * * * *"
   repository_dispatch:
     types: [android_release_published]
-  workflow_run:
-    workflows: ["AsetTrack Website — Private Source Runner"]
-    types: [completed]
 
 permissions:
   contents: read
@@ -21,28 +20,23 @@ concurrency:
 
 jobs:
   check-release:
-    if: >-
-      github.event_name != 'workflow_run' ||
-      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Verify required secrets are present
+      - name: Verify Firebase credential is present
         env:
-          SOURCE_READ_TOKEN: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA }}
         run: |
           set -euo pipefail
-          test -n "$SOURCE_READ_TOKEN" || { echo "::error::Missing ASETTRACK_WEB_READ_TOKEN in asettrack-deploy-runner-."; exit 1; }
-          test -n "$FIREBASE_SERVICE_ACCOUNT" || { echo "::error::Missing FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA in asettrack-deploy-runner-."; exit 1; }
+          test -n "$FIREBASE_SERVICE_ACCOUNT" || {
+            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA in asettrack-deploy-runner- Actions secrets."
+            exit 1
+          }
 
-      - name: Checkout private AsetTrack-Web main
+      - name: Checkout runner repository
         uses: actions/checkout@v5
         with:
-          repository: firnandabagus01-hub/AsetTrack-Web
           ref: main
-          token: ${{ secrets.ASETTRACK_WEB_READ_TOKEN }}
-          path: source
           persist-credentials: false
 
       - name: Setup Node.js
@@ -50,18 +44,18 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: source/notification-worker/package.json
+          cache-dependency-path: notification-worker/package.json
 
-      - name: Install notification worker dependencies
-        working-directory: source/notification-worker
+      - name: Install pinned notification dependencies
+        working-directory: notification-worker
         run: npm install --no-audit --no-fund
 
       - name: Validate notifier source
-        working-directory: source/notification-worker
+        working-directory: notification-worker
         run: node --check check-apk-release.mjs
 
       - name: Check APK manifest and send idempotent Firebase notification
-        working-directory: source/notification-worker
+        working-directory: notification-worker
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA }}
         run: npm run check-apk-release

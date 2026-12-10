@@ -131,9 +131,48 @@ jobs:
           grep -R -F 'com.palapa.toserba.group' app/build.gradle* app/src
           bash ./gradlew --no-daemon :app:compileReleaseKotlin :app:testDebugUnitTest :app:lintRelease
 
+  workflow-lint:
+    name: Validate production and runner workflow syntax
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Checkout current private monorepo main
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: main
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+      - name: Record workflow source commit
+        id: source
+        working-directory: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Checkout this public runner workflow revision
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: runner
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Install actionlint
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+      - name: Lint production, backup, and runner workflows
+        run: |
+          set -euo pipefail
+          "$(go env GOPATH)/bin/actionlint" -color \\
+            source/.github/workflows/production-sync.yml \\
+            source/.github/workflows/validate-monorepo.yml \\
+            source/.github/workflows/backup-to-b2.yml \\
+            runner/.github/workflows/validate-palapa-main-public.yml
+
   dispatch-production-gate:
     name: Dispatch verified public validation to private production gate
-    needs: [website-worker, android-release]
+    needs: [website-worker, android-release, workflow-lint]
     if: ${{ success() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -152,11 +191,13 @@ jobs:
         env:
           WEBSITE_SHA: ${{ needs.website-worker.outputs.source_sha }}
           ANDROID_SHA: ${{ needs.android-release.outputs.source_sha }}
+          WORKFLOW_SHA: ${{ needs.workflow-lint.outputs.source_sha }}
         run: |
           set -euo pipefail
           CURRENT_SHA="$(git rev-parse HEAD)"
           test -n "$WEBSITE_SHA"
           test "$WEBSITE_SHA" = "$ANDROID_SHA" || { echo "::error::Website and Android jobs validated different monorepo commits."; exit 1; }
+          test "$WEBSITE_SHA" = "$WORKFLOW_SHA" || { echo "::error::Workflow lint checked a different monorepo commit."; exit 1; }
           test "$CURRENT_SHA" = "$WEBSITE_SHA" || { echo "::error::Monorepo main advanced during validation; refusing stale production dispatch."; exit 1; }
           echo "source_sha=$CURRENT_SHA" >> "$GITHUB_OUTPUT"
           echo "Verified exact source commit for production gate: $CURRENT_SHA"

@@ -3,6 +3,8 @@ name: AsetTrack APK Release Notifications
 run-name: AsetTrack APK FCM | ${{ github.event.client_payload.versionName || github.event_name }}
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
   schedule:
     # Poll the published manifest frequently so releases do not depend on

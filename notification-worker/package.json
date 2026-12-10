@@ -1,0 +1,11 @@
+{
+  "name": "asettrack-apk-notification-runner",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check-apk-release": "node check-apk-release.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "13.10.0"
+  }
+}

@@ -1,0 +1,59 @@
+name: AsetTrack APK Release Notifications
+
+run-name: AsetTrack APK FCM | ${{ github.event.client_payload.versionName || github.event_name }}
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Poll the published manifest frequently so releases do not depend on
+    # cross-repository dispatch permissions or the website repository runner.
+    - cron: "*/15 * * * *"
+  repository_dispatch:
+    types: [android_release_published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asettrack-apk-release-notifier
+  cancel-in-progress: false
+
+jobs:
+  check-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify Firebase credential is present
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA }}
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_SERVICE_ACCOUNT" || {
+            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA in asettrack-deploy-runner- Actions secrets."
+            exit 1
+          }
+
+      - name: Checkout runner repository
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Install pinned notification dependencies
+        working-directory: notification-worker
+        run: npm install --no-audit --no-fund
+
+      - name: Validate notifier source
+        working-directory: notification-worker
+        run: node --check check-apk-release.mjs
+
+      - name: Check APK manifest and send idempotent Firebase notification
+        working-directory: notification-worker
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA }}
+        run: npm run check-apk-release

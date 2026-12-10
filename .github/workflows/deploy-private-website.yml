@@ -3,6 +3,9 @@ name: AsetTrack Website — Private Source Runner
 run-name: AsetTrack website deploy | ${{ github.event.client_payload.sourceCommit || 'scheduled-or-manual' }}
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-private-website.yml']
   workflow_dispatch:
   schedule:
     - cron: '17 3 * * *'

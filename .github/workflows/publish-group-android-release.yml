@@ -1,0 +1,139 @@
+name: Publish verified AsetTrack Group APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Draft release tag to verify and publish (example: group-v2.0.8)"
+        required: true
+        type: string
+      expected_sha256:
+        description: "Expected APK SHA-256 from the local production build"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-group-android-release
+  cancel-in-progress: false
+
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.ANDROID_RELEASE_PUBLISH_TOKEN }}
+      RELEASE_REPO: firnandabagus01-hub/AsetTrack-Android-Release
+      EXPECTED_PACKAGE: com.palapa.toserba.group
+      EXPECTED_VERSION_CODE: "36"
+      EXPECTED_CERT_SHA256: e49ef8e960660e47fa457f9541e4270209906c290d38fde9e7017ae99cfc2c6a
+    steps:
+      - name: Check release token
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${GH_TOKEN:-}" || {
+            echo "::error::Repository secret ANDROID_RELEASE_PUBLISH_TOKEN is missing."
+            exit 1
+          }
+          gh auth status
+
+      - name: Setup Android SDK build tools
+        uses: android-actions/setup-android@v4
+        with:
+          packages: build-tools;36.0.0
+
+      - name: Download and validate draft release
+        id: verify
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$RELEASE_TAG" =~ ^group-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::Only canonical Group tags group-vX.Y.Z are accepted."
+            exit 1
+          fi
+          VERSION_NAME="${BASH_REMATCH[1]}"
+
+          if [[ ! "$EXPECTED_SHA256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+            echo "::error::Expected SHA-256 must contain exactly 64 hexadecimal characters."
+            exit 1
+          fi
+
+          RELEASE_JSON="$(gh api "repos/$RELEASE_REPO/releases/tags/$RELEASE_TAG")"
+          DRAFT="$(jq -r '.draft' <<< "$RELEASE_JSON")"
+          PRERELEASE="$(jq -r '.prerelease' <<< "$RELEASE_JSON")"
+          RELEASE_ID="$(jq -r '.id' <<< "$RELEASE_JSON")"
+
+          if [[ "$DRAFT" != "true" || "$PRERELEASE" != "false" ]]; then
+            echo "::error::Release must be a draft and not a prerelease before runner publication."
+            exit 1
+          fi
+
+          APK_NAME="PALAPA_TOSERBA_GROUP_v${VERSION_NAME}.apk"
+          APK_DIR="$RUNNER_TEMP/group-release"
+          mkdir -p "$APK_DIR"
+          gh release download "$RELEASE_TAG" --repo "$RELEASE_REPO" --pattern "$APK_NAME" --dir "$APK_DIR"
+          APK_PATH="$APK_DIR/$APK_NAME"
+          test -s "$APK_PATH"
+
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+
+          BADGING="$("$AAPT" dump badging "$APK_PATH")"
+          PACKAGE_LINE="$(grep -m1 "^package:" <<< "$BADGING")"
+          if [[ "$PACKAGE_LINE" != *"name='$EXPECTED_PACKAGE'"* ||
+                "$PACKAGE_LINE" != *"versionCode='$EXPECTED_VERSION_CODE'"* ||
+                "$PACKAGE_LINE" != *"versionName='$VERSION_NAME'"* ]]; then
+            echo "::error::APK package/version metadata does not match expected Group release."
+            echo "$PACKAGE_LINE"
+            exit 1
+          fi
+
+          SIGNER_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK_PATH")"
+          CERT_SHA="$(sed -n 's/.*certificate SHA-256 digest: //p' <<< "$SIGNER_OUTPUT" | head -n1 | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [[ "$CERT_SHA" != "$EXPECTED_CERT_SHA256" ]]; then
+            echo "::error::APK signing certificate does not match the production Group certificate."
+            exit 1
+          fi
+
+          ACTUAL_SHA="$(sha256sum "$APK_PATH" | awk '{print toupper($1)}')"
+          if [[ "$ACTUAL_SHA" != "${EXPECTED_SHA256^^}" ]]; then
+            echo "::error::APK SHA-256 does not match the submitted local build."
+            exit 1
+          fi
+
+          echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "sha256=$ACTUAL_SHA" >> "$GITHUB_OUTPUT"
+          echo "Verified $APK_NAME"
+          echo "Package: $EXPECTED_PACKAGE"
+          echo "Version: $VERSION_NAME ($EXPECTED_VERSION_CODE)"
+          echo "Certificate SHA-256: $CERT_SHA"
+          echo "APK SHA-256: $ACTUAL_SHA"
+
+      - name: Publish verified GitHub release
+        shell: bash
+        env:
+          RELEASE_ID: ${{ steps.verify.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          gh api --method PATCH "repos/$RELEASE_REPO/releases/$RELEASE_ID" -F draft=false
+          echo "Published release $RELEASE_TAG"
+
+      - name: Trigger website release notification workflow
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh workflow run publish-android-release.yml \
+            --repo "$RELEASE_REPO" \
+            --ref main \
+            -f "tag=$RELEASE_TAG"
+          echo "Triggered website notification workflow for $RELEASE_TAG"

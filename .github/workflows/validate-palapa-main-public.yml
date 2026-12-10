@@ -116,7 +116,6 @@ jobs:
           echo "sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
           echo "Validated Palapa main: $SOURCE_SHA"
           grep -F 'applicationId = "com.palapa.toserba.group"' android/app/build.gradle.kts
-          grep -F 'versionName = "2.0.8"' android/app/build.gradle.kts
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

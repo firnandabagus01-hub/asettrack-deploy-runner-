@@ -32,6 +32,7 @@ jobs:
           repository: firnandabagus01-hub/Palapa-Production-Work
           ref: ${{ needs.website.outputs.source_commit }}
           path: monorepo
+          token: ${{ secrets.PALAPA_PRODUCTION_DISPATCH_TOKEN }}
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
@@ -134,6 +135,7 @@ jobs:
           repository: firnandabagus01-hub/Palapa-Production-Work
           ref: main
           path: monorepo
+          token: ${{ secrets.PALAPA_PRODUCTION_DISPATCH_TOKEN }}
           persist-credentials: false
       - uses: actions/setup-java@v5
         with:

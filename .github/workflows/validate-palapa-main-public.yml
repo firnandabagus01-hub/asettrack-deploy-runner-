@@ -20,6 +20,8 @@ jobs:
   website-worker:
     name: website-worker-emulator-and-browser-tests
     runs-on: ubuntu-24.04
+    outputs:
+      source_sha: ${{ steps.record-source.outputs.sha }}
     timeout-minutes: 40
     steps:
       - name: Checkout latest Palapa monorepo main
@@ -31,10 +33,13 @@ jobs:
           persist-credentials: false
           path: source
       - name: Record exact source commit
+        id: record-source
         working-directory: source
         run: |
           set -euo pipefail
-          echo "Validated Palapa main: $(git rev-parse HEAD)"
+          SOURCE_SHA="$(git rev-parse HEAD)"
+          echo "sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          echo "Validated Palapa main: $SOURCE_SHA"
           test -s website/workers/admin/worker.js
           test -s website/tests/assetCodeRecovery.test.js
       - uses: actions/setup-node@v5
@@ -87,6 +92,8 @@ jobs:
   android-release:
     name: android-release-compile-unit-tests-and-lint
     runs-on: ubuntu-24.04
+    outputs:
+      source_sha: ${{ steps.record-source.outputs.sha }}
     timeout-minutes: 35
     defaults:
       run:
@@ -100,6 +107,16 @@ jobs:
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
+      - name: Record exact source commit
+        id: record-source
+        working-directory: source
+        run: |
+          set -euo pipefail
+          SOURCE_SHA="$(git rev-parse HEAD)"
+          echo "sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          echo "Validated Palapa main: $SOURCE_SHA"
+          grep -F 'applicationId = "com.palapa.toserba.group"' android/app/build.gradle.kts
+          grep -F 'versionName = "2.0.8"' android/app/build.gradle.kts
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -113,3 +130,46 @@ jobs:
           set -euo pipefail
           grep -R -F 'com.palapa.toserba.group' app/build.gradle* app/src
           bash ./gradlew --no-daemon :app:compileReleaseKotlin :app:testDebugUnitTest :app:lintRelease
+
+  dispatch-production-gate:
+    name: Dispatch verified public validation to private production gate
+    needs: [website-worker, android-release]
+    if: ${{ success() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact monorepo main and confirm both validation jobs used it
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: main
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+      - name: Verify identical and current validated source
+        id: source
+        working-directory: source
+        env:
+          WEBSITE_SHA: ${{ needs.website-worker.outputs.source_sha }}
+          ANDROID_SHA: ${{ needs.android-release.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          CURRENT_SHA="$(git rev-parse HEAD)"
+          test -n "$WEBSITE_SHA"
+          test "$WEBSITE_SHA" = "$ANDROID_SHA" || { echo "::error::Website and Android jobs validated different monorepo commits."; exit 1; }
+          test "$CURRENT_SHA" = "$WEBSITE_SHA" || { echo "::error::Monorepo main advanced during validation; refusing stale production dispatch."; exit 1; }
+          echo "source_sha=$CURRENT_SHA" >> "$GITHUB_OUTPUT"
+          echo "Verified exact source commit for production gate: $CURRENT_SHA"
+      - name: Dispatch verified validation result to private monorepo
+        env:
+          GH_TOKEN: ${{ secrets.PALAPA_PRODUCTION_DISPATCH_TOKEN }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "::error::Missing PALAPA_PRODUCTION_DISPATCH_TOKEN secret in public runner repository. It must have Contents: write on Palapa-Production-Work."; exit 1; }
+          gh api --method POST repos/firnandabagus01-hub/Palapa-Production-Work/dispatches \
+            -f event_type=public_monorepo_validation_passed \
+            -f client_payload[sourceCommit]="$SOURCE_SHA" \
+            -f client_payload[validationRunId]="$GITHUB_RUN_ID" \
+            -f client_payload[validationRunUrl]="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo "Private production gate dispatched for verified source $SOURCE_SHA."

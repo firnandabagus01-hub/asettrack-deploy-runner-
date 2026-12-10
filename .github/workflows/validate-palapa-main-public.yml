@@ -150,6 +150,15 @@ jobs:
         id: source
         working-directory: source
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Checkout production-gate PR proposal for actionlint
+        if: ${{ github.ref != 'refs/heads/main' }}
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: ops/public-runner-production-validation-gate
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          persist-credentials: false
+          path: proposal
       - name: Checkout this public runner workflow revision
         uses: actions/checkout@v5
         with:
@@ -164,7 +173,11 @@ jobs:
       - name: Lint production, backup, and runner workflows
         run: |
           set -euo pipefail
-          "$(go env GOPATH)/bin/actionlint" -color source/.github/workflows/production-sync.yml source/.github/workflows/validate-monorepo.yml source/.github/workflows/backup-to-b2.yml runner/.github/workflows/validate-palapa-main-public.yml
+          ACTIONLINT="$(go env GOPATH)/bin/actionlint"
+          "$ACTIONLINT" -color source/.github/workflows/production-sync.yml source/.github/workflows/validate-monorepo.yml source/.github/workflows/backup-to-b2.yml runner/.github/workflows/validate-palapa-main-public.yml
+          if [ -d proposal ]; then
+            "$ACTIONLINT" -color proposal/.github/workflows/production-sync.yml proposal/.github/workflows/validate-monorepo.yml proposal/.github/workflows/backup-to-b2.yml
+          fi
 
   dispatch-production-gate:
     name: Dispatch verified public validation to private production gate

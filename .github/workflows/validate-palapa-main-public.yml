@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: palapa-main-public-validation
-  cancel-in-progress: false
+  group: palapa-main-public-validation-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   website-worker:

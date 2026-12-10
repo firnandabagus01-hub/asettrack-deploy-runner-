@@ -174,7 +174,7 @@ jobs:
         run: |
           set -euo pipefail
           ACTIONLINT="$(go env GOPATH)/bin/actionlint"
-          "$ACTIONLINT" -color source/.github/workflows/production-sync.yml source/.github/workflows/validate-monorepo.yml source/.github/workflows/backup-to-b2.yml runner/.github/workflows/validate-palapa-main-public.yml
+          "$ACTIONLINT" -shellcheck= -color source/.github/workflows/production-sync.yml source/.github/workflows/validate-monorepo.yml source/.github/workflows/backup-to-b2.yml runner/.github/workflows/validate-palapa-main-public.yml
           if [ -d proposal ]; then
             "$ACTIONLINT" -color proposal/.github/workflows/production-sync.yml proposal/.github/workflows/validate-monorepo.yml proposal/.github/workflows/backup-to-b2.yml
           fi

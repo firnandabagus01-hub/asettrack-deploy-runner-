@@ -11,6 +11,10 @@ on:
         description: "Expected APK SHA-256 from the local production build"
         required: true
         type: string
+      expected_version_code:
+        description: "Expected Android versionCode from the local production build"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -27,7 +31,7 @@ jobs:
       GH_TOKEN: ${{ secrets.ANDROID_RELEASE_PUBLISH_TOKEN }}
       RELEASE_REPO: firnandabagus01-hub/AsetTrack-Android-Release
       EXPECTED_PACKAGE: com.palapa.toserba.group
-      EXPECTED_VERSION_CODE: "36"
+      EXPECTED_VERSION_CODE: ${{ inputs.expected_version_code }}
       EXPECTED_CERT_SHA256: e49ef8e960660e47fa457f9541e4270209906c290d38fde9e7017ae99cfc2c6a
     steps:
       - name: Check release token

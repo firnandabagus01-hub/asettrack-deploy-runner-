@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Draft release tag to verify and publish (example: group-v2.0.8)"
+        description: "Draft release tag to verify and publish (example: group-v2.1.1)"
         required: true
         type: string
       expected_sha256:
@@ -69,21 +69,18 @@ jobs:
             exit 1
           fi
 
-          RELEASE_JSON="$(gh api "repos/$RELEASE_REPO/releases/tags/$RELEASE_TAG")"
-          DRAFT="$(jq -r '.draft' <<< "$RELEASE_JSON")"
-          PRERELEASE="$(jq -r '.prerelease' <<< "$RELEASE_JSON")"
+          RELEASES_JSON="$(gh api "repos/$RELEASE_REPO/releases?per_page=100")"
+          RELEASE_JSON="$(jq -cer --arg tag "$RELEASE_TAG" '[.[] | select(.tag_name == $tag and .draft == true and .prerelease == false)] | if length == 1 then .[0] else error("Expected exactly one matching draft release") end' <<< "$RELEASES_JSON")"
           RELEASE_ID="$(jq -r '.id' <<< "$RELEASE_JSON")"
-
-          if [[ "$DRAFT" != "true" || "$PRERELEASE" != "false" ]]; then
-            echo "::error::Release must be a draft and not a prerelease before runner publication."
-            exit 1
-          fi
-
           APK_NAME="PALAPA_TOSERBA_GROUP_v${VERSION_NAME}.apk"
+          ASSET_JSON="$(jq -cer --arg canonical "$APK_NAME" '[.assets[] | select(.name == $canonical or .label == $canonical or .name == "app-group-release.apk")] | if length == 1 then .[0] else error("Expected exactly one Group APK asset in draft") end' <<< "$RELEASE_JSON")"
+          ASSET_ID="$(jq -r '.id' <<< "$ASSET_JSON")"
+          ASSET_NAME="$(jq -r '.name' <<< "$ASSET_JSON")"
+
           APK_DIR="$RUNNER_TEMP/group-release"
           mkdir -p "$APK_DIR"
-          gh release download "$RELEASE_TAG" --repo "$RELEASE_REPO" --pattern "$APK_NAME" --dir "$APK_DIR"
           APK_PATH="$APK_DIR/$APK_NAME"
+          gh api "repos/$RELEASE_REPO/releases/assets/$ASSET_ID" -H "Accept: application/octet-stream" > "$APK_PATH"
           test -s "$APK_PATH"
 
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
@@ -110,6 +107,16 @@ jobs:
           if [[ "$ACTUAL_SHA" != "${EXPECTED_SHA256^^}" ]]; then
             echo "::error::APK SHA-256 does not match the submitted local build."
             exit 1
+          fi
+
+          if [[ "$ASSET_NAME" != "$APK_NAME" ]]; then
+            gh api --method DELETE "repos/$RELEASE_REPO/releases/assets/$ASSET_ID"
+            curl --fail-with-body --silent --show-error --request POST \
+              "https://uploads.github.com/repos/$RELEASE_REPO/releases/$RELEASE_ID/assets?name=$APK_NAME" \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              --header "Content-Type: application/vnd.android.package-archive" \
+              --data-binary "@$APK_PATH" >/dev/null
           fi
 
           echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"

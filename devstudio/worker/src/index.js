@@ -75,7 +75,6 @@ async function verifyAccessJwt(request, env) {
     if (claims.nbf !== undefined && (!Number.isFinite(claims.nbf) || claims.nbf > now)) return null;
     if (typeof claims.sub !== "string" || !claims.sub) return null;
     if (typeof claims.email !== "string" || !allowedEmails.has(claims.email.toLowerCase())) return null;
-    if (claims.email_verified !== true && claims.email_verified !== "true") return null;
     return { subject: claims.sub, email: claims.email.toLowerCase() };
   } catch {
     return null;

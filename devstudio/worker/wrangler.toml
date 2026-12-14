@@ -4,7 +4,7 @@ compatibility_date = "2026-12-15"
 workers_dev = true
 
 # Allow Cloudflare Workers Builds to create PR preview deployments.
-[previews]
+previews = {}
 
 # Keep all requests behind the Worker authentication gate.
 [assets]

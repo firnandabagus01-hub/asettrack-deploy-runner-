@@ -47,6 +47,6 @@ Use Firebase Authentication (GitHub provider) + Firestore allow-list, with a ded
 ## Current state
 - Firebase token verification, Firestore allow-list lookup, signed session, login UI, Firestore rules, and offline/automated tests are being added to the review branch.
 - No Firebase project or GitHub OAuth App has been created/configured by this PR.
-- No Cloudflare Worker or public UI is deployed. No URL is live.
+- A dedicated Cloudflare Worker deployment is recorded as active (2026-12-14); its health endpoint reports `status: locked`. This is not proof that login or the dashboard is ready. Do not publish or share the URL as an operational console until current deployment identity, `SESSION_SECRET`, login, allow-list, and private-asset runtime tests pass.
 - No billing/payment setup, AsetTrack production change, or source migration has occurred.
 - PR remains draft and must not be merged or deployed without explicit approval.

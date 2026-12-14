@@ -44,8 +44,10 @@ It deliberately contains no Android or website application source.
 - [x] Manual no-secret preflight workflow added.
 - [x] Cloudflare inventory completed.
 - [x] B2 primary + Dropbox secondary storage architecture documented.
-- [x] Create separate private B2 bucket and pass harmless connectivity smoke test.\n- [ ] Verify B2 spending controls before source use.
-- [x] Create separate Dropbox folder `/DevStudio-Backups`.\n- [ ] Verify Dropbox plan/free quota before source upload.
+- [x] Create separate private B2 bucket and pass harmless connectivity smoke test.
+- [ ] Verify B2 spending controls before source use.
+- [x] Create separate Dropbox folder `/DevStudio-Backups`.
+- [ ] Verify Dropbox plan/free quota before source upload.
 - [ ] Create isolated D1, Worker, and Pages only after no-billing gates pass.
 - [ ] Private source migration from PC verified against independent backup.
 - [ ] Android and website build/test workflows added.

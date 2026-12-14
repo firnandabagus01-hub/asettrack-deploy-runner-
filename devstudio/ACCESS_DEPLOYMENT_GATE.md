@@ -6,7 +6,7 @@ Do not activate Cloudflare Zero Trust for this project. The current official Clo
 
 Use a dedicated Cloudflare Worker with Static Assets, with every request routed through Worker authentication before any HTML, JavaScript, CSS, image, or API response is served. Do not use a public Pages hostname as the private UI origin.
 
-- Hosting: dedicated Worker `palapa-devstudio-api` with its own static asset bundle and a `workers.dev` hostname, subject to account Free entitlement and a confirmed no-payment setup.
+- Hosting: dedicated Worker `palapa-devstudio-api` with its own static asset bundle and a `workers.dev` hostname. Cloudflare documents Workers Free as the default plan and advertises Workers as available with no credit card required; still verify the actual account remains on Free before deployment.
 - Identity provider: GitHub OAuth App; no paid identity provider and no Cloudflare Zero Trust organization.
 - Authorization: server-side allow-list of numeric GitHub account IDs. Do not trust browser-supplied usernames, email addresses, roles, or IDs.
 - Identity verification: exchange the one-time OAuth code server-side; call GitHub's authenticated `/user` and `/user/emails` endpoints; require the allow-listed numeric account ID and a primary verified email.
@@ -23,11 +23,13 @@ GitHub OAuth documentation:
 - No payment method, billing activation, paid trial, paid add-on, or paid identity provider.
 - Cloudflare Workers Free has a documented daily request allowance. Because every UI asset request will pass through the Worker for authentication, monitor Worker invocations and pause access before exceeding the verified free allowance. Do not upgrade if a limit is reached.
 - Static asset requests are documented as free when served directly, but this design deliberately invokes the Worker first to enforce authentication. Do not assume those requests remain outside the Worker request quota.
-- Verify the actual Cloudflare account entitlement and that Worker deployment can be completed without payment details before provisioning.
+- Cloudflare's Workers product page advertises free start with no credit card required, and Workers pricing says accounts have access to Workers Free by default. Verify the dashboard shows Workers Free and no payment/billing activation is being requested before provisioning.
 - If Cloudflare requires payment details for the Worker account or the account is not eligible for the free tier, stop and evaluate a different no-card host before deployment. Do not enable billing to get around this gate.
 
 Cloudflare references:
 - Zero Trust onboarding payment requirement: https://developers.cloudflare.com/learning-paths/cybersafe/account-creation/create-zero-trust-org/
+- Workers Free, no credit card required: https://www.cloudflare.com/products/workers/
+- Workers Free default and quotas: https://developers.cloudflare.com/workers/platform/pricing/
 - Workers Static Assets and Worker-first routing: https://developers.cloudflare.com/workers/static-assets/
 - Workers Static Assets billing: https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
 

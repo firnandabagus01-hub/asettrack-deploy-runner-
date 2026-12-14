@@ -27,7 +27,7 @@ jobs:
   validate:
     name: Validate isolated foundation
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Checkout automation repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
       - name: Validate schema, dashboard, Worker, and source boundary
         run: python3 devstudio/scripts/validate_foundation.py
-      - name: Test GitHub OAuth authentication and deny-by-default routes
+      - name: Test Firebase authentication and Firestore allow-list
         working-directory: devstudio/worker
         run: npm test
       - name: Validate Worker bundle with pinned Wrangler

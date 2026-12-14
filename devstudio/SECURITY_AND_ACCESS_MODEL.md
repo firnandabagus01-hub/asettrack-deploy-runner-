@@ -1,6 +1,6 @@
 # PALAPA DevStudio — Security and Access Model
 
-Status: design only. No login provider, user directory, or production integration is active.
+Status: implementation scaffold. Cloudflare Access JWT verification and server-side email allow-list enforcement are implemented in the Worker. No Access application, allow-list secret, Pages deployment, or operational API is active yet.
 
 ## Trust boundaries
 - The browser UI is untrusted. It must never receive B2 credentials, GitHub tokens, Cloudflare API tokens, signing keys, or privileged Worker secrets.
@@ -11,10 +11,10 @@ Status: design only. No login provider, user directory, or production integratio
 - GitHub is an automation control plane only. This public repository must never contain application source, source archives, signing keys, APKs, user data, or production exports.
 
 ## Authentication gates
-1. Require an identity provider with verified email identity and explicit allow-list membership before any operational API route is enabled.
-2. Prefer Cloudflare Access in front of the DevStudio UI and API only after confirming the chosen configuration is available without a paid plan or billing activation.
-3. If the free/no-billing condition cannot be confirmed, keep the site private/unpublished; do not replace it with a homemade password form.
-4. API requests must validate the identity assertion server-side. Never trust a user ID, role, environment, or approval flag supplied by browser JavaScript.
+1. Require Cloudflare Access identity with verified email and explicit server-side allow-list membership. The Worker verifies RS256 signature against the Access JWKS, issuer, audience, expiry, not-before, subject, and verified email.
+2. Put Cloudflare Access in front of both the Pages UI hostname and Worker API hostname. Confirm the configuration is available without a paid plan or billing activation before provisioning.
+3. If the free/no-billing condition cannot be confirmed, keep the site private/unpublished; do not replace it with a homemade password form. Never publish the static Pages UI before the Access application and deny-by-default policy are verified.
+4. API requests must validate the `Cf-Access-Jwt-Assertion` server-side. Configure `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, and `DEVSTUDIO_ALLOWED_EMAILS` as Worker secrets/vars; never trust a user ID, role, environment, or approval flag supplied by browser JavaScript.
 5. Deny by default. No anonymous write, upload, build, restore, or deploy routes.
 
 ## Roles (future metadata policy)
@@ -45,3 +45,12 @@ Status: design only. No login provider, user directory, or production integratio
 - No reuse of AsetTrack production Firebase, Workers, B2 bucket, Dropbox backup, DNS zone, or credentials.
 - No billing activation, paid trial, or payment method.
 - No operational endpoint is enabled until the controls above are implemented and tested.
+
+## Implemented Worker authentication scaffold
+- Cloudflare Access JWT is required for every route except the deliberately generic `GET /health`.
+- The Worker verifies RS256 signature against the team's Access JWKS, exact issuer, audience, expiry, optional not-before, subject, verified email, and a server-side email allow-list.
+- Required Worker configuration: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, and `DEVSTUDIO_ALLOWED_EMAILS`. The email allow-list must be narrowly scoped; never put credentials in the static UI.
+- `GET /whoami` returns only the authenticated email after verification.
+- Every other route returns 403 until a route-specific authorization, CSRF, rate-limit, input-validation, and audit implementation exists.
+- This does not replace the Cloudflare Access edge application. Both UI and API hostnames must be protected at the edge before any Pages deployment.
+- Missing configuration fails closed: all non-health requests return 401.

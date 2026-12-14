@@ -1,6 +1,6 @@
 # PALAPA DevStudio — Security and Access Model
 
-Status: isolated foundation scaffold. The current Worker still contains the original Cloudflare Access JWT prototype. The approved no-payment direction is to replace it with server-side GitHub OAuth and authenticated Worker Static Assets before any deployment. No OAuth credentials, allow-list, public UI, or operational API is active.
+Status: isolated foundation scaffold. GitHub OAuth authorization-code handling, numeric account-ID allow-list, primary verified-email check, HMAC-signed sessions, logout/CSRF checks, and Worker-first Static Assets routing are implemented in the review branch. No OAuth credentials, allow-list values, public UI, or operational API are active.
 
 ## Trust boundaries
 - The browser UI is untrusted. It must never receive GitHub OAuth client secrets, GitHub access tokens, B2 credentials, Cloudflare API tokens, signing keys, or privileged Worker secrets.
@@ -61,7 +61,7 @@ Status: isolated foundation scaffold. The current Worker still contains the orig
 - No operational endpoint is enabled until the controls above are implemented and tested.
 
 ## Current implementation gap
-- Existing Worker code verifies Cloudflare Access JWT assertions. It is not yet the GitHub OAuth design above and cannot be published as-is under the no-payment alternative.
-- Worker Static Assets and Worker-first routing are not yet configured in `wrangler.toml.example`.
-- OAuth callback handling, GitHub identity lookup, session signing/verification, logout, CSRF protection, and corresponding automated tests remain to be implemented.
-- No Pages deployment, OAuth app, secrets, or live URL exists.
+- Automated tests and the pinned Wrangler dry-run must pass on the current branch before this implementation is considered validated.
+- The GitHub OAuth App, callback URL, client secret, session HMAC secret, allow-listed numeric account ID, and exact APP_ORIGIN still require owner-controlled configuration.
+- Cloudflare Workers Free entitlement and no-payment deployment path must be confirmed before provisioning.
+- No Worker deployment, OAuth app, production secrets, or live URL exists.

@@ -5,6 +5,7 @@ on:
     paths:
       - "devstudio/**"
       - ".github/workflows/devstudio-*.yml"
+      - ".github/workflows/deploy-devstudio-cloudflare.yml"
   push:
     branches:
       - devstudio-foundation
@@ -47,4 +48,4 @@ jobs:
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Lint all DevStudio workflows
-        run: actionlint -color .github/workflows/devstudio-*.yml
+        run: actionlint -color .github/workflows/devstudio-*.yml .github/workflows/deploy-devstudio-cloudflare.yml

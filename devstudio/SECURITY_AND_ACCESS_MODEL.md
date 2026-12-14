@@ -11,7 +11,7 @@ Status: implementation scaffold. Cloudflare Access JWT verification and server-s
 - GitHub is an automation control plane only. This public repository must never contain application source, source archives, signing keys, APKs, user data, or production exports.
 
 ## Authentication gates
-1. Require Cloudflare Access identity with verified email and explicit server-side allow-list membership. The Worker verifies RS256 signature against the Access JWKS, issuer, audience, expiry, not-before, subject, and verified email.
+1. Require Cloudflare Access identity with email identity authenticated by Cloudflare Access and explicit server-side allow-list membership. The Worker verifies RS256 signature against the Access JWKS, issuer, audience, expiry, not-before, subject, and verified email.
 2. Put Cloudflare Access in front of both the Pages UI hostname and Worker API hostname. Confirm the configuration is available without a paid plan or billing activation before provisioning.
 3. If the free/no-billing condition cannot be confirmed, keep the site private/unpublished; do not replace it with a homemade password form. Never publish the static Pages UI before the Access application and deny-by-default policy are verified.
 4. API requests must validate the `Cf-Access-Jwt-Assertion` server-side. Configure `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, and `DEVSTUDIO_ALLOWED_EMAILS` as Worker secrets/vars; never trust a user ID, role, environment, or approval flag supplied by browser JavaScript.
@@ -48,7 +48,7 @@ Status: implementation scaffold. Cloudflare Access JWT verification and server-s
 
 ## Implemented Worker authentication scaffold
 - Cloudflare Access JWT is required for every route except the deliberately generic `GET /health`.
-- The Worker verifies RS256 signature against the team's Access JWKS, exact issuer, audience, expiry, optional not-before, subject, verified email, and a server-side email allow-list.
+- The Worker verifies RS256 signature against the team's Access JWKS, exact issuer, audience, expiry, optional not-before, subject, email identity, and a server-side email allow-list.
 - Required Worker configuration: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, and `DEVSTUDIO_ALLOWED_EMAILS`. The email allow-list must be narrowly scoped; never put credentials in the static UI.
 - `GET /whoami` returns only the authenticated email after verification.
 - Every other route returns 403 until a route-specific authorization, CSRF, rate-limit, input-validation, and audit implementation exists.

@@ -94,27 +94,36 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] Inspected Worker health handler: /health intentionally returns a constant generic status locked before checking runtime configuration. This is a privacy-preserving generic response, not evidence that SESSION_SECRET is missing or present. Verify the secret through owner dashboard configuration without reading its value.
 - [x] Reviewed the Worker routing: unauthenticated static asset requests are denied/redirected to the login page; operational APIs remain deny-by-default; logout requires same-origin and CSRF.
 - [x] Corrected stale dashboard preview copy: it now distinguishes the recorded locked Worker deployment from an operational dashboard and no longer claims there are zero deployments.
-- [ ] Expanded automated tests are awaiting PR #49 validation: invalid Firebase claims, inactive/unsupported/mismatched allow-list records, tampered session cookie, CSRF/logout, and oversized payload handling.
+- [x] PR #49 merged as 68c7977fcffe9a92f577cc0ed435952b57ad172a; CI run #49415734174 passed all 9 auth tests, dashboard validation, Wrangler dry-run, and actionlint.
 - [ ] No Worker deployment, secret change, DNS change, billing activation, B2/Dropbox source upload, or AsetTrack production modification was performed.
 
 ## Deployment workflow guardrail improvement — pending CI
 - [x] Replaced the misleading post-deploy check that treated the constant generic /health locked response as readiness.
 - [x] The manual deployment workflow now requires /login HTTP 200 (runtime config and assets available), anonymous / redirects to /login, and unauthenticated /whoami returns 401. It never prints secret values or response bodies.
 - [x] Foundation validation now runs actionlint against deploy-devstudio-cloudflare.yml as well as the other DevStudio workflows.
-- [ ] Validate the latest combined PR #49 head before merging. Deployment itself remains manual and requires the exact DEPLOY_PALAPA_DEVSTUDIO confirmation string; no deployment was triggered.
+- [x] PR #49 merged after its latest-head CI passed. Deployment remains manual and requires the exact DEPLOY_PALAPA_DEVSTUDIO confirmation string; no deployment was triggered.
 - [x] CI run #49415290789 caught a test-fixture issue: changing the final Base64URL character could leave decoded signature bytes unchanged. The test now changes the first signature character so HMAC verification must fail; application code was not changed for this test-only issue.
-- [ ] Re-run the full latest-head validation after the corrected test fixture.
+- [x] Re-ran full validation after correcting the test fixture; all nine tests passed.
 - [x] Follow-up CI run #49415431411 caught a patch-formatting error (literal escaped newline in the test file); corrected it to real line breaks. No Worker production code changed.
-- [ ] Await a clean full validation on the latest PR #49 head.
+- [x] Clean full validation completed on latest PR #49 head; all steps passed.
 - [x] Latest CI #49415548540: 9/9 auth tests passed; Wrangler dry-run passed; actionlint failed only on ShellCheck SC2034 (unused retry-loop variable). Changed the loop variable to underscore; no runtime behavior or deployment changed.
-- [ ] Re-run CI to verify actionlint and all checks on the final PR head.
+- [x] Final PR #49 CI run #49415734174 passed actionlint and all other checks.
 
 ## Public-runner migration workflow anomaly — investigation
 - [x] Rechecked failed run #49415730114 and prior runs: GitHub reports event push, conclusion failure, and zero jobs for validate-public-runner-migration.yml. No step logs exist because no job was created.
 - [x] The current workflow file declares only pull_request on route-website-deploy-to-public-runner and has no push trigger. This mismatch remains unexplained; do not retry it blindly or change migration branch/repository secrets.
-- [ ] Added the migration workflow file to actionlint validation so syntax/static issues can be detected in the next PR run. This is diagnostic only and does not run the migration or transfer source.
+- [x] Added the migration workflow file to actionlint validation in PR #50.
 - [x] Root cause found in actionlint on PR #50: three grep patterns embedded a literal `${{` in a workflow run script, which GitHub parsed as an unterminated expression; this caused workflow-level parsing failure before any job was created.
 - [x] Rewrote the checks to construct the literal prefix using separate shell variables, avoiding `${{` in workflow source while preserving the exact string being searched.
-- [ ] Re-run actionlint and confirm the migration workflow can parse. No migration, source transfer, or deployment has been triggered.
+- [x] PR #50 CI run #49416407630 passed actionlint against validate-public-runner-migration.yml. PR #50 merged as 629f6e41a50b9e10fd6f1718537dd24c45d745f0. The workflow parser issue is fixed; the migration itself was not triggered and no source was transferred.
 - [x] Follow-up actionlint found the first literal-pattern rewrite was malformed during editing; rebuilt the entire shell assertion block cleanly. The pattern is now assembled from a separately quoted dollar sign and brace text, so the GitHub expression parser will not consume it.
-- [ ] Validate the clean rewritten workflow on the latest PR #50 head.
+- [x] Clean rewritten workflow passed actionlint on PR #50 latest head.
+
+## Latest no-PC execution summary — 2026-12-15
+- [x] PR #49 merged: dashboard copy corrected, 9 authentication/security tests added, deployment readiness workflow now verifies /login 200, anonymous / redirect, and /whoami 401 instead of treating generic /health locked as readiness.
+- [x] PR #50 merged: fixed invalid literal GitHub expression text that caused validate-public-runner-migration.yml workflow parser failures; added this workflow to actionlint checks.
+- [x] PR #50 validation run #49416407630 passed foundation checks, 9 auth tests, Wrangler dry-run, actionlint for DevStudio, deployment, and public-runner migration workflows.
+- [x] AsetTrack APK FCM run #49415910662 after PR #49 merge passed all steps but produced no APK artifact; this is notification/manifest validation only, not an APK build or release.
+- [x] No push workflow run for validate-public-runner-migration.yml was created on PR #50 merge commit 629f6e41a50b9e10fd6f1718537dd24c45d745f0; continue monitoring future commits to confirm the parser fix removed the recurring anomaly.
+- [ ] PC source host remains offline; Dropbox folder remains empty; Cloudflare account/Worker settings and B2 spending caps remain owner-dashboard verification tasks.
+- [ ] No Worker deployment, AsetTrack production change, source migration, or paid/billing action was performed.

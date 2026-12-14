@@ -23,3 +23,6 @@ FIREBASE_APP_ID = "SET_PUBLIC_FIREBASE_WEB_APP_ID"
 # Set SESSION_SECRET as a Worker secret (minimum 32 random characters).
 # No service-account key, GitHub OAuth client secret, Cloudflare Access, D1,
 # paid add-on, billing binding, or AsetTrack production credential is required.
+
+# Required by Cloudflare's Git-build preview command (`wrangler preview`).
+[previews]

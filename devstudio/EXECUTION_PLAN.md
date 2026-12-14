@@ -116,3 +116,5 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] Root cause found in actionlint on PR #50: three grep patterns embedded a literal `${{` in a workflow run script, which GitHub parsed as an unterminated expression; this caused workflow-level parsing failure before any job was created.
 - [x] Rewrote the checks to construct the literal prefix using separate shell variables, avoiding `${{` in workflow source while preserving the exact string being searched.
 - [ ] Re-run actionlint and confirm the migration workflow can parse. No migration, source transfer, or deployment has been triggered.
+- [x] Follow-up actionlint found the first literal-pattern rewrite was malformed during editing; rebuilt the entire shell assertion block cleanly. The pattern is now assembled from a separately quoted dollar sign and brace text, so the GitHub expression parser will not consume it.
+- [ ] Validate the clean rewritten workflow on the latest PR #50 head.

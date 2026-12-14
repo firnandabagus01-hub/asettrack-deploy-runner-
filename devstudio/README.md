@@ -48,8 +48,8 @@ It deliberately contains no Android or website application source.
 - [x] Create separate Dropbox folder `/DevStudio-Backups`.
 - [ ] Verify Dropbox plan/free quota before source upload.
 - [x] Document no-payment GitHub OAuth alternative to Cloudflare Access.
-- [ ] Replace the existing Cloudflare Access JWT prototype with tested GitHub OAuth/session middleware.
-- [ ] Configure Worker-first routing for every Static Asset and API path.
+- [x] Implement GitHub OAuth/session middleware and security tests in the review branch; CI validation pending.
+- [x] Configure Worker-first routing for every Static Asset and API path in the example Worker config.
 - [ ] Verify Cloudflare Worker Free entitlement without payment details.
 - [ ] Create isolated D1/Worker only after no-billing gates pass and authentication tests pass.
 - [ ] Private source migration from PC verified against independent backup.

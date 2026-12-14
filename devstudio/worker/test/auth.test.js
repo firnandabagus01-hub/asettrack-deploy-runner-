@@ -28,17 +28,21 @@ function cookieFrom(response) {
   assert.ok(value, "session cookie must be set");
   return value.split(";", 1)[0];
 }
-async function signedToken() {
-  const pair = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
-    publicExponent: new Uint8Array([1,0,1]), hash: "SHA-256" }, true, ["sign", "verify"]);
-  const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
-  Object.assign(jwk, { kid: "test-key-1", alg: "RS256", use: "sig" });
+let signingPair;
+let signingJwk;
+async function signedToken(overrides = {}) {
+  if (!signingPair) {
+    signingPair = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
+      publicExponent: new Uint8Array([1,0,1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+    signingJwk = await crypto.subtle.exportKey("jwk", signingPair.publicKey);
+    Object.assign(signingJwk, { kid: "test-key-1", alg: "RS256", use: "sig" });
+  }
   const header = b64({ alg: "RS256", typ: "JWT", kid: "test-key-1" });
   const payload = b64({ iss: "https://securetoken.google.com/" + PROJECT, aud: PROJECT, sub: UID,
-    iat: now(), exp: now() + 3600, auth_time: now(), email: EMAIL, email_verified: true });
+    iat: now(), exp: now() + 3600, auth_time: now(), email: EMAIL, email_verified: true, ...overrides });
   const input = header + "." + payload;
-  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, new TextEncoder().encode(input));
-  return { token: input + "." + Buffer.from(signature).toString("base64url"), jwk };
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", signingPair.privateKey, new TextEncoder().encode(input));
+  return { token: input + "." + Buffer.from(signature).toString("base64url"), jwk: signingJwk };
 }
 
 test("health is generic and missing Firebase configuration fails closed", async () => {
@@ -95,6 +99,21 @@ test("valid Firebase identity with active Firestore allow-list receives short Ht
     const gated = await worker.fetch(req("/", { headers: { cookie, accept: "text/html" } }),
       { ...env(), ASSETS: { fetch: async () => new Response("PRIVATE") } });
     assert.equal(await gated.text(), "PRIVATE");
+
+    const tamperedCookie = cookie.slice(0, -1) + (cookie.endsWith("A") ? "B" : "A");
+    assert.equal((await worker.fetch(req("/whoami", { headers: { cookie: tamperedCookie } }), env())).status, 401);
+    assert.equal((await worker.fetch(req("/logout", { method: "POST", headers: {
+      cookie, origin: ORIGIN, "x-csrf-token": "incorrect"
+    } }), env())).status, 403);
+    assert.equal((await worker.fetch(req("/logout", { method: "POST", headers: {
+      cookie, origin: "https://evil.example", "x-csrf-token": body.csrf_token
+    } }), env())).status, 403);
+    const logout = await worker.fetch(req("/logout", { method: "POST", headers: {
+      cookie, origin: ORIGIN, "x-csrf-token": body.csrf_token
+    } }), env());
+    assert.equal(logout.status, 200);
+    assert.equal((await logout.json()).logged_out, true);
+    assert.match(logout.headers.get("set-cookie"), /Max-Age=0/);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -135,4 +154,75 @@ test("anonymous requests cannot retrieve any static asset and operational routes
     const response = await worker.fetch(req(path), bindings);
     assert.equal(response.status, 401, path);
   }
+});
+
+
+test("Firebase ID token with wrong audience, expired lifetime, or unverified email is rejected", async () => {
+  const originalFetch = globalThis.fetch;
+  const { jwk } = await signedToken();
+  globalThis.fetch = async url => {
+    if (String(url).includes("service_accounts/v1/jwk/")) return Response.json({ keys: [jwk] });
+    throw new Error("Firestore must not be called for invalid token claims");
+  };
+  try {
+    for (const overrides of [
+      { aud: "another-project" },
+      { exp: now() - 1 },
+      { email_verified: false }
+    ]) {
+      const { token } = await signedToken(overrides);
+      const response = await worker.fetch(req("/session", { method: "POST", headers: {
+        origin: ORIGIN, "content-type": "application/json"
+      }, body: JSON.stringify({ idToken: token }) }), env());
+      assert.equal(response.status, 401);
+      assert.equal(response.headers.get("set-cookie"), null);
+    }
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("Firestore allow-list denies inactive users, unsupported roles, and email mismatches", async () => {
+  const originalFetch = globalThis.fetch;
+  const { jwk } = await signedToken();
+  globalThis.fetch = async url => {
+    if (String(url).includes("service_accounts/v1/jwk/")) return Response.json({ keys: [jwk] });
+    if (String(url).includes("/documents/devstudio_users/")) {
+      const mode = new URL(url).searchParams.get("mode");
+      return Response.json({ fields: mode === "inactive"
+        ? { active: { booleanValue: false }, role: { stringValue: "admin" }, email: { stringValue: EMAIL } }
+        : mode === "role"
+          ? { active: { booleanValue: true }, role: { stringValue: "owner" }, email: { stringValue: EMAIL } }
+          : { active: { booleanValue: true }, role: { stringValue: "admin" }, email: { stringValue: "other@example.test" } }
+      });
+    }
+    throw new Error("unexpected upstream " + url);
+  };
+  try {
+    for (const mode of ["inactive", "role", "email"]) {
+      const { token } = await signedToken();
+      const originalUrl = globalThis.fetch;
+      globalThis.fetch = async url => {
+        if (String(url).includes("documents/devstudio_users/")) {
+          const fields = mode === "inactive"
+            ? { active: { booleanValue: false }, role: { stringValue: "admin" }, email: { stringValue: EMAIL } }
+            : mode === "role"
+              ? { active: { booleanValue: true }, role: { stringValue: "owner" }, email: { stringValue: EMAIL } }
+              : { active: { booleanValue: true }, role: { stringValue: "admin" }, email: { stringValue: "other@example.test" } };
+          return Response.json({ fields });
+        }
+        return originalUrl(url);
+      };
+      const response = await worker.fetch(req("/session", { method: "POST", headers: {
+        origin: ORIGIN, "content-type": "application/json"
+      }, body: JSON.stringify({ idToken: token }) }), env());
+      assert.equal(response.status, 401, mode);
+      assert.equal(response.headers.get("set-cookie"), null);
+    }
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("session endpoint rejects oversized payloads before token verification", async () => {
+  const response = await worker.fetch(req("/session", { method: "POST", headers: {
+    origin: ORIGIN, "content-type": "application/json"
+  }, body: JSON.stringify({ idToken: "x".repeat(12001) }) }), env());
+  assert.equal(response.status, 413);
 });

@@ -1,9 +1,6 @@
 name: Validate public-runner website migration
 
 on:
-  push:
-    branches:
-      - route-website-deploy-to-public-runner
   pull_request:
     branches:
       - route-website-deploy-to-public-runner

@@ -25,6 +25,7 @@ jobs:
           B2_APPLICATION_KEY: ${{ secrets.DEVSTUDIO_B2_APPLICATION_KEY }}
           B2_BUCKET: palapa-devstudio-vault
           B2_ENDPOINT: https://s3.us-west-004.backblazeb2.com
+          TEST_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
           test -n "$B2_KEY_ID" || { echo "Missing DEVSTUDIO_B2_KEY_ID"; exit 1; }
@@ -40,7 +41,10 @@ jobs:
           app_key = os.environ["B2_APPLICATION_KEY"]
           bucket = os.environ["B2_BUCKET"]
           endpoint = os.environ["B2_ENDPOINT"]
-          object_key = "devstudio-test/preflight/connection-check.txt"
+          run_id = os.environ["TEST_RUN_ID"]
+          if not run_id.replace("-", "").isdigit():
+              raise SystemExit("Invalid workflow run identifier")
+          object_key = f"devstudio-test/preflight/connection-check-{run_id}.txt"
           payload = b"Palapa DevStudio B2 connectivity test. No project data.\\n"
           expected = hashlib.sha256(payload).hexdigest()
 

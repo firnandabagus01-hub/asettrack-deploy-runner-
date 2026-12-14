@@ -113,3 +113,6 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] Rechecked failed run #49415730114 and prior runs: GitHub reports event push, conclusion failure, and zero jobs for validate-public-runner-migration.yml. No step logs exist because no job was created.
 - [x] The current workflow file declares only pull_request on route-website-deploy-to-public-runner and has no push trigger. This mismatch remains unexplained; do not retry it blindly or change migration branch/repository secrets.
 - [ ] Added the migration workflow file to actionlint validation so syntax/static issues can be detected in the next PR run. This is diagnostic only and does not run the migration or transfer source.
+- [x] Root cause found in actionlint on PR #50: three grep patterns embedded a literal `${{` in a workflow run script, which GitHub parsed as an unterminated expression; this caused workflow-level parsing failure before any job was created.
+- [x] Rewrote the checks to construct the literal prefix using separate shell variables, avoiding `${{` in workflow source while preserving the exact string being searched.
+- [ ] Re-run actionlint and confirm the migration workflow can parse. No migration, source transfer, or deployment has been triggered.

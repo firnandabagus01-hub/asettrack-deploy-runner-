@@ -1,55 +1,52 @@
 # DevStudio publication and no-payment authentication gate
 
-Do not activate Cloudflare Zero Trust for this project. The current official Cloudflare onboarding instructions require payment details even when the Zero Trust Free plan is selected. This conflicts with the project's hard no-payment-method rule.
+## Decision
+Use Firebase Authentication (GitHub provider) + Firestore allow-list, with a dedicated Cloudflare Worker Free as the protected UI/API gateway. Do not use Cloudflare Zero Trust Access because its onboarding asks for payment details even when Free is selected.
 
-## Decision: replace Cloudflare Access with application-level GitHub OAuth
+## No-payment rules
+- Firebase project must remain on Spark. Never link Cloud Billing or upgrade to Blaze.
+- Do not enable Identity Platform, phone authentication, paid extensions, paid add-ons, or paid AI.
+- Cloudflare must remain on Workers Free. If the account asks for a payment method or billing activation, stop; do not proceed.
+- Do not create D1 or provision any other paid resource for the initial authentication foundation.
+- Firebase Authentication and Firestore must be created in a separate project named `palapa-devstudio`; never reuse `palapa-toserba`.
+- No payment method, billing activation, or paid trial is authorized.
 
-Use a dedicated Cloudflare Worker with Static Assets, with every request routed through Worker authentication before any HTML, JavaScript, CSS, image, or API response is served. Do not use a public Pages hostname as the private UI origin.
+## Authentication flow
+1. Browser login page uses Firebase Web SDK and GitHub provider.
+2. Firebase returns a signed ID token to the browser.
+3. Browser sends the ID token by HTTPS POST to the same-origin Worker `/session` endpoint.
+4. Worker verifies the RS256 signature using Google's public Secure Token JWKs and validates issuer, audience, subject, expiry, issue time, auth time, and verified email.
+5. Worker requests the caller's `devstudio_users/{uid}` document from Firestore using the same Firebase ID token. Firestore Rules allow only owner-read and deny client writes. Missing/inactive/invalid-role records are denied.
+6. Worker mints a 15-minute HMAC session cookie. It does not retain the Firebase ID token.
+7. Every static asset and API request passes through Worker-first routing. Anonymous access is limited to the login page. Unimplemented operational routes return 403.
 
-- Hosting: dedicated Worker `palapa-devstudio-api` with its own static asset bundle and a `workers.dev` hostname. Cloudflare documents Workers Free as the default plan and advertises Workers as available with no credit card required; still verify the actual account remains on Free before deployment.
-- Identity provider: GitHub OAuth App; no paid identity provider and no Cloudflare Zero Trust organization.
-- Authorization: server-side allow-list of numeric GitHub account IDs. Do not trust browser-supplied usernames, email addresses, roles, or IDs.
-- Identity verification: exchange the one-time OAuth code server-side; call GitHub's authenticated `/user` and `/user/emails` endpoints; require the allow-listed numeric account ID and a primary verified email.
-- Session: short-lived, HMAC-signed, HttpOnly, Secure, SameSite=Lax cookie. OAuth state must be unpredictable, tied to a short-lived HttpOnly cookie, and checked on callback. Never store GitHub access tokens in browser storage or return them to the browser.
-- API: every API route repeats server-side session verification and route-specific authorization. Deny by default.
-- Static UI: set Worker Static Assets to run the Worker first for every path (including SPA fallback) so assets are not served before authentication.
-
-GitHub OAuth documentation:
-- Web application flow: https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps
-- Authenticated user's email addresses and verified/primary flags: https://docs.github.com/en/rest/users/emails
-
-## Hard cost gate
-
-- No payment method, billing activation, paid trial, paid add-on, or paid identity provider.
-- Cloudflare Workers Free has a documented daily request allowance. Because every UI asset request will pass through the Worker for authentication, monitor Worker invocations and pause access before exceeding the verified free allowance. Do not upgrade if a limit is reached.
-- Static asset requests are documented as free when served directly, but this design deliberately invokes the Worker first to enforce authentication. Do not assume those requests remain outside the Worker request quota.
-- Cloudflare's Workers product page advertises free start with no credit card required, and Workers pricing says accounts have access to Workers Free by default. Verify the dashboard shows Workers Free and no payment/billing activation is being requested before provisioning.
-- If Cloudflare requires payment details for the Worker account or the account is not eligible for the free tier, stop and evaluate a different no-card host before deployment. Do not enable billing to get around this gate.
-
-Cloudflare references:
-- Zero Trust onboarding payment requirement: https://developers.cloudflare.com/learning-paths/cybersafe/account-creation/create-zero-trust-org/
-- Workers Free, no credit card required: https://www.cloudflare.com/products/workers/
-- Workers Free default and quotas: https://developers.cloudflare.com/workers/platform/pricing/
-- Workers Static Assets and Worker-first routing: https://developers.cloudflare.com/workers/static-assets/
-- Workers Static Assets billing: https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
+## Required Firebase setup (owner-controlled, not performed by this PR)
+1. Create a new Firebase project `palapa-devstudio`; select Spark and do not attach billing.
+2. Enable Authentication > Sign-in method > GitHub. Configure a GitHub OAuth App with the exact callback URI Firebase displays; enter the OAuth client ID and secret in Firebase Console only.
+3. Create Cloud Firestore in the same project.
+4. Publish `devstudio/firestore.rules`.
+5. Register the owner in Firebase Authentication using GitHub, then create `devstudio_users/{UID}` manually in Firestore Console:
+   - `active`: boolean `true`
+   - `role`: string `admin`
+   - `email`: string equal to the verified Firebase account email
+6. Add a Firebase Web App and copy its public API key, auth domain, project ID, and app ID to the dedicated Worker config. These values are public identifiers.
+7. Set `SESSION_SECRET` as a Worker secret (at least 32 random characters). Do not create or upload a service-account private key.
 
 ## Required security verification before sharing a URL
-
-1. Anonymous browser request to `/`, every asset path, SPA fallback, and every API path must not return private UI or data.
-2. Valid allow-listed GitHub account can sign in and load the UI.
-3. Non-allow-listed GitHub account is denied even if it has a verified email.
-4. Missing, malformed, expired, tampered, or replayed OAuth state/session is denied.
-5. Logout clears the session and subsequent requests are denied.
-6. CSRF and cross-origin write attempts are denied.
-7. GitHub OAuth token is never sent to the browser, logged, or persisted.
-8. Every operational route remains 403 until its own authorization, input validation, rate limiting, and audit implementation is complete.
-9. No AsetTrack production Worker, Firebase project, B2 bucket, Dropbox backup, DNS zone, or credentials are referenced.
-10. No billing or payment method was enabled.
+1. Anonymous requests to root, every static asset, SPA fallback, and API paths cannot retrieve private content.
+2. Login works only for an active allow-listed UID.
+3. A valid GitHub login without a Firestore access document is denied.
+4. Inactive records, invalid roles, unverified emails, malformed/tampered/expired ID tokens, and invalid sessions are denied.
+5. Client-side Firestore create/update/delete/list is denied; a user can read only their own allow-list document.
+6. Logout clears the session; CSRF and cross-origin session/logout attempts are denied.
+7. Firebase ID tokens and session secrets never appear in browser storage, logs, repository, or build artifacts.
+8. All operational routes remain forbidden until independently implemented and tested.
+9. No AsetTrack production Firebase, Worker, B2, Dropbox, DNS, or credentials are referenced.
+10. Cloudflare dashboard confirms Workers Free and no billing/payment method is requested.
 
 ## Current state
-
-- GitHub OAuth authorization-code flow, numeric account-ID allow-list, primary verified-email check, HMAC-signed session cookies, logout/CSRF checks, and Worker-first static asset routing are implemented in the review branch; automated validation is pending.
-- Cloudflare Pages and Zero Trust Access are not required by this design and must not be provisioned for DevStudio.
-- No DevStudio public URL is live; no deployment or production change has been made.
-- The GitHub OAuth App, client secret, allowed numeric GitHub account ID, signed-session secret, and exact APP_ORIGIN are not yet configured as deployment secrets/vars.
-- Do not publish until the implementation, tests, free-tier check, and anonymous/authorized security tests all pass.
+- Firebase token verification, Firestore allow-list lookup, signed session, login UI, Firestore rules, and offline/automated tests are being added to the review branch.
+- No Firebase project or GitHub OAuth App has been created/configured by this PR.
+- No Cloudflare Worker or public UI is deployed. No URL is live.
+- No billing/payment setup, AsetTrack production change, or source migration has occurred.
+- PR remains draft and must not be merged or deployed without explicit approval.

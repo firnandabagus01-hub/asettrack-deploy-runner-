@@ -36,7 +36,7 @@ It deliberately contains no Android or website application source.
 - B2 private bucket `palapa-devstudio-vault` exists; only a harmless test object has been used and its upload/download checksum test passed. Review spending caps, alerts, and billing controls before storing source or enabling automation.
 - Dropbox `/DevStudio-Backups` exists but is empty. Actual plan and remaining quota are unknown; verify before uploading.
 - Existing production B2 and Dropbox `/AsetTrack-Backups` remain off-limits.
-- See `devstudio/STORAGE_DECISION.md` and `devstudio/CLOUDFLARE_PROVISIONING_RUNBOOK.md`.
+- See `devstudio/STORAGE_DECISION.md`, `devstudio/BACKUP_RESTORE_RUNBOOK.md`, `devstudio/SECURITY_AND_ACCESS_MODEL.md`, `devstudio/BUILD_CENTER_POLICY.md`, and `devstudio/CLOUDFLARE_PROVISIONING_RUNBOOK.md`.
 
 ## Current setup status
 - [x] Public automation repository identified.

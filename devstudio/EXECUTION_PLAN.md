@@ -2,7 +2,7 @@
 
 Updated: 2026-12-15 (Asia/Jakarta)
 Control repository: `firnandabagus01-hub/asettrack-deploy-runner-`
-Baseline main commit: `2bc07918fe0fb8138550417aea306c22f1d26988`
+Baseline main commit: `2bc07918fe0fb8138550417aea306c22f1d26988`\n\nPlan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795daf73d472bc31978b033ecbf597e5ae6`.
 
 ## Operating protocol
 - Inspect current state before every action.
@@ -22,7 +22,7 @@ Baseline main commit: `2bc07918fe0fb8138550417aea306c22f1d26988`
 - [x] Post-merge run #49410063806: workflow syntax/actionlint passed.
 - [x] APK FCM run #49410063610 passed its `check-release` job.
 - [x] Confirmed runs #49410063806 and #49410063610 produced no artifacts. The FCM run validates APK manifest/notification behavior; it is not an APK build or release.
-- [ ] Reconcile the historical failure in run #49410060279 (`validate-public-runner-migration.yml`). The run is marked failed, but the jobs endpoint returned no jobs; no step-level error is available. Do not rerun blindly. This is non-blocking for the successful post-merge website/Android validations unless this migration is resumed.
+- [ ] Reconcile failed runs #49410060279 and #49411118914 (`validate-public-runner-migration.yml`). Both are marked failed and triggered as `push`, even though the checked-in workflow currently declares only a `pull_request` trigger; both jobs endpoints returned an empty list, so no step-level error exists to diagnose. Do not rerun blindly. This is non-blocking for the successful post-merge website/Android validations unless this migration is resumed.
 
 ## Phase 1 — Reconcile documentation and live infrastructure
 - [ ] Reconcile stale documentation: some DevStudio runbooks say the Worker is not created, while the previously verified account inventory records an active `palapa-devstudio` Worker deployment with health status `locked`.

@@ -40,6 +40,14 @@ Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations pr
 Cloudflare's official onboarding guide says payment details are required even when choosing Zero Trust Free. That is incompatible with the no-payment-method requirement. Do not create a Zero Trust organization, Access application, or Pages deployment that relies on Access:
 https://developers.cloudflare.com/learning-paths/cybersafe/account-creation/create-zero-trust-org/
 
+This does not block Workers Free. Cloudflare's Workers product page advertises starting free with no credit card required, and its pricing documentation says users have access to Workers Free by default. The Free tier includes 100,000 Worker requests/day and 10 ms CPU time per invocation; stop/pause when limits are reached rather than upgrading:
+https://www.cloudflare.com/products/workers/
+https://developers.cloudflare.com/workers/platform/pricing/
+
+Alternative-host review: Render's Free web services are explicitly not recommended for production applications and spin down after 15 minutes idle; Vercel Hobby is restricted to personal/non-commercial use. Neither is selected for this business/internal DevStudio use:
+https://render.com/docs/free
+https://vercel.com/docs/plans/hobby
+
 ## Selected no-payment authentication alternative
 - Use a dedicated Worker with Static Assets and route every request through Worker-first authentication middleware.
 - Authenticate using GitHub OAuth App web flow. Validate the returned account by calling GitHub `/user` and `/user/emails`; authorize only an exact server-side numeric GitHub account ID and require a primary verified email.
@@ -57,7 +65,7 @@ Official references:
 - Workers pricing/Free limits: https://developers.cloudflare.com/workers/platform/pricing/
 
 ## Implementation order
-1. Verify Cloudflare Worker Free entitlement and that deploying a dedicated Worker/Static Assets does not require a payment method or billing activation.
+1. Verify the account dashboard shows Workers Free; Cloudflare documents this as the default plan and advertises no credit card required. Stop if the account asks for payment/billing activation.
 2. GitHub OAuth callback, numeric account allow-list, primary verified email check, HMAC session cookie, logout, CSRF, and strict same-origin handling are now implemented in the review branch with positive and negative automated tests.
 3. Worker-first routing for all static and API paths is configured in `wrangler.toml.example`; CI must verify the Worker bundle and tests. Confirm no unauthenticated request can fetch `index.html` or any asset.
 4. Configure the owner-created GitHub OAuth App and secrets only after CI passes. Deploy only the dedicated Worker after the user explicitly approves; no Pages, Access, DNS, or existing Worker changes.

@@ -1,6 +1,6 @@
 # DevStudio provisioning runbook — Cloudflare compute, B2 storage, Dropbox backup
 
-Status: read-only Cloudflare preflight completed; B2/Dropbox roles selected; no DevStudio resources or storage destinations provisioned.
+Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations provisioned; Cloudflare Pages, Worker, and D1 resources remain unprovisioned.
 
 ## Account and integration
 - Cloudflare SentinelX integration: `palapa-devstudio-cloudflare-20261215`
@@ -14,19 +14,19 @@ Status: read-only Cloudflare preflight completed; B2/Dropbox roles selected; no 
 - R2 API: HTTP 403, error 10042. R2 excluded.
 - Preflight created, changed, and deleted nothing.
 
-## DevStudio resource names (proposed only)
+## DevStudio resource names and verified status
 - Dedicated Worker: `palapa-devstudio-api`
 - D1 database: `palapa-devstudio-meta`
 - Pages project: `palapa-devstudio`
-- B2 private bucket: `palapa-devstudio-vault`
-- Dropbox independent backup folder: `/DevStudio-Backups`
+- B2 private bucket: `palapa-devstudio-vault` — exists, private; harmless upload/download/SHA-256 smoke test passed.
+- Dropbox independent backup folder: `/DevStudio-Backups` — exists and is empty; quota not verified.
 
 ## Storage roles
 - Backblaze B2 is the primary private object store for immutable source archives, manifests, and build artifacts.
 - Dropbox is the secondary independent backup destination and manual recovery copy.
 - Existing AsetTrack production B2 bucket/Worker and existing Dropbox `/AsetTrack-Backups` are strictly off-limits.
 - B2: Backblaze's official help currently says first 10 GB is free and no billing method is required to start. Beyond free allowances may be billable. Review account spending caps/alerts and verify no payment method/billing requirement before any runner integration. Never add a payment method.
-- Dropbox: Basic starts with 2 GB free. Verify actual plan and available space before creating the DevStudio backup folder or uploading. Never start a trial or upgrade.
+- Dropbox: `/DevStudio-Backups` already exists. Basic starts with 2 GB free, but actual plan and available space are unknown. Verify quota before uploading. Never start a trial or upgrade.
 
 ## Mandatory no-billing gate
 1. Confirm exact account identity for each provider.
@@ -36,8 +36,8 @@ Status: read-only Cloudflare preflight completed; B2/Dropbox roles selected; no 
 5. Use new, private, least-privilege resources only. Record resource IDs and checksum verification after successful setup.
 
 ## Implementation order
-1. Verify Backblaze B2 account and spending controls. Create a separate private DevStudio bucket only if the no-billing gate passes.
-2. Verify Dropbox plan and available space. Create `/DevStudio-Backups` only after the destination and quota are confirmed.
+1. Verify Backblaze B2 spending controls, alerts, and key scope before any source or automated build data is stored. The private bucket already exists; do not recreate it.
+2. Verify Dropbox plan and available space before uploading. `/DevStudio-Backups` already exists; do not recreate it.
 3. Create isolated D1 database only after confirming no billing is required; apply `devstudio/schema/0001_devstudio_metadata.sql`.
 4. Create the dedicated DevStudio Worker only; do not bind production resources.
 5. Create a separate Pages project with no production domain or DNS changes.
@@ -55,4 +55,4 @@ Status: read-only Cloudflare preflight completed; B2/Dropbox roles selected; no 
 - Do not merge `devstudio-foundation` into `main` or deploy as part of this storage decision.
 
 ## Tooling limitation
-Current connected Cloudflare actions do not expose account-scoped D1/Workers/Pages provisioning. No Backblaze B2 provisioning action is available. Dropbox account access is connected, but no DevStudio folder is created. Use supported provider dashboards/APIs only after the no-billing gate passes. Never claim provisioning until independently verified.
+Current connected Cloudflare actions do not expose account-scoped D1/Workers/Pages provisioning. B2 and Dropbox destinations have already been created; the harmless B2 connectivity test passed. Dropbox folder is present but empty, and actual Dropbox quota remains unverified. Use supported provider dashboards/APIs only after the no-billing gate passes. Never claim provisioning until independently verified.

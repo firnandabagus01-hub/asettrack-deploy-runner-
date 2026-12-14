@@ -2,7 +2,9 @@
 
 Updated: 2026-12-15 (Asia/Jakarta)
 Control repository: `firnandabagus01-hub/asettrack-deploy-runner-`
-Baseline main commit: `2bc07918fe0fb8138550417aea306c22f1d26988`\n\nPlan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795daf73d472bc31978b033ecbf597e5ae6`.
+Baseline main commit: `2bc07918fe0fb8138550417aea306c22f1d26988`
+
+Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795daf73d472bc31978b033ecbf597e5ae6`.
 
 ## Operating protocol
 - Inspect current state before every action.

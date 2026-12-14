@@ -65,7 +65,7 @@ jobs:
               region_name="us-west-004",
               aws_access_key_id=key_id,
               aws_secret_access_key=app_key,
-              config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+              config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, proxies={}),
           )
 
           s3.put_object(

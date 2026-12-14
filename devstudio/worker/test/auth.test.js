@@ -100,7 +100,10 @@ test("valid Firebase identity with active Firestore allow-list receives short Ht
       { ...env(), ASSETS: { fetch: async () => new Response("PRIVATE") } });
     assert.equal(await gated.text(), "PRIVATE");
 
-    const [cookieName, sessionToken] = cookie.split("=");\n    const [sessionBody, sessionSignature] = sessionToken.split(".");\n    const tamperedSignature = (sessionSignature[0] === "A" ? "B" : "A") + sessionSignature.slice(1);\n    const tamperedCookie = cookieName + "=" + sessionBody + "." + tamperedSignature;
+    const [cookieName, sessionToken] = cookie.split("=");
+    const [sessionBody, sessionSignature] = sessionToken.split(".");
+    const tamperedSignature = (sessionSignature[0] === "A" ? "B" : "A") + sessionSignature.slice(1);
+    const tamperedCookie = cookieName + "=" + sessionBody + "." + tamperedSignature;
     assert.equal((await worker.fetch(req("/whoami", { headers: { cookie: tamperedCookie } }), env())).status, 401);
     assert.equal((await worker.fetch(req("/logout", { method: "POST", headers: {
       cookie, origin: ORIGIN, "x-csrf-token": "incorrect"

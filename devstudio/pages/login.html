@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>Masuk · PALAPA DevStudio</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#173528;background:#f3f6f3}
+*{box-sizing:border-box}body{min-height:100vh;margin:0;display:grid;place-items:center;padding:22px}
+main{width:min(100%,420px);background:#fff;border:1px solid #e1e9e2;border-radius:18px;padding:30px;box-shadow:0 12px 36px #123b2c12}
+.mark{width:44px;height:44px;display:grid;place-items:center;background:#d5a83c;color:#102f25;border-radius:12px;font-weight:900;font-size:22px}
+h1{font-size:23px;margin:22px 0 8px;color:#123b2c}p{font-size:14px;line-height:1.6;color:#63736a}
+button{width:100%;border:0;border-radius:10px;padding:13px 16px;background:#19523b;color:white;font-size:14px;font-weight:700;cursor:pointer;margin-top:14px}
+button:disabled{opacity:.55;cursor:wait}.status{min-height:24px;font-size:12px;color:#8a5b18;margin-top:14px}
+small{display:block;margin-top:24px;color:#7a887f;font-size:11px;line-height:1.6}
+</style>
+</head>
+<body><main>
+<div class="mark" aria-hidden="true">P</div>
+<h1>Masuk ke PALAPA DevStudio</h1>
+<p>Gunakan akun GitHub yang telah didaftarkan pada daftar akses DevStudio. Akun lain tidak akan memperoleh akses.</p>
+<button id="login" type="button">Lanjutkan dengan GitHub</button>
+<div class="status" id="status" role="status" aria-live="polite"></div>
+<small>Akses privat · Firebase Authentication · Firestore allow-list<br>Jika akun belum terdaftar, hubungi administrator.</small>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getAuth, GithubAuthProvider, signInWithPopup, getIdToken, signOut } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "__FIREBASE_API_KEY__",
+  authDomain: "__FIREBASE_AUTH_DOMAIN__",
+  projectId: "__FIREBASE_PROJECT_ID__",
+  appId: "__FIREBASE_APP_ID__"
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const provider = new GithubAuthProvider();
+provider.addScope("user:email");
+const button = document.getElementById("login");
+const status = document.getElementById("status");
+
+button.addEventListener("click", async () => {
+  button.disabled = true;
+  status.textContent = "Menghubungkan ke Firebase Authentication…";
+  try {
+    const result = await signInWithPopup(auth, provider);
+    const idToken = await getIdToken(result.user, true);
+    const response = await fetch("/session", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ idToken })
+    });
+    if (!response.ok) throw new Error(response.status === 401
+      ? "Akun ini belum diizinkan atau status aksesnya nonaktif."
+      : "Autentikasi belum dapat diselesaikan. Silakan coba lagi.");
+    await signOut(auth);
+    location.replace("/");
+  } catch (error) {
+    status.textContent = error?.message || "Login gagal.";
+    button.disabled = false;
+    try { await signOut(auth); } catch {}
+  }
+});
+</script>
+</body></html>

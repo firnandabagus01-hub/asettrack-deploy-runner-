@@ -86,3 +86,13 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] B2 spending controls remain unverified; no B2 account/bucket management action is available in the current connector.
 - [x] Rechecked failed migration run #49411118914: event is `push`, conclusion is `failure`, and GitHub returns no jobs. No job logs or actionable step error are available. It is recorded, not retried.
 - [x] Documentation-only plan update was verified in `main`; no application source, secrets, AsetTrack production service, or Worker deployment was changed.
+
+## No-PC work checkpoint — 2026-12-15
+- [x] Reconfirmed SentinelX host SPVLT2 is offline; no PC-side operation attempted.
+- [x] Reconfirmed Dropbox /DevStudio-Backups is empty with complete listing; no source backup exists there.
+- [x] Rechecked all seven saved Cloudflare integrations; each returns zero visible zones. This indicates the connected tokens do not expose zone inventory; it does not prove the Worker is absent.
+- [x] Inspected Worker health handler: /health intentionally returns a constant generic status locked before checking runtime configuration. This is a privacy-preserving generic response, not evidence that SESSION_SECRET is missing or present. Verify the secret through owner dashboard configuration without reading its value.
+- [x] Reviewed the Worker routing: unauthenticated static asset requests are denied/redirected to the login page; operational APIs remain deny-by-default; logout requires same-origin and CSRF.
+- [x] Corrected stale dashboard preview copy: it now distinguishes the recorded locked Worker deployment from an operational dashboard and no longer claims there are zero deployments.
+- [ ] Expanded automated tests are awaiting PR #49 validation: invalid Firebase claims, inactive/unsupported/mismatched allow-list records, tampered session cookie, CSRF/logout, and oversized payload handling.
+- [ ] No Worker deployment, secret change, DNS change, billing activation, B2/Dropbox source upload, or AsetTrack production modification was performed.

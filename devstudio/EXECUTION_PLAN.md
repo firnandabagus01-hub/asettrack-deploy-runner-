@@ -106,3 +106,5 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] Re-run the full latest-head validation after the corrected test fixture.
 - [x] Follow-up CI run #49415431411 caught a patch-formatting error (literal escaped newline in the test file); corrected it to real line breaks. No Worker production code changed.
 - [ ] Await a clean full validation on the latest PR #49 head.
+- [x] Latest CI #49415548540: 9/9 auth tests passed; Wrangler dry-run passed; actionlint failed only on ShellCheck SC2034 (unused retry-loop variable). Changed the loop variable to underscore; no runtime behavior or deployment changed.
+- [ ] Re-run CI to verify actionlint and all checks on the final PR head.

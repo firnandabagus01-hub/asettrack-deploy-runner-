@@ -36,7 +36,7 @@ It deliberately contains no Android or website application source.
 - B2 is primary object storage; first 10 GB free and no billing method needed to start per Backblaze help. Verify account spending caps and no-billing conditions before using beyond free limits.
 - Dropbox is the independent backup destination; Basic starts at 2 GB free. Verify actual account quota before use.
 - Existing production B2 and Dropbox `/AsetTrack-Backups` remain off-limits.
-- See `devstudio/STORAGE_DECISION.md` and `devstudio/CLOUDFLARE_PROVISIONING_RUNBOOK.md`.
+- See `devstudio/STORAGE_DECISION.md`, `devstudio/BACKUP_RESTORE_RUNBOOK.md`, `devstudio/SECURITY_AND_ACCESS_MODEL.md`, `devstudio/BUILD_CENTER_POLICY.md`, and `devstudio/CLOUDFLARE_PROVISIONING_RUNBOOK.md`.
 
 ## Current setup status
 - [x] Public automation repository identified.
@@ -44,11 +44,15 @@ It deliberately contains no Android or website application source.
 - [x] Manual no-secret preflight workflow added.
 - [x] Cloudflare inventory completed.
 - [x] B2 primary + Dropbox secondary storage architecture documented.
-- [ ] Verify B2 account spending controls and provision a separate private bucket.
-- [ ] Verify Dropbox plan/free quota and provision a separate backup folder.
-- [ ] Create isolated D1, Worker, and Pages only after no-billing gates pass.
-- [ ] Private source migration from PC verified against independent backup.
-- [ ] Android and website build/test workflows added.
+- [x] Separate private B2 bucket `palapa-devstudio-vault` created; harmless upload/download/SHA-256 smoke test passed.
+- [x] Dropbox folder `/DevStudio-Backups` created; actual remaining free quota still unverified.
+- [x] Responsive PALAPA-branded UI preview and operational guardrail documents drafted on isolated branches.
+- [ ] Confirm B2 spending caps and Class D transaction exposure before real source payloads.
+- [ ] Confirm Dropbox free quota; perform independent upload/download/hash test.
+- [ ] Create isolated D1, Worker, and Pages only after no-billing gates pass and provisioning access is available.
+- [ ] Implement and test identity/access controls before enabling operational API routes.
+- [ ] Private source migration from PC only after both independent backup copies verify.
+- [ ] Add Android Group and website build/test workflows after source vault is ready.
 - [ ] Staging validated.
 - [ ] Production cutover explicitly approved.
 

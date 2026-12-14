@@ -120,7 +120,10 @@ test("valid GitHub OAuth identity receives an HttpOnly signed session", async ()
 
 test("unauthenticated users cannot retrieve the dashboard or any asset", async () => {
   const bindings = { ...env(), ASSETS: { fetch: async () => new Response("PRIVATE UI") } };
-  for (const path of ["/", "/index.html", "/assets/app.js", "/unknown-spa-route"]) {
+  const dashboard = await worker.fetch(request("/", { headers: { accept: "text/html" } }), bindings);
+  assert.equal(dashboard.status, 302);
+  assert.equal(dashboard.headers.get("location"), ORIGIN + "/login");
+  for (const path of ["/index.html", "/assets/app.js", "/unknown-spa-route"]) {
     const response = await worker.fetch(request(path), bindings);
     assert.equal(response.status, 401, path);
     assert.notEqual(await response.text(), "PRIVATE UI");

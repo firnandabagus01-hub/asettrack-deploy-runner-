@@ -30,7 +30,7 @@ concurrency:
 jobs:
   preflight:
     name: Validate runner boundary (no source, no secrets)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Validate request envelope

@@ -1,9 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSign, generateKeyPairSync, webcrypto } from "node:crypto";
+import { createSign, generateKeyPairSync } from "node:crypto";
 import worker from "../src/index.js";
-
-globalThis.crypto = webcrypto;
 
 const TEAM = "https://palapa-devstudio.cloudflareaccess.com";
 const AUD = "devstudio-test-audience";

@@ -34,3 +34,9 @@ jobs:
           persist-credentials: false
       - name: Validate schema, dashboard, Worker, and source boundary
         run: python3 devstudio/scripts/validate_foundation.py
+      - name: Install pinned actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Lint all DevStudio workflows
+        run: actionlint -color .github/workflows/devstudio-*.yml

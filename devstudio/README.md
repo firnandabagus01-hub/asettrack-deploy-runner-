@@ -7,8 +7,8 @@ It deliberately contains no Android or website application source.
 - DevStudio UI/API: separate cloud application; never embedded into live AsetTrack.
 - Metadata: isolated Cloudflare D1, pending explicit free/no-billing provisioning.
 - API: dedicated Cloudflare Worker, pending resource creation; existing Workers are inventory only.
-- Primary private object storage: a new Backblaze B2 bucket, `palapa-devstudio-vault`, pending account/billing-control verification.
-- Independent backup copy: Dropbox folder `/DevStudio-Backups`, pending plan/quota verification.
+- Primary private object storage: private Backblaze B2 bucket `palapa-devstudio-vault` exists; harmless upload/download/SHA-256 smoke test passed. Spending-control review is still required before real source data is stored.
+- Independent backup copy: Dropbox folder `/DevStudio-Backups` exists and is empty; actual free quota is not verified.
 - Build runner: this public repository, GitHub-hosted runners only.
 - CI artifacts: temporary test outputs only, never authoritative source vault or long-term backup.
 - Staging and production: separate; production remains untouched.
@@ -33,8 +33,8 @@ It deliberately contains no Android or website application source.
 - Preflight created, changed, and deleted nothing.
 
 ## Storage decision
-- B2 is primary object storage; first 10 GB free and no billing method needed to start per Backblaze help. Verify account spending caps and no-billing conditions before using beyond free limits.
-- Dropbox is the independent backup destination; Basic starts at 2 GB free. Verify actual account quota before use.
+- B2 private bucket `palapa-devstudio-vault` exists; only a harmless test object has been used and its upload/download checksum test passed. Review spending caps, alerts, and billing controls before storing source or enabling automation.
+- Dropbox `/DevStudio-Backups` exists but is empty. Actual plan and remaining quota are unknown; verify before uploading.
 - Existing production B2 and Dropbox `/AsetTrack-Backups` remain off-limits.
 - See `devstudio/STORAGE_DECISION.md` and `devstudio/CLOUDFLARE_PROVISIONING_RUNBOOK.md`.
 
@@ -44,8 +44,8 @@ It deliberately contains no Android or website application source.
 - [x] Manual no-secret preflight workflow added.
 - [x] Cloudflare inventory completed.
 - [x] B2 primary + Dropbox secondary storage architecture documented.
-- [ ] Verify B2 account spending controls and provision a separate private bucket.
-- [ ] Verify Dropbox plan/free quota and provision a separate backup folder.
+- [x] Create separate private B2 bucket and pass harmless connectivity smoke test.\n- [ ] Verify B2 spending controls before source use.
+- [x] Create separate Dropbox folder `/DevStudio-Backups`.\n- [ ] Verify Dropbox plan/free quota before source upload.
 - [ ] Create isolated D1, Worker, and Pages only after no-billing gates pass.
 - [ ] Private source migration from PC verified against independent backup.
 - [ ] Android and website build/test workflows added.

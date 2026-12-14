@@ -3,7 +3,7 @@
 This repository is an automation-only control plane. It contains no Android or website application source.
 
 ## Separation of responsibilities
-- DevStudio UI/API: dedicated Cloudflare Worker with Worker-first Static Assets; not deployed.
+- DevStudio UI/API: dedicated Cloudflare Worker with Worker-first Static Assets. A Worker deployment is recorded as active, but its health endpoint reports `status: locked`; deployment existence does not mean login/dashboard access is ready.
 - Identity: Firebase Authentication with GitHub provider.
 - Authorization: Firestore `devstudio_users/{uid}` allow-list and role record; the Worker verifies Firebase ID tokens and reads the record under Firestore Security Rules.
 - Hosting: Cloudflare Workers Free only; no Cloudflare Zero Trust Access.
@@ -56,7 +56,8 @@ This repository is an automation-only control plane. It contains no Android or w
 - [ ] Verify Dropbox plan/free quota before source upload.
 - [x] Replace Cloudflare Access/GitHub custom session design with Firebase Auth + Firestore allow-list.
 - [x] Provision separate Firebase project, GitHub Authentication, Web App, Firestore rules, and owner allow-list on Spark.
-- [ ] Verify Cloudflare Workers Free/no-payment status and configure the dedicated DevStudio Worker.
+- [ ] Verify Cloudflare Workers Free/no-payment status and re-check the existing locked Worker deployment.
+- [ ] Verify `SESSION_SECRET` is configured without reading its value; run the full login/allow-list runtime acceptance tests before treating DevStudio as ready.
 - [ ] Private source migration from PC verified against independent backup.
 - [ ] Android and website build/test workflows added.
 - [ ] Staging validated.

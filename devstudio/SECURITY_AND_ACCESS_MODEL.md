@@ -1,6 +1,6 @@
 # PALAPA DevStudio — Security and Access Model
 
-Status: The separate Firebase project `palapa-devstudio` is provisioned on Spark; GitHub Authentication is enabled, the Firebase Web App is registered, Firestore rules are published, and the owner allow-list document exists with `active: true` and `role: admin`. The dedicated Cloudflare Worker has not been configured or deployed, and no public DevStudio URL is live. AsetTrack production Firebase remains untouched.
+Status: The separate Firebase project `palapa-devstudio` is provisioned on Spark; GitHub Authentication is enabled, the Firebase Web App is registered, Firestore rules are published, and the owner allow-list document exists with `active: true` and `role: admin`. A dedicated Cloudflare Worker deployment is recorded as active, but its health endpoint reports `status: locked`. This is not proof that login or the dashboard is ready; current deployment identity, `SESSION_SECRET`, login, allow-list, and private-asset runtime tests remain to be verified before the URL is treated as operational. AsetTrack production Firebase remains untouched.
 
 ## Selected no-payment architecture
 1. Dedicated Firebase project named `palapa-devstudio`, kept on the Spark (no-cost) plan. Never link Cloud Billing, upgrade to Blaze, enable Identity Platform, phone authentication, paid extensions, or paid add-ons.

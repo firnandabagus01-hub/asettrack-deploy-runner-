@@ -1,6 +1,6 @@
 # DevStudio provisioning runbook — no-payment Cloudflare Worker, B2 storage, Dropbox backup
 
-Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations provisioned; DevStudio Worker, Static Assets, and D1 remain unprovisioned.
+Status: a dedicated DevStudio Worker deployment is recorded as active but locked; current runtime readiness and Workers Free/no-payment status must be re-verified. B2 and Dropbox destinations exist. D1 remains unprovisioned.
 
 ## Account and integration
 - Cloudflare SentinelX integration: `palapa-devstudio-cloudflare-20261215`
@@ -15,9 +15,9 @@ Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations pr
 - Preflight created, changed, and deleted nothing.
 
 ## DevStudio resource names and verified status
-- Dedicated Worker: `palapa-devstudio-api` — planned, not created.
+- Dedicated Worker: `palapa-devstudio` — deployment exists (last verified record: 2026-12-14), health status `locked`; do not replace or deploy again until current revision, secret configuration, and no-payment status are checked.
 - D1 database: `palapa-devstudio-meta` — planned, not created.
-- Worker Static Assets bundle — planned, not deployed.
+- Worker Static Assets bundle — configured in the deployment source; runtime access remains locked pending verified authentication readiness.
 - Cloudflare Pages and Zero Trust Access — not part of the selected design.
 - B2 private bucket: `palapa-devstudio-vault` — exists, private; harmless upload/download/SHA-256 smoke test passed.
 - Dropbox independent backup folder: `/DevStudio-Backups` — exists and is empty; quota not verified.

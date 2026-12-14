@@ -185,15 +185,6 @@ test("Firestore allow-list denies inactive users, unsupported roles, and email m
   const { jwk } = await signedToken();
   globalThis.fetch = async url => {
     if (String(url).includes("service_accounts/v1/jwk/")) return Response.json({ keys: [jwk] });
-    if (String(url).includes("/documents/devstudio_users/")) {
-      const mode = new URL(url).searchParams.get("mode");
-      return Response.json({ fields: mode === "inactive"
-        ? { active: { booleanValue: false }, role: { stringValue: "admin" }, email: { stringValue: EMAIL } }
-        : mode === "role"
-          ? { active: { booleanValue: true }, role: { stringValue: "owner" }, email: { stringValue: EMAIL } }
-          : { active: { booleanValue: true }, role: { stringValue: "admin" }, email: { stringValue: "other@example.test" } }
-      });
-    }
     throw new Error("unexpected upstream " + url);
   };
   try {

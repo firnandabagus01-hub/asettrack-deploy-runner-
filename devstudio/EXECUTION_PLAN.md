@@ -76,3 +76,13 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - B2 harmless smoke test passed; spending controls and end-to-end restore remain unverified.
 - Local PC source migration, DevStudio operational integrations, staging, and production cutover remain incomplete.
 - AsetTrack production remains untouched by this DevStudio work.
+
+## Execution checkpoint — 2026-12-15
+- [x] Plan was committed through PR #47 and merged; the running log is maintained on `main`.
+- [x] Rechecked the private source host through SentinelX: `SPVLT2` is enrolled but OFFLINE (last connected 2026-12-14 14:33 UTC; disconnected 15:12 UTC). Source transfer and PC-side snapshot work are therefore blocked; do not attempt remote commands or transfer until it reconnects.
+- [x] Rechecked Dropbox `/DevStudio-Backups`: folder exists, has no entries, and the listing is complete. No source/backup payload has been uploaded.
+- [ ] Dropbox plan and available quota remain unverified; no quota-inspection action is available in the current connector.
+- [ ] Cloudflare Worker management integrations currently report no zones visible to their tokens. This does not prove the Worker is absent; retain the previous deployment record and do not alter it. Re-verify deployment and Workers Free status in the owner dashboard.
+- [ ] B2 spending controls remain unverified; no B2 account/bucket management action is available in the current connector.
+- [x] Rechecked failed migration run #49411118914: event is `push`, conclusion is `failure`, and GitHub returns no jobs. No job logs or actionable step error are available. It is recorded, not retried.
+- [x] Documentation-only plan update was verified in `main`; no application source, secrets, AsetTrack production service, or Worker deployment was changed.

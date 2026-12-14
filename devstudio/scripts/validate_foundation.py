@@ -113,6 +113,13 @@ def validate_worker():
     require("DEVSTUDIO_DB" not in source and "DEVSTUDIO_STORAGE" not in source,
             "Worker must not expose storage or database binding state")
 
+def validate_worker_config():
+    config = (ROOT / "worker" / "wrangler.toml.example").read_text(encoding="utf-8")
+    require("workers_dev = false" in config,
+            "Worker must not expose a default workers.dev hostname")
+    require("workers_dev = true" not in config,
+            "Default workers.dev exposure is prohibited")
+
 def validate_no_application_source():
     forbidden = {".kt", ".java", ".jsx", ".tsx", ".dart", ".swift", ".gradle"}
     offenders = [
@@ -126,11 +133,13 @@ def main():
     validate_schema()
     validate_page()
     validate_worker()
+    validate_worker_config()
     validate_no_application_source()
     print("PASS: D1 schema creates successfully in SQLite")
     print("PASS: audit_events rejects UPDATE and DELETE")
     print("PASS: dashboard privacy headers, content, and navigation")
     print("PASS: Worker exposes health only; operational routes remain disabled")
+    print("PASS: default workers.dev endpoint is disabled")
     print("PASS: no Android/website application source under devstudio/")
     print("DEVSTUDIO_FOUNDATION_VALIDATION=PASS")
 

@@ -131,7 +131,15 @@ function sameOrigin(request, origin) {
 }
 
 function redirect(location, headers = {}) {
-  return new Response(null, { status: 302, headers: { location, "cache-control": "no-store", ...headers } });
+  const responseHeaders = new Headers({ location, "cache-control": "no-store" });
+  for (const [name, value] of Object.entries(headers)) {
+    if (Array.isArray(value)) {
+      for (const item of value) responseHeaders.append(name, item);
+    } else {
+      responseHeaders.set(name, value);
+    }
+  }
+  return new Response(null, { status: 302, headers: responseHeaders });
 }
 
 async function handleLogin(request, config) {
@@ -169,7 +177,7 @@ async function handleCallback(request, config) {
       }),
       signal: AbortSignal.timeout(10000)
     });
-    if (!tokenResponse.ok) return unauthorized();
+    if (!tokenResponse.ok) return unauthorized().withHeaders?.({ "set-cookie": clearState }) || json({ error: "unauthorized" }, 401, { "set-cookie": clearState });
     const tokenData = await tokenResponse.json();
     if (typeof tokenData.access_token !== "string" || !tokenData.access_token ||
         tokenData.error) return unauthorized();

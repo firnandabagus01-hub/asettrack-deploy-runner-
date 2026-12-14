@@ -177,22 +177,22 @@ async function handleCallback(request, config) {
       }),
       signal: AbortSignal.timeout(10000)
     });
-    if (!tokenResponse.ok) return unauthorized().withHeaders?.({ "set-cookie": clearState }) || json({ error: "unauthorized" }, 401, { "set-cookie": clearState });
+    if (!tokenResponse.ok) return json({ error: "unauthorized" }, 401, { "set-cookie": clearState });
     const tokenData = await tokenResponse.json();
     if (typeof tokenData.access_token !== "string" || !tokenData.access_token ||
-        tokenData.error) return unauthorized();
+        tokenData.error) return json({ error: "unauthorized" }, 401, { "set-cookie": clearState });
 
     const authHeaders = { authorization: "Bearer " + tokenData.access_token };
     const user = await githubJson("https://api.github.com/user", { headers: authHeaders });
     const userId = Number(user.id);
     if (!Number.isSafeInteger(userId) || userId <= 0 || !config.allowedIds.has(String(userId)) ||
-        user.type !== "User") return unauthorized();
+        user.type !== "User") return json({ error: "unauthorized" }, 401, { "set-cookie": clearState });
 
     const emails = await githubJson("https://api.github.com/user/emails", { headers: authHeaders });
-    if (!Array.isArray(emails)) return unauthorized();
+    if (!Array.isArray(emails)) return json({ error: "unauthorized" }, 401, { "set-cookie": clearState });
     const primary = emails.find(item => item && item.primary === true && item.verified === true &&
       typeof item.email === "string" && item.email.length <= 320);
-    if (!primary) return unauthorized();
+    if (!primary) return json({ error: "unauthorized" }, 401, { "set-cookie": clearState });
 
     const now = Math.floor(Date.now() / 1000);
     const session = {

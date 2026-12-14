@@ -2,9 +2,16 @@
 
 Do not deploy the static Pages UI until every check below passes.
 
+## Non-negotiable cost and payment gate
+- DevStudio must remain on a verified $0 path: no billing activation, payment method, paid trial, paid add-on, or usage-based charge exposure.
+- Cloudflare's official Zero Trust onboarding guide currently instructs users to enter payment details even when selecting the Zero Trust Free plan: https://developers.cloudflare.com/learning-paths/clientless-access/initial-setup/create-zero-trust-org/
+- Therefore, do not create/activate a Zero Trust organization or Access application under the current no-payment-method requirement unless the Cloudflare dashboard explicitly offers a complete Free onboarding path without payment details and the user has approved proceeding.
+- A $0 advertised plan is not sufficient proof that the onboarding path requires no payment method.
+- If payment details are required, stop. Do not enter a card, activate billing, start a trial, or switch plans. Keep Pages unpublished.
+
 ## Before Pages exists
 - Confirm Cloudflare account entitlement and the entire configuration path remain $0 with no billing activation, payment method, paid trial, or paid add-on.
-- Create a Cloudflare Access application for the exact Pages hostname.
+- Create a Cloudflare Access application for the exact Pages hostname only after the payment gate above is satisfied.
 - Add a deny-by-default policy that permits only the explicitly approved user identities.
 - Protect the production `*.pages.dev` hostname separately from preview deployments; verify preview and production hostnames independently.
 - Keep the Pages project unpublished until the Access application is active.
@@ -32,3 +39,4 @@ The Worker must reject requests when any value is missing, invalid, expired, not
 - Cloudflare Pages project and Access applications do not yet exist.
 - No DevStudio public URL is live.
 - No deployment or production change has been made.
+- Publication is blocked until a genuinely no-payment-method Access setup is verified; do not bypass this gate by publishing an unprotected Pages hostname.

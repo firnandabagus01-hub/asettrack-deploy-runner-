@@ -1,4 +1,4 @@
-name: DevStudio B2 Storage Smoke Test
+name: DevStudio B2 Storage Smoke Test # Credential refresh verification
 
 on:
   push:

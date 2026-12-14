@@ -62,9 +62,12 @@ jobs:
       - name: Assert exact-source run correlation and safe fallback
         run: |
           set -euo pipefail
-          grep -Fq 'AsetTrack website deploy | ${{ github.event.client_payload.sourceCommit ||' runner/.github/workflows/deploy-private-website.yml
-          grep -Fq 'AsetTrack website fallback | ${{ github.event.client_payload.sourceCommit ||' website/.github/workflows/deploy-website.yml
-          grep -Fq 'displayTitle == $title' monorepo/.github/workflows/production-sync.yml
+          deploy_prefix="AsetTrack website deploy | \$"
+          deploy_expression='{{ github.event.client_payload.sourceCommit ||'
+          grep -Fq "${deploy_prefix}${deploy_expression}" runner/.github/workflows/deploy-private-website.yml
+          fallback_prefix="AsetTrack website fallback | \$"
+          grep -Fq "${fallback_prefix}${deploy_expression}" website/.github/workflows/deploy-website.yml
+          grep -Fq "displayTitle == \$title" monorepo/.github/workflows/production-sync.yml
           grep -Fq 'website_source_updated' runner/.github/workflows/deploy-private-website.yml
           grep -Fq 'website_source_updated_fallback' website/.github/workflows/deploy-website.yml
           grep -Fq 'Public runner belum selesai' monorepo/.github/workflows/production-sync.yml

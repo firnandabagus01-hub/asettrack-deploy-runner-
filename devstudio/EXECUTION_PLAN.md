@@ -108,3 +108,13 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] Await a clean full validation on the latest PR #49 head.
 - [x] Latest CI #49415548540: 9/9 auth tests passed; Wrangler dry-run passed; actionlint failed only on ShellCheck SC2034 (unused retry-loop variable). Changed the loop variable to underscore; no runtime behavior or deployment changed.
 - [ ] Re-run CI to verify actionlint and all checks on the final PR head.
+
+## Public-runner migration workflow anomaly — investigation
+- [x] Rechecked failed run #49415730114 and prior runs: GitHub reports event push, conclusion failure, and zero jobs for validate-public-runner-migration.yml. No step logs exist because no job was created.
+- [x] The current workflow file declares only pull_request on route-website-deploy-to-public-runner and has no push trigger. This mismatch remains unexplained; do not retry it blindly or change migration branch/repository secrets.
+- [ ] Added the migration workflow file to actionlint validation so syntax/static issues can be detected in the next PR run. This is diagnostic only and does not run the migration or transfer source.
+- [x] Root cause found in actionlint on PR #50: three grep patterns embedded a literal `${{` in a workflow run script, which GitHub parsed as an unterminated expression; this caused workflow-level parsing failure before any job was created.
+- [x] Rewrote the checks to construct the literal prefix using separate shell variables, avoiding `${{` in workflow source while preserving the exact string being searched.
+- [ ] Re-run actionlint and confirm the migration workflow can parse. No migration, source transfer, or deployment has been triggered.
+- [x] Follow-up actionlint found the first literal-pattern rewrite was malformed during editing; rebuilt the entire shell assertion block cleanly. The pattern is now assembled from a separately quoted dollar sign and brace text, so the GitHub expression parser will not consume it.
+- [ ] Validate the clean rewritten workflow on the latest PR #50 head.

@@ -45,7 +45,7 @@ jobs:
           if not run_id.replace("-", "").isdigit():
               raise SystemExit("Invalid workflow run identifier")
           object_key = f"devstudio-test/preflight/connection-check-{run_id}.txt"
-          payload = b"Palapa DevStudio B2 connectivity test. No project data.\\n"
+          payload = b"Palapa DevStudio B2 connectivity test. No project data.\n"
           expected = hashlib.sha256(payload).hexdigest()
 
           s3 = boto3.client(

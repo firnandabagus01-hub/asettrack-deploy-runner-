@@ -245,7 +245,14 @@ export default {
     }
 
     const session = await verifySession(request, config.sessionSecret);
-    if (!session) return unauthorized();
+    if (!session) {
+      const acceptsHtml = (request.headers.get("accept") || "").toLowerCase().includes("text/html");
+      if (request.method === "GET" && acceptsHtml &&
+          url.pathname !== "/whoami" && !url.pathname.startsWith("/api/")) {
+        return redirect(config.origin + "/login");
+      }
+      return unauthorized();
+    }
 
     if (request.method === "GET" && url.pathname === "/whoami") {
       return json({

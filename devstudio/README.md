@@ -53,3 +53,11 @@ It deliberately contains no Android or website application source.
 - [ ] Production cutover explicitly approved.
 
 Existing production workflows and live AsetTrack services remain authoritative. This branch does not deploy, modify, or access production source or data.
+
+## Code Studio, Build Center, and AI
+
+The dashboard now includes dedicated Code Studio and AI Assistant sections. These are preparation-only UI surfaces; they are not connected to source files, a code editor runtime, a build runner, or an AI model yet. Read the operating boundaries in:
+- `devstudio/CODE_STUDIO_BUILD_CENTER_POLICY.md`
+- `devstudio/AI_ASSISTANT_POLICY.md`
+
+No paid AI provider or billing is permitted. Code generation must produce reviewable patches and never apply directly to authoritative source. Build targets are fixed and compatibility checks must block invalid releases.

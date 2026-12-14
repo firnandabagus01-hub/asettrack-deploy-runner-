@@ -1,10 +1,9 @@
 name: Validate public-runner website migration
 
 on:
-  push:
+  pull_request:
     branches:
       - route-website-deploy-to-public-runner
-  pull_request:
     paths:
       - '.github/workflows/deploy-private-website.yml'
       - '.github/workflows/validate-public-runner-migration.yml'

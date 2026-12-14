@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; script-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <title>Palapa DevStudio</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
@@ -14,12 +16,27 @@
   </style>
 </head>
 <body>
-  <main>
+  <main id="dashboard">
     <h1>Palapa DevStudio</h1>
+    <nav aria-label="Workspace">
+      <a href="#dashboard">Dashboard</a> ·
+      <a href="#android">AsetTrack Android</a> ·
+      <a href="#website">AsetTrack Website</a> ·
+      <a href="#build">Build Center</a> ·
+      <a href="#backup">Backup &amp; Restore</a> ·
+      <a href="#security">Security</a> ·
+      <a href="#activity">Activity Log</a>
+    </nav>
     <p>Ruang pengembangan terpisah dari AsetTrack produksi.</p>
     <p>Status: <strong>fondasi disiapkan</strong>. Autentikasi, penyimpanan privat, database, dan runner belum diaktifkan.</p>
     <p>Source aplikasi tidak disimpan di repository GitHub publik ini.</p>
-    <p><code>development · staging · production</code></p>
+    <p><code>DEVELOPMENT · staging · production</code></p>
+    <section id="android"><h2>AsetTrack Android</h2><p>Belum terhubung.</p></section>
+    <section id="website"><h2>AsetTrack Website</h2><p>Belum terhubung.</p></section>
+    <section id="build"><h2>Build Center</h2><p>Belum aktif.</p></section>
+    <section id="backup"><h2>Backup &amp; Restore</h2><p>Belum aktif.</p></section>
+    <section id="security"><h2>Security</h2><p>Development only.</p></section>
+    <section id="activity"><h2>Activity Log</h2><p>Belum ada aktivitas operasional.</p></section>
   </main>
 </body>
 </html>

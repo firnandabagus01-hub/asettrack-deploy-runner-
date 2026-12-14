@@ -1,6 +1,6 @@
 # DevStudio storage decision: Backblaze B2 + Dropbox
 
-Status: architecture selected; no bucket/folder provisioned and no source uploaded.
+Status: private B2 bucket and Dropbox destination folder exist; B2 harmless-object connectivity test passed. No project source or backup payload uploaded.
 
 ## Selected roles
 
@@ -13,7 +13,7 @@ Status: architecture selected; no bucket/folder provisioned and no source upload
 
 ### Secondary independent copy — Dropbox
 - Connected Dropbox account is available to ChatGPT.
-- Proposed folder: `/DevStudio-Backups` (not created).
+- Created folder: `/DevStudio-Backups`. Actual Dropbox plan and remaining free quota are still unverified.
 - Use for manually verified backup copies and selected release manifests, not as a public build artifact endpoint.
 - Dropbox Basic starts with 2 GB free. Current plan and remaining free quota have not been verified. Do not upload until free space is checked; never upgrade or start a trial.
 - Existing `/AsetTrack-Backups` folder is separate and must not be moved, renamed, modified, or used as the DevStudio destination.
@@ -26,8 +26,8 @@ Status: architecture selected; no bucket/folder provisioned and no source upload
 - Do not mirror automatically until storage quotas, B2 spending caps, API access, and restore verification are tested.
 
 ## Current blockers
-- No Backblaze B2 provisioning/API connector is available in the current connected tools; no B2 bucket or application key has been created.
-- Dropbox identity is connected, but current plan/quota and free space are not yet known. No DevStudio folder has been created.
+- The dedicated B2 bucket and limited test key were created outside the current provisioning integration. A harmless-object upload/download/checksum smoke test passed; this does not prove full snapshot/restore behavior.
+- Dropbox identity is connected and `/DevStudio-Backups` exists. Current plan/quota and free space are not yet known; no backup payload has been uploaded.
 - User PC source migration has not been approved or performed.
 
 ## Safety gate

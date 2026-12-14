@@ -35,6 +35,13 @@ Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations pr
 4. Check the exact proposed resource names do not already exist.
 5. Use new, private, least-privilege resources only. Record resource IDs and checksum verification after successful setup.
 
+## Verified Cloudflare Free-plan constraints (checked 2026-12-15)
+- Workers Free includes up to 100,000 Worker requests per day and 10 ms CPU time per invocation. Static asset requests are free and unlimited; Pages Functions are billed as Workers.
+- D1 Workers Free includes 5 million rows read/day, 100,000 rows written/day, 5 GB total storage, and up to 10 databases per account.
+- On D1 Free, exceeding daily row limits causes queries to fail until the daily reset. Reaching the storage limit blocks new data and schema changes until space is freed; the documented Free behavior is not an automatic upgrade to Paid.
+- Provisioning gate: verify the account is on Workers Free before creating anything. Do not switch to Workers Paid, add a payment method, or activate billing. Keep usage below limits; if limits are reached, pause operations rather than upgrade.
+- Use static Pages hosting first. Avoid Pages Functions except the minimum required Worker API, and monitor the daily Free quota.
+- Official references: Cloudflare Workers pricing https://developers.cloudflare.com/workers/platform/pricing/ ; D1 pricing https://developers.cloudflare.com/d1/platform/pricing/ ; Pages Functions pricing https://developers.cloudflare.com/pages/functions/pricing/ .
 ## Implementation order
 1. Verify Backblaze B2 spending controls, alerts, and key scope before any source or automated build data is stored. The private bucket already exists; do not recreate it.
 2. Verify Dropbox plan and available space before uploading. `/DevStudio-Backups` already exists; do not recreate it.

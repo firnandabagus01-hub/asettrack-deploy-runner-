@@ -46,8 +46,8 @@ Cloudflare references:
 
 ## Current state
 
-- This is the approved architecture direction for the no-payment alternative; the existing Worker still implements Cloudflare Access JWT authentication and has not yet been converted to GitHub OAuth.
+- GitHub OAuth authorization-code flow, numeric account-ID allow-list, primary verified-email check, HMAC-signed session cookies, logout/CSRF checks, and Worker-first static asset routing are implemented in the review branch; automated validation is pending.
 - Cloudflare Pages and Zero Trust Access are not required by this design and must not be provisioned for DevStudio.
 - No DevStudio public URL is live; no deployment or production change has been made.
-- The GitHub OAuth App, client secret, allowed numeric GitHub account ID, signed-session secret, and Worker Static Assets configuration are not yet configured.
+- The GitHub OAuth App, client secret, allowed numeric GitHub account ID, signed-session secret, and exact APP_ORIGIN are not yet configured as deployment secrets/vars.
 - Do not publish until the implementation, tests, free-tier check, and anonymous/authorized security tests all pass.

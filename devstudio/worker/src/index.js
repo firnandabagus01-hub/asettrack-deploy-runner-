@@ -1,9 +1,10 @@
 const SESSION_COOKIE = "devstudio_session";
-const STATE_COOKIE = "devstudio_oauth_state";
-const SESSION_SECONDS = 8 * 60 * 60;
-const STATE_SECONDS = 10 * 60;
+const SESSION_SECONDS = 15 * 60;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+const VALID_ROLES = new Set(["viewer", "operator", "reviewer", "production_approver", "admin"]);
+let jwksCache = null;
+let jwksExpiresAt = 0;
 
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
   status,
@@ -24,253 +25,208 @@ function base64url(bytes) {
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
-
 function decodeBase64url(value) {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("invalid_base64url");
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
-  return Uint8Array.from(atob(padded), char => char.charCodeAt(0));
+  return Uint8Array.from(atob(normalized + "=".repeat((4 - normalized.length % 4) % 4)), c => c.charCodeAt(0));
 }
-
-function randomToken(bytes = 32) {
-  const value = new Uint8Array(bytes);
-  crypto.getRandomValues(value);
-  return base64url(value);
+function decodeJsonPart(value) {
+  return JSON.parse(decoder.decode(decodeBase64url(value)));
 }
-
 function readCookie(request, name) {
-  const header = request.headers.get("cookie") || "";
-  const matches = header.split(";").map(part => part.trim()).filter(part => part.startsWith(name + "="));
+  const matches = (request.headers.get("cookie") || "").split(";").map(v => v.trim()).filter(v => v.startsWith(name + "="));
   if (matches.length > 1) return null;
   return matches.length ? matches[0].slice(name.length + 1) : null;
 }
-
-function cookie(name, value, maxAge, path = "/") {
-  return `${name}=${value}; Max-Age=${maxAge}; Path=${path}; Secure; HttpOnly; SameSite=Lax`;
+function cookie(name, value, maxAge) {
+  return `${name}=${value}; Max-Age=${maxAge}; Path=/; Secure; HttpOnly; SameSite=Lax`;
 }
-
-function clearCookie(name, path = "/") {
-  return cookie(name, "", 0, path);
-}
+function clearCookie() { return cookie(SESSION_COOKIE, "", 0); }
+function sameOrigin(request, origin) { return request.headers.get("origin") === origin; }
 
 function getConfig(env) {
   const originValue = String(env.APP_ORIGIN || "").trim();
   let origin;
   try {
     const parsed = new URL(originValue);
-    if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
-        parsed.pathname !== "/" || parsed.search || parsed.hash) return null;
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.pathname !== "/" ||
+        parsed.search || parsed.hash || !parsed.hostname.endsWith(".workers.dev")) return null;
     origin = parsed.origin;
-  } catch {
-    return null;
-  }
-  const clientId = String(env.GITHUB_CLIENT_ID || "").trim();
-  const clientSecret = String(env.GITHUB_CLIENT_SECRET || "");
+  } catch { return null; }
+  const projectId = String(env.FIREBASE_PROJECT_ID || "").trim();
+  const apiKey = String(env.FIREBASE_API_KEY || "").trim();
+  const authDomain = String(env.FIREBASE_AUTH_DOMAIN || "").trim();
+  const appId = String(env.FIREBASE_APP_ID || "").trim();
   const sessionSecret = String(env.SESSION_SECRET || "");
-  const allowedIds = new Set(
-    String(env.GITHUB_ALLOWED_USER_IDS || "")
-      .split(",").map(value => value.trim()).filter(value => /^\d{1,20}$/.test(value))
-  );
-  if (!clientId || !clientSecret || sessionSecret.length < 32 || allowedIds.size === 0) return null;
-  return { origin, clientId, clientSecret, sessionSecret, allowedIds };
+  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId) || !apiKey || !authDomain ||
+      !appId || sessionSecret.length < 32) return null;
+  return { origin, projectId, apiKey, authDomain, appId, sessionSecret };
 }
 
 async function hmacKey(secret) {
-  return crypto.subtle.importKey(
-    "raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]
-  );
+  return crypto.subtle.importKey("raw", encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
-
 async function signSession(payload, secret) {
   const body = base64url(encoder.encode(JSON.stringify(payload)));
-  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), encoder.encode(body)));
-  return body + "." + base64url(signature);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), encoder.encode(body)));
+  return body + "." + base64url(sig);
 }
-
 async function verifySession(request, secret) {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token || token.length > 4096) return null;
   try {
     const parts = token.split(".");
     if (parts.length !== 2) return null;
-    const body = encoder.encode(parts[0]);
-    const signature = decodeBase64url(parts[1]);
-    const valid = await crypto.subtle.verify("HMAC", await hmacKey(secret), signature, body);
+    const valid = await crypto.subtle.verify("HMAC", await hmacKey(secret),
+      decodeBase64url(parts[1]), encoder.encode(parts[0]));
     if (!valid) return null;
-    const payload = JSON.parse(decoder.decode(decodeBase64url(parts[0])));
+    const p = decodeJsonPart(parts[0]);
     const now = Math.floor(Date.now() / 1000);
-    if (!Number.isSafeInteger(payload.id) || payload.id <= 0 ||
-        typeof payload.email !== "string" || !payload.email ||
-        typeof payload.csrf !== "string" || payload.csrf.length < 32 ||
-        !Number.isFinite(payload.iat) || !Number.isFinite(payload.exp) ||
-        payload.iat > now + 60 || payload.exp <= now ||
-        payload.exp - payload.iat > SESSION_SECONDS) return null;
-    return payload;
-  } catch {
-    return null;
-  }
+    if (typeof p.uid !== "string" || !p.uid || p.uid.length > 128 ||
+        typeof p.email !== "string" || !p.email || !VALID_ROLES.has(p.role) ||
+        typeof p.csrf !== "string" || p.csrf.length < 32 ||
+        !Number.isSafeInteger(p.iat) || !Number.isSafeInteger(p.exp) ||
+        p.iat > now + 60 || p.exp <= now || p.exp - p.iat > SESSION_SECONDS) return null;
+    return p;
+  } catch { return null; }
 }
 
-async function githubJson(url, init) {
-  const response = await fetch(url, {
-    ...init,
-    signal: AbortSignal.timeout(10000),
-    headers: {
-      "accept": "application/vnd.github+json",
-      "x-github-api-version": "2022-11-28",
-      "user-agent": "PALAPA-DevStudio",
-      ...(init?.headers || {})
-    }
-  });
-  if (!response.ok) throw new Error("github_request_failed");
-  return response.json();
+async function getFirebaseKeys() {
+  const now = Date.now();
+  if (jwksCache && now < jwksExpiresAt) return jwksCache;
+  const response = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com",
+    { signal: AbortSignal.timeout(8000), headers: { accept: "application/json" } });
+  if (!response.ok) throw new Error("firebase_keys_unavailable");
+  const data = await response.json();
+  if (!Array.isArray(data.keys) || !data.keys.length) throw new Error("firebase_keys_invalid");
+  const cacheControl = response.headers.get("cache-control") || "";
+  const maxAge = Number((cacheControl.match(/max-age=(\d+)/i) || [])[1] || 3600);
+  jwksCache = data.keys;
+  jwksExpiresAt = now + Math.min(Math.max(maxAge, 60), 6 * 60 * 60) * 1000;
+  return jwksCache;
 }
 
-function sameOrigin(request, origin) {
-  return request.headers.get("origin") === origin;
-}
-
-function redirect(location, headers = {}) {
-  const responseHeaders = new Headers({ location, "cache-control": "no-store" });
-  for (const [name, value] of Object.entries(headers)) {
-    if (Array.isArray(value)) {
-      for (const item of value) responseHeaders.append(name, item);
-    } else {
-      responseHeaders.set(name, value);
-    }
-  }
-  return new Response(null, { status: 302, headers: responseHeaders });
-}
-
-async function handleLogin(request, config) {
-  const state = randomToken(32);
-  const callback = config.origin + "/oauth/callback";
-  const authorize = new URL("https://github.com/login/oauth/authorize");
-  authorize.searchParams.set("client_id", config.clientId);
-  authorize.searchParams.set("redirect_uri", callback);
-  authorize.searchParams.set("scope", "read:user user:email");
-  authorize.searchParams.set("state", state);
-  return redirect(authorize.toString(), {
-    "set-cookie": cookie(STATE_COOKIE, state, STATE_SECONDS, "/oauth/callback")
-  });
-}
-
-async function handleCallback(request, config) {
-  const url = new URL(request.url);
-  const clearState = clearCookie(STATE_COOKIE, "/oauth/callback");
-  const state = readCookie(request, STATE_COOKIE);
-  const suppliedState = url.searchParams.get("state");
-  const code = url.searchParams.get("code");
-  if (!state || !suppliedState || state !== suppliedState || !code || code.length > 512) {
-    return json({ error: "oauth_callback_rejected" }, 400, { "set-cookie": clearState });
-  }
-
+async function verifyFirebaseIdToken(token, projectId) {
+  if (typeof token !== "string" || token.length < 100 || token.length > 8192) return null;
   try {
-    const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
-      method: "POST",
-      headers: { "accept": "application/json", "content-type": "application/json" },
-      body: JSON.stringify({
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
-        code,
-        redirect_uri: config.origin + "/oauth/callback"
-      }),
-      signal: AbortSignal.timeout(10000)
-    });
-    if (!tokenResponse.ok) return json({ error: "unauthorized" }, 401, { "set-cookie": clearState });
-    const tokenData = await tokenResponse.json();
-    if (typeof tokenData.access_token !== "string" || !tokenData.access_token ||
-        tokenData.error) return json({ error: "unauthorized" }, 401, { "set-cookie": clearState });
-
-    const authHeaders = { authorization: "Bearer " + tokenData.access_token };
-    const user = await githubJson("https://api.github.com/user", { headers: authHeaders });
-    const userId = Number(user.id);
-    if (!Number.isSafeInteger(userId) || userId <= 0 || !config.allowedIds.has(String(userId)) ||
-        user.type !== "User") return json({ error: "unauthorized" }, 401, { "set-cookie": clearState });
-
-    const emails = await githubJson("https://api.github.com/user/emails", { headers: authHeaders });
-    if (!Array.isArray(emails)) return json({ error: "unauthorized" }, 401, { "set-cookie": clearState });
-    const primary = emails.find(item => item && item.primary === true && item.verified === true &&
-      typeof item.email === "string" && item.email.length <= 320);
-    if (!primary) return json({ error: "unauthorized" }, 401, { "set-cookie": clearState });
-
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const header = decodeJsonPart(parts[0]);
+    const claims = decodeJsonPart(parts[1]);
+    if (header.alg !== "RS256" || typeof header.kid !== "string" || header.typ !== "JWT") return null;
+    const keys = await getFirebaseKeys();
+    const jwk = keys.find(key => key.kid === header.kid && key.kty === "RSA" && key.use === "sig");
+    if (!jwk) return null;
+    const key = await crypto.subtle.importKey("jwk", jwk,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key,
+      decodeBase64url(parts[2]), encoder.encode(parts[0] + "." + parts[1]));
+    if (!valid) return null;
     const now = Math.floor(Date.now() / 1000);
-    const session = {
-      id: userId,
-      email: primary.email,
-      iat: now,
-      exp: now + SESSION_SECONDS,
-      csrf: randomToken(32)
-    };
-    const signed = await signSession(session, config.sessionSecret);
-    return redirect(config.origin + "/", {
-      "set-cookie": [
-        cookie(SESSION_COOKIE, signed, SESSION_SECONDS),
-        clearState
-      ]
-    });
-  } catch {
-    return json({ error: "oauth_login_failed" }, 502, { "set-cookie": clearState });
-  }
+    if (claims.iss !== "https://securetoken.google.com/" + projectId ||
+        claims.aud !== projectId || typeof claims.sub !== "string" || !claims.sub ||
+        claims.sub.length > 128 || !Number.isFinite(claims.iat) || !Number.isFinite(claims.exp) ||
+        !Number.isFinite(claims.auth_time) || claims.iat > now + 60 || claims.exp <= now ||
+        claims.auth_time > now + 60 || claims.auth_time < now - 24 * 60 * 60 ||
+        claims.exp - claims.iat > 3600 || claims.email_verified !== true ||
+        typeof claims.email !== "string" || claims.email.length > 320) return null;
+    return claims;
+  } catch { return null; }
+}
+
+async function checkFirestoreAllowlist(claims, projectId) {
+  const url = "https://firestore.googleapis.com/v1/projects/" + encodeURIComponent(projectId) +
+    "/databases/(default)/documents/devstudio_users/" + encodeURIComponent(claims.sub);
+  const response = await fetch(url, {
+    headers: { authorization: "Bearer " + claims.__token, accept: "application/json" },
+    signal: AbortSignal.timeout(8000)
+  });
+  if (response.status === 404 || response.status === 403) return null;
+  if (!response.ok) throw new Error("firestore_access_check_failed");
+  const doc = await response.json();
+  const fields = doc.fields || {};
+  const active = fields.active?.booleanValue === true;
+  const role = fields.role?.stringValue;
+  const email = fields.email?.stringValue;
+  if (!active || !VALID_ROLES.has(role) || (email && email.toLowerCase() !== claims.email.toLowerCase())) return null;
+  return { role };
+}
+
+async function handleLogin(request, env, config) {
+  const assetUrl = new URL("/login.html", config.origin);
+  const response = await env.ASSETS.fetch(new Request(assetUrl, { headers: { accept: "text/html" } }));
+  if (!response.ok) return unavailable();
+  let html = await response.text();
+  const replacements = {
+    "__FIREBASE_API_KEY__": config.apiKey,
+    "__FIREBASE_AUTH_DOMAIN__": config.authDomain,
+    "__FIREBASE_PROJECT_ID__": config.projectId,
+    "__FIREBASE_APP_ID__": config.appId
+  };
+  for (const [marker, value] of Object.entries(replacements)) html = html.replaceAll(marker, JSON.stringify(value).slice(1, -1));
+  return new Response(html, { status: 200, headers: {
+    "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
+    "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; script-src 'self' https://www.gstatic.com; style-src 'unsafe-inline'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+  }});
+}
+
+async function createSession(request, config) {
+  if (!sameOrigin(request, config.origin)) return forbidden();
+  if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return json({ error: "invalid_content_type" }, 415);
+  const raw = await request.text();
+  if (raw.length > 12000) return json({ error: "request_too_large" }, 413);
+  let body;
+  try { body = JSON.parse(raw); } catch { return json({ error: "invalid_request" }, 400); }
+  const claims = await verifyFirebaseIdToken(body.idToken, config.projectId);
+  if (!claims) return unauthorized();
+  const claimsWithToken = { ...claims, __token: body.idToken };
+  const access = await checkFirestoreAllowlist(claimsWithToken, config.projectId);
+  if (!access) return unauthorized();
+  const now = Math.floor(Date.now() / 1000);
+  const session = { uid: claims.sub, email: claims.email, role: access.role, iat: now,
+    exp: now + SESSION_SECONDS, csrf: base64url(crypto.getRandomValues(new Uint8Array(32))) };
+  const signed = await signSession(session, config.sessionSecret);
+  return json({ authenticated: true, role: access.role }, 200, {
+    "set-cookie": cookie(SESSION_COOKIE, signed, SESSION_SECONDS)
+  });
 }
 
 async function handleLogout(request, config, session) {
   if (!sameOrigin(request, config.origin)) return forbidden();
-  const csrf = request.headers.get("x-csrf-token");
-  if (!session || !csrf || csrf !== session.csrf) return forbidden();
-  return json({ logged_out: true }, 200, { "set-cookie": clearCookie(SESSION_COOKIE) });
+  if (!session || request.headers.get("x-csrf-token") !== session.csrf) return forbidden();
+  return json({ logged_out: true }, 200, { "set-cookie": clearCookie() });
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const config = getConfig(env);
-
-    if (request.method === "GET" && url.pathname === "/health") {
+    if (request.method === "GET" && url.pathname === "/health")
       return json({ service: "palapa-devstudio-api", status: "locked" });
+    if (!config || url.origin !== config.origin || !env.ASSETS) return unavailable();
+    if (request.method === "GET" && url.pathname === "/login") return handleLogin(request, env, config);
+    if (request.method === "POST" && url.pathname === "/session") {
+      try { return await createSession(request, config); } catch { return unavailable(); }
     }
-    if (!config || url.origin !== config.origin) return unavailable();
-
-    if (request.method === "GET" && url.pathname === "/login") {
-      return handleLogin(request, config);
-    }
-    if (request.method === "GET" && url.pathname === "/oauth/callback") {
-      return handleCallback(request, config);
-    }
-
     if (url.pathname === "/logout") {
       if (request.method !== "POST") return forbidden();
       const session = await verifySession(request, config.sessionSecret);
       return handleLogout(request, config, session);
     }
-
     const session = await verifySession(request, config.sessionSecret);
     if (!session) {
-      const acceptsHtml = (request.headers.get("accept") || "").toLowerCase().includes("text/html");
-      if (request.method === "GET" && acceptsHtml &&
-          url.pathname !== "/whoami" && !url.pathname.startsWith("/api/")) {
-        return redirect(config.origin + "/login");
-      }
+      if (request.method === "GET" && (request.headers.get("accept") || "").includes("text/html") &&
+          url.pathname !== "/whoami" && !url.pathname.startsWith("/api/"))
+        return new Response(null, { status: 302, headers: { location: config.origin + "/login", "cache-control": "no-store" } });
       return unauthorized();
     }
-
-    if (request.method === "GET" && url.pathname === "/whoami") {
-      return json({
-        authenticated: true,
-        github_user_id: session.id,
-        email: session.email,
-        csrf_token: session.csrf,
-        expires_at: session.exp
-      });
-    }
-
-    // All static assets are served only after session verification.
-    // Wrangler must set run_worker_first for every path.
-    if (env.ASSETS && request.method === "GET" && request.headers.get("upgrade") !== "websocket") {
+    if (request.method === "GET" && url.pathname === "/whoami")
+      return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
+        csrf_token: session.csrf, expires_at: session.exp });
+    if (env.ASSETS && request.method === "GET" && request.headers.get("upgrade") !== "websocket")
       return env.ASSETS.fetch(request);
-    }
-
-    // Deny all operational routes until their individual controls are implemented.
     return forbidden();
   }
 };

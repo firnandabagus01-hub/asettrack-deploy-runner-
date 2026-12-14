@@ -56,7 +56,8 @@ This repository is an automation-only control plane. It contains no Android or w
 - [ ] Verify Dropbox plan/free quota before source upload.
 - [x] Replace Cloudflare Access/GitHub custom session design with Firebase Auth + Firestore allow-list.
 - [x] Provision separate Firebase project, GitHub Authentication, Web App, Firestore rules, and owner allow-list on Spark.
-- [ ] Verify Cloudflare Workers Free/no-payment status and re-check the existing locked Worker deployment.\n- [ ] Verify `SESSION_SECRET` is configured without reading its value; run the full login/allow-list runtime acceptance tests before treating DevStudio as ready.
+- [ ] Verify Cloudflare Workers Free/no-payment status and re-check the existing locked Worker deployment.
+- [ ] Verify `SESSION_SECRET` is configured without reading its value; run the full login/allow-list runtime acceptance tests before treating DevStudio as ready.
 - [ ] Private source migration from PC verified against independent backup.
 - [ ] Android and website build/test workflows added.
 - [ ] Staging validated.

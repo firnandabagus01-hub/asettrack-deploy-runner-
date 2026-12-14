@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           base="https://palapa-devstudio.firnanda-bagus01.workers.dev"
           login_status="000"
-          for attempt in {1..10}; do
+          for _ in {1..10}; do
             login_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$base/login" || true)"
             if [ "$login_status" = "200" ]; then
               break

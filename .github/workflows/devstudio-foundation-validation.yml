@@ -10,6 +10,7 @@ on:
       - devstudio-foundation
       - devstudio-ui-foundation
       - devstudio-ops-guardrails
+      - devstudio-review-mainline-v2
     paths:
       - "devstudio/**"
       - ".github/workflows/devstudio-foundation-validation.yml"

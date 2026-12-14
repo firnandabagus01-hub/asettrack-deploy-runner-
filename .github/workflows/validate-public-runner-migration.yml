@@ -62,24 +62,12 @@ jobs:
       - name: Assert exact-source run correlation and safe fallback
         run: |
           set -euo pipefail
-          literal_prefix='AsetTrack website deploy | 
-          grep -Fq 'displayTitle == $title' monorepo/.github/workflows/production-sync.yml
-          grep -Fq 'website_source_updated' runner/.github/workflows/deploy-private-website.yml
-          grep -Fq 'website_source_updated_fallback' website/.github/workflows/deploy-website.yml
-          grep -Fq 'Public runner belum selesai' monorepo/.github/workflows/production-sync.yml
-          echo "PASS: migration workflows correlate exact source commits and never overlap fallback with an unfinished public deployment."
-
-          literal_expression='{{ github.event.client_payload.sourceCommit ||'
-          grep -Fq "${literal_prefix}${literal_expression}" runner/.github/workflows/deploy-private-website.yml
-          literal_prefix='AsetTrack website fallback | 
-          grep -Fq 'displayTitle == $title' monorepo/.github/workflows/production-sync.yml
-          grep -Fq 'website_source_updated' runner/.github/workflows/deploy-private-website.yml
-          grep -Fq 'website_source_updated_fallback' website/.github/workflows/deploy-website.yml
-          grep -Fq 'Public runner belum selesai' monorepo/.github/workflows/production-sync.yml
-          echo "PASS: migration workflows correlate exact source commits and never overlap fallback with an unfinished public deployment."
-
-          grep -Fq "${literal_prefix}${literal_expression}" website/.github/workflows/deploy-website.yml
-          grep -Fq 'displayTitle == $title' monorepo/.github/workflows/production-sync.yml
+          deploy_prefix="AsetTrack website deploy | \$"
+          deploy_expression='{{ github.event.client_payload.sourceCommit ||'
+          grep -Fq "${deploy_prefix}${deploy_expression}" runner/.github/workflows/deploy-private-website.yml
+          fallback_prefix="AsetTrack website fallback | \$"
+          grep -Fq "${fallback_prefix}${deploy_expression}" website/.github/workflows/deploy-website.yml
+          grep -Fq "displayTitle == \$title" monorepo/.github/workflows/production-sync.yml
           grep -Fq 'website_source_updated' runner/.github/workflows/deploy-private-website.yml
           grep -Fq 'website_source_updated_fallback' website/.github/workflows/deploy-website.yml
           grep -Fq 'Public runner belum selesai' monorepo/.github/workflows/production-sync.yml

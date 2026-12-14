@@ -1,11 +1,11 @@
 # DevStudio storage decision: Backblaze B2 + Dropbox
 
-Status: architecture selected; no bucket/folder provisioned and no source uploaded.
+Status: storage destinations provisioned; no project source or backup payload uploaded.
 
 ## Selected roles
 
 ### Primary object storage — Backblaze B2
-- Proposed new private bucket: `palapa-devstudio-vault`.
+- Private bucket `palapa-devstudio-vault` exists in `us-west-004`; bucket ID is recorded in the provider account, not committed here.
 - Use for immutable source revision archives, SHA-256 manifests, and build artifacts when the build pipeline is ready.
 - This must be a NEW bucket, separate from the existing AsetTrack production B2 bucket and its production Worker.
 - Backblaze's official help currently says the first 10 GB of B2 storage is free and no billing method is required to start exploring. Usage beyond free allowances can incur charges, so no production runner may use B2 until spending caps/alerts and the account's billing controls have been reviewed and verified. No payment method may be added without explicit authorization.
@@ -13,7 +13,7 @@ Status: architecture selected; no bucket/folder provisioned and no source upload
 
 ### Secondary independent copy — Dropbox
 - Connected Dropbox account is available to ChatGPT.
-- Proposed folder: `/DevStudio-Backups` (not created).
+- Dropbox folder `/DevStudio-Backups` exists and is currently empty.
 - Use for manually verified backup copies and selected release manifests, not as a public build artifact endpoint.
 - Dropbox Basic starts with 2 GB free. Current plan and remaining free quota have not been verified. Do not upload until free space is checked; never upgrade or start a trial.
 - Existing `/AsetTrack-Backups` folder is separate and must not be moved, renamed, modified, or used as the DevStudio destination.
@@ -27,8 +27,8 @@ Status: architecture selected; no bucket/folder provisioned and no source upload
 
 ## Current blockers
 - No Backblaze B2 provisioning/API connector is available in the current connected tools; no B2 bucket or application key has been created.
-- Dropbox identity is connected, but current plan/quota and free space are not yet known. No DevStudio folder has been created.
+- Dropbox identity and destination folder are confirmed; actual plan/quota and remaining free space are still unknown.
 - User PC source migration has not been approved or performed.
 
 ## Safety gate
-No source upload, bucket creation, folder creation, key generation, payment method, billing activation, paid plan, or production resource change is authorized by this document. Verify no-billing controls and exact free quota before provisioning.
+No project source upload, billing activation, paid plan, payment method, or production resource change is authorized by this document. The separate B2 bucket and Dropbox folder already exist; do not recreate them. Verify no-billing controls and exact free quota before provisioning.

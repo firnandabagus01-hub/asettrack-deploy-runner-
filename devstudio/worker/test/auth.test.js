@@ -91,8 +91,11 @@ test("login redirects to GitHub with a state cookie and minimal scopes", async (
   assert.equal(location.searchParams.get("redirect_uri"), ORIGIN + "/oauth/callback");
   assert.equal(location.searchParams.get("scope"), "read:user user:email");
   assert.ok(location.searchParams.get("state"));
-  const stateCookie = cookieValue(cookies(response), "devstudio_oauth_state");
-  assert.match(stateCookie, /Secure/);
+  const stateHeader = cookies(response).find(value => value.startsWith("devstudio_oauth_state="));
+  assert.ok(stateHeader);
+  assert.match(stateHeader, /Secure/);
+  assert.match(stateHeader, /HttpOnly/);
+  assert.match(stateHeader, /SameSite=Lax/);
 });
 
 test("valid GitHub OAuth identity receives an HttpOnly signed session", async () => {

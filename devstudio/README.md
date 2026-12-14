@@ -48,7 +48,8 @@ It deliberately contains no Android or website application source.
 - [ ] Verify B2 spending controls before source use.
 - [x] Create separate Dropbox folder `/DevStudio-Backups`.
 - [ ] Verify Dropbox plan/free quota before source upload.
-- [ ] Create isolated D1, Worker, and Pages only after no-billing gates pass.
+- [x] Implement Worker-side Cloudflare Access JWT verification and fail-closed allow-list gate (configuration still pending).
+- [ ] Create isolated D1, Worker, and Pages only after no-billing gates pass and Access protection is verified.
 - [ ] Private source migration from PC verified against independent backup.
 - [ ] Android and website build/test workflows added.
 - [ ] Staging validated.
@@ -58,8 +59,16 @@ Existing production workflows and live AsetTrack services remain authoritative. 
 
 ## Code Studio, Build Center, and AI
 
-The dashboard now includes dedicated Code Studio and AI Assistant sections. These are preparation-only UI surfaces; they are not connected to source files, a code editor runtime, a build runner, or an AI model yet. Read the operating boundaries in:
+The responsive dashboard includes dedicated project, Build Center, Code Studio, AI Assistant, Backup & Restore, Security, and Activity Log areas. These remain preparation-only UI surfaces; they are not connected to source files, a code editor runtime, a build runner, or an AI model yet. Static UI deployment is blocked until Cloudflare Access protects both the Pages and API hostnames. Read the operating boundaries in:
 - `devstudio/CODE_STUDIO_BUILD_CENTER_POLICY.md`
 - `devstudio/AI_ASSISTANT_POLICY.md`
 
 No paid AI provider or billing is permitted. Code generation must produce reviewable patches and never apply directly to authoritative source. Build targets are fixed and compatibility checks must block invalid releases.
+
+
+## UI and authentication readiness
+- Responsive static dashboard includes navigation targets for all nine workspace areas.
+- UI remains unpublished until an Access application and deny-by-default policy protect the Pages hostname.
+- Worker validates Cloudflare Access JWT signatures, issuer, audience, time claims, verified email, and server-side allow-list.
+- Worker operational routes remain denied by default; only generic `GET /health` and authenticated `GET /whoami` are available.
+- See `devstudio/ACCESS_DEPLOYMENT_GATE.md` before provisioning or deployment.

@@ -4,9 +4,9 @@ This branch prepares an automation-only runner boundary for Palapa DevStudio.
 It deliberately contains no Android or website application source.
 
 ## Separation of responsibilities
-- DevStudio UI/API: separate cloud application; never embedded into live AsetTrack.
+- DevStudio UI/API: dedicated Cloudflare Worker with authenticated Static Assets; not deployed yet.
+- Identity: GitHub OAuth with a server-side numeric account-ID allow-list; no Cloudflare Zero Trust Access.
 - Metadata: isolated Cloudflare D1, pending explicit free/no-billing provisioning.
-- API: dedicated Cloudflare Worker, pending resource creation; existing Workers are inventory only.
 - Primary private object storage: private Backblaze B2 bucket `palapa-devstudio-vault` exists; harmless upload/download/SHA-256 smoke test passed. Spending-control review is still required before real source data is stored.
 - Independent backup copy: Dropbox folder `/DevStudio-Backups` exists and is empty; actual free quota is not verified.
 - Build runner: this public repository, GitHub-hosted runners only.
@@ -14,8 +14,7 @@ It deliberately contains no Android or website application source.
 - Staging and production: separate; production remains untouched.
 
 ## Security invariants
-- Never commit application source, source archives, user data, Firebase exports,
-  credentials, signing keys, APKs, or production backups here.
+- Never commit application source, source archives, user data, Firebase exports, credentials, signing keys, APKs, or production backups here.
 - No arbitrary shell commands supplied by a client.
 - A future runner accepts only an immutable revision ID and fixed build target.
 - Verify SHA-256 manifest before building and after backup/restore.
@@ -48,8 +47,11 @@ It deliberately contains no Android or website application source.
 - [ ] Verify B2 spending controls before source use.
 - [x] Create separate Dropbox folder `/DevStudio-Backups`.
 - [ ] Verify Dropbox plan/free quota before source upload.
-- [x] Implement Worker-side Cloudflare Access JWT verification and fail-closed allow-list gate (configuration still pending).
-- [ ] Create isolated D1, Worker, and Pages only after no-billing gates pass and Access protection is verified.
+- [x] Document no-payment GitHub OAuth alternative to Cloudflare Access.
+- [ ] Replace the existing Cloudflare Access JWT prototype with tested GitHub OAuth/session middleware.
+- [ ] Configure Worker-first routing for every Static Asset and API path.
+- [ ] Verify Cloudflare Worker Free entitlement without payment details.
+- [ ] Create isolated D1/Worker only after no-billing gates pass and authentication tests pass.
 - [ ] Private source migration from PC verified against independent backup.
 - [ ] Android and website build/test workflows added.
 - [ ] Staging validated.
@@ -59,16 +61,9 @@ Existing production workflows and live AsetTrack services remain authoritative. 
 
 ## Code Studio, Build Center, and AI
 
-The responsive dashboard includes dedicated project, Build Center, Code Studio, AI Assistant, Backup & Restore, Security, and Activity Log areas. These remain preparation-only UI surfaces; they are not connected to source files, a code editor runtime, a build runner, or an AI model yet. Static UI deployment is blocked until Cloudflare Access protects both the Pages and API hostnames. Read the operating boundaries in:
+The responsive dashboard includes dedicated project, Build Center, Code Studio, AI Assistant, Backup & Restore, Security, and Activity Log areas. These remain preparation-only UI surfaces; they are not connected to source files, a code editor runtime, a build runner, or an AI model yet. No public UI is deployed. See the operating boundaries in:
 - `devstudio/CODE_STUDIO_BUILD_CENTER_POLICY.md`
 - `devstudio/AI_ASSISTANT_POLICY.md`
+- `devstudio/ACCESS_DEPLOYMENT_GATE.md`
 
 No paid AI provider or billing is permitted. Code generation must produce reviewable patches and never apply directly to authoritative source. Build targets are fixed and compatibility checks must block invalid releases.
-
-
-## UI and authentication readiness
-- Responsive static dashboard includes navigation targets for all nine workspace areas.
-- UI remains unpublished until an Access application and deny-by-default policy protect the Pages hostname.
-- Worker validates Cloudflare Access JWT signatures, issuer, audience, time claims, verified email, and server-side allow-list.
-- Worker operational routes remain denied by default; only generic `GET /health` and authenticated `GET /whoami` are available.
-- See `devstudio/ACCESS_DEPLOYMENT_GATE.md` before provisioning or deployment.

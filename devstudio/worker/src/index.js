@@ -35,7 +35,8 @@ async function verifyAccessJwt(request, env) {
     const teamUrl = new URL(configuredTeamDomain);
     if (
       teamUrl.protocol !== "https:" ||
-      !teamUrl.hostname.endsWith(".cloudflareaccess.com") ||
+      !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/i.test(teamUrl.hostname) ||
+      teamUrl.port ||
       teamUrl.username || teamUrl.password ||
       (teamUrl.pathname !== "/" && teamUrl.pathname !== "") ||
       teamUrl.search || teamUrl.hash
@@ -59,7 +60,15 @@ async function verifyAccessJwt(request, env) {
 
   try {
     const jwt = parseJwt(token);
-    if (jwt.header.alg !== "RS256" || !jwt.header.kid) return null;
+    if (
+      jwt.header.alg !== "RS256" ||
+      typeof jwt.header.kid !== "string" ||
+      !jwt.header.kid ||
+      jwt.header.kid.length > 256 ||
+      jwt.header.crit !== undefined ||
+      jwt.header.jku !== undefined ||
+      jwt.header.x5u !== undefined
+    ) return null;
 
     const response = await fetch(teamDomain + "/cdn-cgi/access/certs", {
       headers: { "accept": "application/json" },

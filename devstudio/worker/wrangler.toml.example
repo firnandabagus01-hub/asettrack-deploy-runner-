@@ -3,16 +3,14 @@ main = "src/index.js"
 compatibility_date = "2026-12-15"
 workers_dev = true
 
-# Bindings are intentionally placeholders. Create resources only after
-# verifying account entitlements and confirming that no billing is required.
+# No production bindings are permitted.
+# Add only dedicated DevStudio resources after confirming the operation
+# requires no billing activation or payment method.
+
 # [[d1_databases]]
 # binding = "DEVSTUDIO_DB"
 # database_name = "palapa-devstudio-meta"
 # database_id = "SET_AFTER_CREATION"
-
-# [[r2_buckets]]
-# binding = "DEVSTUDIO_STORAGE"
-# bucket_name = "palapa-devstudio-private"
 
 [vars]
 APP_ENV = "development"

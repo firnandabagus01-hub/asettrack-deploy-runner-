@@ -74,7 +74,7 @@ def validate_page():
         "Code Studio",
         "AI Assistant",
         "Editor belum diaktifkan",
-        "AI engine not connected",
+        "Mesin AI belum terhubung",
     )
     for item in required:
         require(item in html, f"Dashboard security/content marker missing: {item}")
@@ -95,11 +95,24 @@ def validate_page():
 
 def validate_worker():
     source = WORKER.read_text(encoding="utf-8")
-    require('url.pathname === "/health"' in source, "Health route is missing")
-    require('return json({ error: "not_found" }, 404)' in source,
-            "Unknown operational routes must remain disabled")
-    require("DEVSTUDIO_DB" in source and "DEVSTUDIO_STORAGE" in source,
-            "Health response must report only whether isolated bindings are configured")
+    for marker in (
+        'url.pathname === "/health"',
+        'url.pathname === "/whoami"',
+        'Cf-Access-Jwt-Assertion',
+        'RSASSA-PKCS1-v1_5',
+        'cdn-cgi/access/certs',
+        'DEVSTUDIO_ALLOWED_EMAILS',
+        'claims.iss !== issuer',
+        '!audiences.includes(audience)',
+        'claims.email_verified',
+        'return unauthorized()',
+        'return forbidden()',
+    ):
+        require(marker in source, f"Worker Access authentication control missing: {marker}")
+    require('status: "locked"' in source,
+            "Health endpoint must reveal no infrastructure binding details")
+    require("DEVSTUDIO_DB" not in source and "DEVSTUDIO_STORAGE" not in source,
+            "Worker must not expose storage or database binding state")
 
 def validate_no_application_source():
     forbidden = {".kt", ".java", ".jsx", ".tsx", ".dart", ".swift", ".gradle"}

@@ -104,3 +104,5 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] Validate the latest combined PR #49 head before merging. Deployment itself remains manual and requires the exact DEPLOY_PALAPA_DEVSTUDIO confirmation string; no deployment was triggered.
 - [x] CI run #49415290789 caught a test-fixture issue: changing the final Base64URL character could leave decoded signature bytes unchanged. The test now changes the first signature character so HMAC verification must fail; application code was not changed for this test-only issue.
 - [ ] Re-run the full latest-head validation after the corrected test fixture.
+- [x] Follow-up CI run #49415431411 caught a patch-formatting error (literal escaped newline in the test file); corrected it to real line breaks. No Worker production code changed.
+- [ ] Await a clean full validation on the latest PR #49 head.

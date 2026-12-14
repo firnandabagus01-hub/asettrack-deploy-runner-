@@ -1,0 +1,28 @@
+name = "palapa-devstudio-api"
+main = "src/index.js"
+compatibility_date = "2026-12-15"
+workers_dev = true
+
+# Every request passes through the Worker before a private asset is served.
+[assets]
+directory = "../pages"
+binding = "ASSETS"
+run_worker_first = ["/*"]
+not_found_handling = "single-page-application"
+
+[vars]
+APP_ENV = "development"
+# Exact dedicated workers.dev origin only. Never use an AsetTrack production origin.
+APP_ORIGIN = "https://palapa-devstudio-api.<account-subdomain>.workers.dev"
+FIREBASE_PROJECT_ID = "palapa-devstudio"
+FIREBASE_AUTH_DOMAIN = "palapa-devstudio.firebaseapp.com"
+# These Firebase web-app values are public identifiers, not secrets.
+FIREBASE_API_KEY = "SET_PUBLIC_FIREBASE_WEB_API_KEY"
+FIREBASE_APP_ID = "SET_PUBLIC_FIREBASE_WEB_APP_ID"
+
+# Set SESSION_SECRET as a Worker secret (minimum 32 random characters).
+# No service-account key, GitHub OAuth client secret, Cloudflare Access, D1,
+# paid add-on, billing binding, or AsetTrack production credential is required.
+
+# Required by Cloudflare's Git-build preview command (`wrangler preview`).
+[previews]

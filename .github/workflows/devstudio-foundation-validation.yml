@@ -1,0 +1,50 @@
+name: DevStudio Foundation Validation
+
+on:
+  pull_request:
+    paths:
+      - "devstudio/**"
+      - ".github/workflows/devstudio-*.yml"
+  push:
+    branches:
+      - devstudio-foundation
+      - devstudio-ui-foundation
+      - devstudio-ops-guardrails
+      - devstudio-review-mainline-v2
+    paths:
+      - "devstudio/**"
+      - ".github/workflows/devstudio-foundation-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devstudio-foundation-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate isolated foundation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout automation repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate schema, dashboard, Worker, and source boundary
+        run: python3 devstudio/scripts/validate_foundation.py
+      - name: Test Firebase authentication and Firestore allow-list
+        working-directory: devstudio/worker
+        run: npm test
+      - name: Validate Worker bundle with pinned Wrangler
+        run: |
+          cp devstudio/worker/wrangler.toml.example devstudio/worker/wrangler.toml
+          npx --yes wrangler@4.173.1 deploy --dry-run --outdir /tmp/devstudio-worker --config devstudio/worker/wrangler.toml
+      - name: Install pinned actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Lint all DevStudio workflows
+        run: actionlint -color .github/workflows/devstudio-*.yml

@@ -1,0 +1,54 @@
+name: DevStudio Runner Preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Non-secret preflight job identifier"
+        required: true
+        type: string
+      revision_id:
+        description: "Immutable revision placeholder; no source is fetched"
+        required: true
+        type: string
+      target:
+        description: "Fixed target"
+        required: true
+        type: choice
+        options:
+          - website
+          - android-group
+          - infrastructure-check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devstudio-preflight-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Validate runner boundary (no source, no secrets)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Validate request envelope
+        shell: bash
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          REVISION_ID: ${{ inputs.revision_id }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          [[ "$JOB_ID" =~ ^[A-Za-z0-9._-]{3,100}$ ]]
+          [[ "$REVISION_ID" =~ ^[A-Za-z0-9._-]{3,100}$ ]]
+          case "$TARGET" in
+            website|android-group|infrastructure-check) ;;
+            *) echo "Unsupported fixed target" >&2; exit 1 ;;
+          esac
+          printf 'Preflight accepted.\nTarget: %s\nJob: %s\nRevision: %s\n' \
+            "$TARGET" "$JOB_ID" "$REVISION_ID"
+          echo "No project source was downloaded."
+          echo "No secrets were accessed."
+          echo "No build or deployment was performed."

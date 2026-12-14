@@ -1,0 +1,138 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.js";
+
+const ORIGIN = "https://palapa-devstudio-api.workers.dev";
+const PROJECT = "palapa-devstudio-test";
+const SECRET = "test-session-secret-that-is-longer-than-thirty-two-bytes";
+const UID = "firebase-owner-uid-123";
+const EMAIL = "owner@example.test";
+const now = () => Math.floor(Date.now() / 1000);
+const b64 = value => Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
+
+function env(overrides = {}) {
+  return {
+    APP_ORIGIN: ORIGIN,
+    FIREBASE_PROJECT_ID: PROJECT,
+    FIREBASE_API_KEY: "public-test-api-key",
+    FIREBASE_AUTH_DOMAIN: PROJECT + ".firebaseapp.com",
+    FIREBASE_APP_ID: "1:123456:web:abcdef",
+    SESSION_SECRET: SECRET,
+    ASSETS: { fetch: async request => new Response("PRIVATE ASSET:" + new URL(request.url).pathname) },
+    ...overrides
+  };
+}
+function req(path, options = {}) { return new Request(ORIGIN + path, options); }
+function cookieFrom(response) {
+  const value = response.headers.get("set-cookie");
+  assert.ok(value, "session cookie must be set");
+  return value.split(";", 1)[0];
+}
+async function signedToken() {
+  const pair = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
+    publicExponent: new Uint8Array([1,0,1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  Object.assign(jwk, { kid: "test-key-1", alg: "RS256", use: "sig" });
+  const header = b64({ alg: "RS256", typ: "JWT", kid: "test-key-1" });
+  const payload = b64({ iss: "https://securetoken.google.com/" + PROJECT, aud: PROJECT, sub: UID,
+    iat: now(), exp: now() + 3600, auth_time: now(), email: EMAIL, email_verified: true });
+  const input = header + "." + payload;
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, new TextEncoder().encode(input));
+  return { token: input + "." + Buffer.from(signature).toString("base64url"), jwk };
+}
+
+test("health is generic and missing Firebase configuration fails closed", async () => {
+  const health = await worker.fetch(req("/health"), {});
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { service: "palapa-devstudio-api", status: "locked" });
+  assert.equal((await worker.fetch(req("/"), {})).status, 503);
+});
+
+test("login page is served with injected public Firebase config and restrictive CSP", async () => {
+  const bindings = env({ ASSETS: { fetch: async () => new Response('<!doctype html><script>const cfg = { projectId: "__FIREBASE_PROJECT_ID__", apiKey: "__FIREBASE_API_KEY__" }; signInWithPopup();</script>') } });
+  const response = await worker.fetch(req("/login"), bindings);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.ok(html.includes('"palapa-devstudio-test"'));
+  assert.ok(html.includes("signInWithPopup"));
+  assert.match(response.headers.get("content-security-policy"), /securetoken\.googleapis\.com/);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("valid Firebase identity with active Firestore allow-list receives short HttpOnly session", async () => {
+  const { token, jwk } = await signedToken();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    if (String(url).includes("service_accounts/v1/jwk/")) {
+      return Response.json({ keys: [jwk] }, { headers: { "cache-control": "public, max-age=3600" } });
+    }
+    if (String(url).includes("/documents/devstudio_users/")) {
+      return Response.json({ fields: { active: { booleanValue: true }, role: { stringValue: "admin" },
+        email: { stringValue: EMAIL } } });
+    }
+    throw new Error("unexpected upstream " + url);
+  };
+  try {
+    const response = await worker.fetch(req("/session", { method: "POST", headers: {
+      origin: ORIGIN, "content-type": "application/json"
+    }, body: JSON.stringify({ idToken: token }) }), env());
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { authenticated: true, role: "admin" });
+    const cookie = cookieFrom(response);
+    assert.match(cookie, /^devstudio_session=/);
+    assert.match(response.headers.get("set-cookie"), /HttpOnly/);
+    assert.match(response.headers.get("set-cookie"), /Secure/);
+    assert.match(response.headers.get("set-cookie"), /SameSite=Lax/);
+    const whoami = await worker.fetch(req("/whoami", { headers: { cookie } }), env());
+    assert.equal(whoami.status, 200);
+    const body = await whoami.json();
+    assert.equal(body.uid, UID);
+    assert.equal(body.email, EMAIL);
+    assert.equal(body.role, "admin");
+    assert.ok(body.expires_at - now() <= 900);
+    const asset = await worker.fetch(req("/"), { ...env(), ASSETS: { fetch: async () => new Response("PRIVATE") } });
+    assert.equal(asset.status, 401);
+    const gated = await worker.fetch(req("/", { headers: { cookie, accept: "text/html" } }),
+      { ...env(), ASSETS: { fetch: async () => new Response("PRIVATE") } });
+    assert.equal(await gated.text(), "PRIVATE");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("missing, inactive, or unlisted Firestore access is denied", async () => {
+  const { token, jwk } = await signedToken();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    if (String(url).includes("service_accounts/v1/jwk/")) return Response.json({ keys: [jwk] });
+    if (String(url).includes("/documents/devstudio_users/")) return new Response("{}", { status: 404 });
+    throw new Error("unexpected upstream");
+  };
+  try {
+    const response = await worker.fetch(req("/session", { method: "POST", headers: {
+      origin: ORIGIN, "content-type": "application/json"
+    }, body: JSON.stringify({ idToken: token }) }), env());
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get("set-cookie"), null);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("session endpoint rejects cross-origin and non-JSON requests", async () => {
+  const cross = await worker.fetch(req("/session", { method: "POST", headers: {
+    origin: "https://evil.example", "content-type": "application/json"
+  }, body: "{}" }), env());
+  assert.equal(cross.status, 403);
+  const wrongType = await worker.fetch(req("/session", { method: "POST", headers: {
+    origin: ORIGIN, "content-type": "text/plain"
+  }, body: "{}" }), env());
+  assert.equal(wrongType.status, 415);
+});
+
+test("anonymous requests cannot retrieve any static asset and operational routes stay denied", async () => {
+  const bindings = env();
+  const root = await worker.fetch(req("/", { headers: { accept: "text/html" } }), bindings);
+  assert.equal(root.status, 302);
+  assert.equal(root.headers.get("location"), ORIGIN + "/login");
+  for (const path of ["/index.html", "/assets/app.js", "/api/build"]) {
+    const response = await worker.fetch(req(path), bindings);
+    assert.equal(response.status, 401, path);
+  }
+});

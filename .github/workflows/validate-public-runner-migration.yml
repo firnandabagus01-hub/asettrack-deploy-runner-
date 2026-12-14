@@ -5,6 +5,8 @@ on:
     branches:
       - route-website-deploy-to-public-runner
   pull_request:
+    branches:
+      - route-website-deploy-to-public-runner
     paths:
       - '.github/workflows/deploy-private-website.yml'
       - '.github/workflows/validate-public-runner-migration.yml'

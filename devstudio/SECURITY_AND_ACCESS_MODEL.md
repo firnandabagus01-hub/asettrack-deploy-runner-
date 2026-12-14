@@ -1,6 +1,6 @@
 # PALAPA DevStudio — Security and Access Model
 
-Status: Firebase Authentication + Cloud Firestore access-control scaffold implemented in the review branch. No Firebase project, OAuth provider, Worker, or public URL has been provisioned. AsetTrack production Firebase remains untouched.
+Status: The separate Firebase project `palapa-devstudio` is provisioned on Spark; GitHub Authentication is enabled, the Firebase Web App is registered, Firestore rules are published, and the owner allow-list document exists with `active: true` and `role: admin`. The dedicated Cloudflare Worker has not been configured or deployed, and no public DevStudio URL is live. AsetTrack production Firebase remains untouched.
 
 ## Selected no-payment architecture
 1. Dedicated Firebase project named `palapa-devstudio`, kept on the Spark (no-cost) plan. Never link Cloud Billing, upgrade to Blaze, enable Identity Platform, phone authentication, paid extensions, or paid add-ons.
@@ -54,10 +54,11 @@ The current scaffold only establishes identity, role retrieval, and protected st
 - No operational endpoint is enabled until its controls and tests are complete.
 
 ## Remaining owner-controlled setup
-- Create the separate Firebase project on Spark and confirm no billing account is linked.
-- Enable Authentication > GitHub; configure the GitHub OAuth app using the exact callback URI shown by Firebase.
-- Create Firestore in the same project and publish `devstudio/firestore.rules`.
-- Register the owner account once, then create its `devstudio_users/{uid}` document manually in Firebase Console with `active: true`, `role: admin`, and the verified email.
-- Add the Firebase web app and copy its public API key, auth domain, project ID, and app ID into the dedicated Worker configuration. These are public client identifiers, not secrets.
-- Set only `SESSION_SECRET` as a Cloudflare Worker secret. No Firebase service-account key is needed.
-- Verify Cloudflare Workers Free and no-payment status before deployment. No deployment or provisioning is part of this PR.
+- [x] Create the separate Firebase project on Spark; owner confirms no billing account is linked.
+- [x] Enable Authentication > GitHub and configure the GitHub OAuth app with the Firebase callback URI.
+- [x] Register the Firebase Web App and publish Firestore rules.
+- [x] Create the owner's `devstudio_users/{uid}` allow-list document with `active: true` and `role: admin`.
+- [ ] Verify Cloudflare Workers Free/no-payment status before creating or configuring the dedicated Worker; stop if billing or payment details are requested.
+- [ ] Copy the Firebase public API key, auth domain, project ID, and app ID into the dedicated Worker configuration. These are public client identifiers, not secrets.
+- [ ] Generate a random `SESSION_SECRET` locally and set it only as a Cloudflare Worker secret. Never commit or send it in chat. No Firebase service-account key is needed.
+- [ ] Run final CI/security checks and obtain separate explicit approval before any deployment.

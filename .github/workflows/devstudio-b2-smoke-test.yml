@@ -48,7 +48,7 @@ jobs:
 
           info = InMemoryAccountInfo()
           api = B2Api(info)
-          api.authorize_account("production", key_id, app_key)
+          api.authorize_account(key_id, app_key, realm="production")
           bucket = api.get_bucket_by_name(bucket_name)
 
           bucket.upload_bytes(payload, object_key)

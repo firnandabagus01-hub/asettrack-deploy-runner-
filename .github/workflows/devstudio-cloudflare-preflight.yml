@@ -50,11 +50,17 @@ jobs:
               --header "Authorization: Bearer ${CF_TOKEN}" \
               --header "Content-Type: application/json")"
             if [[ "${code}" != "200" ]]; then
-              echo "::error::${label} read failed (HTTP ${code}). Response body suppressed."
+              api_error_codes="$(jq -r '[.errors[]?.code // empty] | unique | join(",")' /tmp/cf-response.json 2>/dev/null || true)"
+              if [[ -n "${api_error_codes}" ]]; then
+                echo "::error::${label} read failed (HTTP ${code}; Cloudflare error code(s): ${api_error_codes}). Details suppressed."
+              else
+                echo "::error::${label} read failed (HTTP ${code}). Details suppressed."
+              fi
               exit 1
             fi
             if ! jq -e '.success == true' /tmp/cf-response.json >/dev/null; then
-              echo "::error::${label} API did not report success. Response body suppressed."
+              api_error_codes="$(jq -r '[.errors[]?.code // empty] | unique | join(",")' /tmp/cf-response.json 2>/dev/null || true)"
+              echo "::error::${label} API did not report success (Cloudflare error code(s): ${api_error_codes:-unavailable}). Details suppressed."
               exit 1
             fi
             count="$(jq -r '(.result // []) | length' /tmp/cf-response.json)"

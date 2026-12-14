@@ -28,6 +28,19 @@ def validate_schema():
     require({"audit_events_no_update", "audit_events_no_delete"} <= triggers,
             "Append-only audit triggers are missing")
 
+    db.execute("INSERT INTO projects(project_id,slug,display_name) VALUES(?,?,?)", ("p1","p1","Project 1"))
+    db.execute("INSERT INTO projects(project_id,slug,display_name) VALUES(?,?,?)", ("p2","p2","Project 2"))
+    db.execute("INSERT INTO environments(environment_id,project_id,name) VALUES(?,?,?)", ("env1","p1","development"))
+    db.execute("INSERT INTO revisions(revision_id,project_id,source_object_key,manifest_object_key,source_sha256,manifest_sha256,created_by) VALUES(?,?,?,?,?,?,?)",
+               ("rev2","p2","p2/source.zip","p2/manifest.json","a"*64,"b"*64,"validator"))
+    try:
+        db.execute("INSERT INTO jobs(job_id,project_id,revision_id,environment_id,target,requested_by) VALUES(?,?,?,?,?,?)",
+                   ("job-cross-project","p1","rev2","env1","website","validator"))
+    except sqlite3.IntegrityError:
+        pass
+    else:
+        raise AssertionError("Cross-project revision/environment reference was not blocked")
+
     db.execute("INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id) VALUES(?,?,?,?,?)",
                ("evt-1", "validator", "test", "project", "proj-1"))
     for statement in (

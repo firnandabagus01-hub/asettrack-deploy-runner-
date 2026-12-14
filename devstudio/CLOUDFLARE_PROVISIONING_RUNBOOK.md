@@ -54,5 +54,23 @@ Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations pr
 - No GitHub secrets for B2 or signing until runner workflow review and a successful no-secret validation.
 - Do not merge `devstudio-foundation` into `main` or deploy as part of this storage decision.
 
+## Current execution blocker (2026-12-15)
+- Cloudflare integration is saved, but zone inventory returns zero zones. Pages/D1 inventory showed no projects/databases and Workers inventory showed two scripts that must not be repurposed.
+- The SentinelX Windows host `SPVLT2` is enrolled but currently offline (last connected 2026-12-14 14:33 UTC). The host is required for the approved local execution path and access to local source/host-side setup. No operation can be run against an offline host.
+- No supported connected action currently exposes Cloudflare Pages/Worker/D1 create operations directly. Do not substitute production Workers or use an unrelated Cloudflare zone.
+- The repository now includes a CI dry-run check for the Worker bundle using pinned Wrangler. This validates code packaging only; it does not create Cloudflare resources or publish the site.
+
+## Exact next execution sequence when the existing host is online
+1. Reconnect the already-enrolled SentinelX host `SPVLT2`; verify agent status and available host capabilities. Do not create a paid VM or another runner.
+2. Recheck Cloudflare account, plan, billing status, API permissions, and inventory. Confirm no payment method/billing activation is required for each resource.
+3. If free provisioning is allowed, create only the dedicated names above: Pages `palapa-devstudio`, Worker `palapa-devstudio-api`, D1 `palapa-devstudio-meta`. Never modify either existing Worker or production zone.
+4. Apply D1 migration and seed only non-sensitive project metadata.
+5. Deploy Worker from this repository, configure private Access authentication, CORS, rate limits, and bindings. Keep all mutation endpoints disabled until auth tests pass.
+6. Deploy the static dashboard to Pages and verify the HTTPS `pages.dev` URL from an external unauthenticated session and an authorized session. It must not expose private metadata.
+7. Test UI-to-API authentication, health, metadata CRUD, audit append-only enforcement, unauthorized/expired token denial, rate limiting, and error handling.
+8. Run a disposable B2 backup and independent Dropbox copy, download both, compare SHA-256, and verify restore into a clean temporary folder. Check B2 caps and Dropbox quota again before real payloads.
+9. Only after the above passes, connect the editor and build queue to immutable test fixtures. Run website and Android Group compatibility tests. Do not upload real source until an independent local backup and restore test are verified.
+10. Send the user the exact live URL only after all required checks pass. If any free-plan or security gate fails, leave the site private and report the specific blocker; do not create charges.
+
 ## Tooling limitation
-Current connected Cloudflare actions do not expose account-scoped D1/Workers/Pages provisioning. B2 and Dropbox destinations have already been created; the harmless B2 connectivity test passed. Dropbox folder is present but empty, and actual Dropbox quota remains unverified. Use supported provider dashboards/APIs only after the no-billing gate passes. Never claim provisioning until independently verified.
+Current connected Cloudflare actions do not expose account-scoped D1/Workers/Pages provisioning. The only enrolled SentinelX host is offline. B2 and Dropbox destinations have already been created; the harmless B2 connectivity test passed. Dropbox folder is present but empty, and actual Dropbox quota remains unverified. Never claim provisioning or a live website until independently verified.

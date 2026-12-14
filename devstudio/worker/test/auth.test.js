@@ -107,3 +107,27 @@ test("unsupported JWT algorithms and unsuitable JWKS keys are denied", async () 
 test("oversized Access assertion is denied", async () => {
   assert.equal((await call("x".repeat(16385))).status, 401);
 });
+
+test("unknown signing key and unavailable JWKS endpoint fail closed", async () => {
+  assert.equal((await call(token({}, privateKey, { kid: "unknown-key" }))).status, 401);
+  globalThis.fetch = async () => { throw new Error("JWKS unavailable"); };
+  const response = await worker.fetch(
+    new Request("https://devstudio-api.test/whoami", {
+      headers: { "Cf-Access-Jwt-Assertion": token() }
+    }),
+    env()
+  );
+  assert.equal(response.status, 401);
+});
+
+test("authenticated unsupported methods and paths remain forbidden", async () => {
+  const post = await worker.fetch(
+    new Request("https://devstudio-api.test/whoami", {
+      method: "POST",
+      headers: { "Cf-Access-Jwt-Assertion": token() }
+    }),
+    env()
+  );
+  assert.equal(post.status, 403);
+  assert.equal((await call(token(), env(), "/admin")).status, 403);
+});

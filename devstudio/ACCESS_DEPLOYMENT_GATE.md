@@ -13,7 +13,7 @@ Do not deploy the static Pages UI until every check below passes.
 Configure only dedicated DevStudio Worker values:
 - `ACCESS_TEAM_DOMAIN`: exact Cloudflare Access team issuer origin, for example `https://<team-name>.cloudflareaccess.com`.
 - `ACCESS_AUD`: audience tag from the DevStudio Access application.
-- `DEVSTUDIO_ALLOWED_EMAILS`: comma-separated, exact, verified email allow-list. Keep this server-side; never place it in the Pages bundle.
+- `DEVSTUDIO_ALLOWED_EMAILS`: comma-separated, exact email allow-list (Cloudflare Access is responsible for identity verification). Keep this server-side; never place it in the Pages bundle.
 
 The Worker must reject requests when any value is missing, invalid, expired, not yet valid, signed by an unknown key, issued by another team, intended for another audience, or not in the email allow-list.
 

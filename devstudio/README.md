@@ -1,42 +1,47 @@
 # Palapa DevStudio — Infrastructure Foundation
 
-This branch prepares an automation-only runner boundary for Palapa DevStudio.
-It deliberately contains no Android or website application source.
+This repository is an automation-only control plane. It contains no Android or website application source.
 
 ## Separation of responsibilities
-- DevStudio UI/API: dedicated Cloudflare Worker with authenticated Static Assets; not deployed yet.
-- Identity: GitHub OAuth with a server-side numeric account-ID allow-list; no Cloudflare Zero Trust Access.
-- Hosting plan: Cloudflare Workers Free, documented as the default and advertised with no credit card required; actual account status must still be checked before deployment.
-- Metadata: isolated Cloudflare D1, pending explicit free/no-billing provisioning.
-- Primary private object storage: private Backblaze B2 bucket `palapa-devstudio-vault` exists; harmless upload/download/SHA-256 smoke test passed. Spending-control review is still required before real source data is stored.
-- Independent backup copy: Dropbox folder `/DevStudio-Backups` exists and is empty; actual free quota is not verified.
+- DevStudio UI/API: dedicated Cloudflare Worker with Worker-first Static Assets; not deployed.
+- Identity: Firebase Authentication with GitHub provider.
+- Authorization: Firestore `devstudio_users/{uid}` allow-list and role record; the Worker verifies Firebase ID tokens and reads the record under Firestore Security Rules.
+- Hosting: Cloudflare Workers Free only; no Cloudflare Zero Trust Access.
+- Firebase: separate `palapa-devstudio` project on Spark only. Never reuse AsetTrack production project `palapa-toserba`.
+- Metadata: D1 remains deferred; no D1 resource is required for initial login/access control.
+- Primary private object storage: private Backblaze B2 bucket `palapa-devstudio-vault` exists; harmless upload/download/SHA-256 smoke test passed. Review spending controls before source use.
+- Independent backup copy: Dropbox folder `/DevStudio-Backups` exists and is empty; free quota is not verified.
 - Build runner: this public repository, GitHub-hosted runners only.
-- CI artifacts: temporary test outputs only, never authoritative source vault or long-term backup.
 - Staging and production: separate; production remains untouched.
 
+## No-payment guardrails
+- Firebase Spark only; do not link Cloud Billing or upgrade to Blaze.
+- No Identity Platform, phone authentication, paid extensions, paid AI, paid trials, or add-ons.
+- Cloudflare Workers Free only. Stop if the dashboard asks for payment details or billing activation.
+- No Cloudflare Zero Trust Access, no service-account private key, no Firebase Admin SDK credentials.
+- No paid resource is permitted as a workaround if a quota or feature is unavailable.
+
 ## Security invariants
-- Never commit application source, source archives, user data, Firebase exports, credentials, signing keys, APKs, or production backups here.
+- Never commit application source, source archives, user data, Firebase exports, credentials, signing keys, APKs, or production exports here.
+- Firebase ID token is verified server-side and checked against Firestore allow-list before the Worker issues a short-lived HttpOnly session.
+- Firestore rules permit a user to read only their own allow-list document; client writes and all other client access are denied.
 - No arbitrary shell commands supplied by a client.
 - A future runner accepts only an immutable revision ID and fixed build target.
 - Verify SHA-256 manifest before building and after backup/restore.
-- Secrets only after workflow review and successful no-secret validation.
-- No pull_request_target, no fork secrets, no self-hosted runners.
+- No `pull_request_target`, no fork secrets, no self-hosted runners.
 - No production deployment from this foundation branch.
-- No billing/payment method may be enabled. Stop if a provider requires it.
-- Never reuse AsetTrack production Worker, B2 bucket, Dropbox backup folder, Firebase project, or production data.
+- Production requires explicit separate approval.
 
-## Verified Cloudflare read-only preflight (2026-12-14)
-- D1 API readable; 0 databases visible.
-- Workers Scripts API readable; 2 scripts visible; none changed.
-- Pages API readable; 0 projects visible.
-- R2 API returned HTTP 403, error 10042; R2 excluded.
-- Preflight created, changed, and deleted nothing.
-
-## Storage decision
-- B2 private bucket `palapa-devstudio-vault` exists; only a harmless test object has been used and its upload/download checksum test passed. Review spending caps, alerts, and billing controls before storing source or enabling automation.
-- Dropbox `/DevStudio-Backups` exists but is empty. Actual plan and remaining quota are unknown; verify before uploading.
-- Existing production B2 and Dropbox `/AsetTrack-Backups` remain off-limits.
-- See `devstudio/STORAGE_DECISION.md`, `devstudio/BACKUP_RESTORE_RUNBOOK.md`, `devstudio/SECURITY_AND_ACCESS_MODEL.md`, `devstudio/BUILD_CENTER_POLICY.md`, and `devstudio/CLOUDFLARE_PROVISIONING_RUNBOOK.md`.
+## Authentication setup status
+- [x] Firebase GitHub sign-in page and Worker ID-token verification scaffold added to review branch.
+- [x] Firestore owner-read / client-write-deny rules added.
+- [x] Worker checks active UID, role, and optional email in Firestore before creating a 15-minute session.
+- [x] Worker-first static asset gate and deny-by-default routes retained.
+- [ ] Create the dedicated Firebase project on Spark without billing.
+- [ ] Enable GitHub provider and configure the Firebase callback in the GitHub OAuth App.
+- [ ] Publish `devstudio/firestore.rules` and create the owner's admin allow-list record.
+- [ ] Confirm Cloudflare Workers Free/no-payment status before any deployment.
+- [ ] Deploy only after tests and security review pass.
 
 ## Current setup status
 - [x] Public automation repository identified.
@@ -48,11 +53,8 @@ It deliberately contains no Android or website application source.
 - [ ] Verify B2 spending controls before source use.
 - [x] Create separate Dropbox folder `/DevStudio-Backups`.
 - [ ] Verify Dropbox plan/free quota before source upload.
-- [x] Document no-payment GitHub OAuth alternative to Cloudflare Access.
-- [x] Implement GitHub OAuth/session middleware and security tests in the review branch; CI validation pending.
-- [x] Configure Worker-first routing for every Static Asset and API path in the example Worker config.
-- [ ] Confirm Cloudflare Workers Free is active and no payment/billing activation is requested before deployment.
-- [ ] Create isolated D1/Worker only after no-billing gates pass and authentication tests pass.
+- [x] Replace Cloudflare Access/GitHub custom session design with Firebase Auth + Firestore allow-list.
+- [ ] Provision Firebase and Worker only after no-billing gates pass.
 - [ ] Private source migration from PC verified against independent backup.
 - [ ] Android and website build/test workflows added.
 - [ ] Staging validated.
@@ -61,10 +63,6 @@ It deliberately contains no Android or website application source.
 Existing production workflows and live AsetTrack services remain authoritative. This branch does not deploy, modify, or access production source or data.
 
 ## Code Studio, Build Center, and AI
-
-The responsive dashboard includes dedicated project, Build Center, Code Studio, AI Assistant, Backup & Restore, Security, and Activity Log areas. These remain preparation-only UI surfaces; they are not connected to source files, a code editor runtime, a build runner, or an AI model yet. No public UI is deployed. See the operating boundaries in:
-- `devstudio/CODE_STUDIO_BUILD_CENTER_POLICY.md`
-- `devstudio/AI_ASSISTANT_POLICY.md`
-- `devstudio/ACCESS_DEPLOYMENT_GATE.md`
+The responsive dashboard includes dedicated project, Build Center, Code Studio, AI Assistant, Backup & Restore, Security, and Activity Log areas. These remain preparation-only UI surfaces; they are not connected to source files, a code editor runtime, a build runner, or an AI model yet. No public UI is deployed.
 
 No paid AI provider or billing is permitted. Code generation must produce reviewable patches and never apply directly to authoritative source. Build targets are fixed and compatibility checks must block invalid releases.

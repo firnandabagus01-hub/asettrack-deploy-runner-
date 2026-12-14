@@ -96,3 +96,9 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] Corrected stale dashboard preview copy: it now distinguishes the recorded locked Worker deployment from an operational dashboard and no longer claims there are zero deployments.
 - [ ] Expanded automated tests are awaiting PR #49 validation: invalid Firebase claims, inactive/unsupported/mismatched allow-list records, tampered session cookie, CSRF/logout, and oversized payload handling.
 - [ ] No Worker deployment, secret change, DNS change, billing activation, B2/Dropbox source upload, or AsetTrack production modification was performed.
+
+## Deployment workflow guardrail improvement — pending CI
+- [x] Replaced the misleading post-deploy check that treated the constant generic /health locked response as readiness.
+- [x] The manual deployment workflow now requires /login HTTP 200 (runtime config and assets available), anonymous / redirects to /login, and unauthenticated /whoami returns 401. It never prints secret values or response bodies.
+- [x] Foundation validation now runs actionlint against deploy-devstudio-cloudflare.yml as well as the other DevStudio workflows.
+- [ ] Validate the latest combined PR #49 head before merging. Deployment itself remains manual and requires the exact DEPLOY_PALAPA_DEVSTUDIO confirmation string; no deployment was triggered.

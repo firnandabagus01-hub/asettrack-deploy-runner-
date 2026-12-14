@@ -58,9 +58,9 @@ Official references:
 
 ## Implementation order
 1. Verify Cloudflare Worker Free entitlement and that deploying a dedicated Worker/Static Assets does not require a payment method or billing activation.
-2. Implement GitHub OAuth callback, numeric account allow-list, primary verified email check, HMAC session cookie, logout, CSRF, and strict same-origin handling. Add positive and negative automated tests.
-3. Configure Worker-first routing for all static and API paths. Test that no unauthenticated request can fetch even `index.html` or an asset.
-4. Deploy only the dedicated Worker after user approval and successful CI. No Pages, Access, DNS, or existing Worker changes.
+2. GitHub OAuth callback, numeric account allow-list, primary verified email check, HMAC session cookie, logout, CSRF, and strict same-origin handling are now implemented in the review branch with positive and negative automated tests.
+3. Worker-first routing for all static and API paths is configured in `wrangler.toml.example`; CI must verify the Worker bundle and tests. Confirm no unauthenticated request can fetch `index.html` or any asset.
+4. Configure the owner-created GitHub OAuth App and secrets only after CI passes. Deploy only the dedicated Worker after the user explicitly approves; no Pages, Access, DNS, or existing Worker changes.
 5. Create isolated D1 only after confirming no billing is required; apply `devstudio/schema/0001_devstudio_metadata.sql`.
 6. Verify B2 spending controls, alerts, and key scope before any source or automated build data is stored.
 7. Verify Dropbox plan and available space before uploading. `/DevStudio-Backups` already exists; do not recreate it.
@@ -82,7 +82,7 @@ Official references:
 - The SentinelX Windows host `SPVLT2` is enrolled but currently offline. No operation can be run against an offline host.
 - No supported connected action currently exposes Cloudflare Worker/D1 provisioning. Do not substitute production Workers or use an unrelated Cloudflare zone.
 - GitHub OAuth app registration and secret configuration require owner-controlled setup; never ask the user to paste secrets into chat.
-- The Worker still needs the OAuth implementation and Static Assets configuration; this runbook is a design and execution plan, not evidence of a deployed service.
+- GitHub OAuth/session middleware, automated tests, and Worker-first Static Assets configuration are now present in the review branch. They are not yet deployed; successful CI and owner-controlled OAuth configuration remain required.
 
 ## Tooling limitation
 No DevStudio resources were created or deployed by this runbook. B2 connectivity test passed for a harmless test object only. Dropbox folder is present but empty, and actual Dropbox quota remains unverified. Never claim provisioning or a live website until independently verified.

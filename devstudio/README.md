@@ -6,6 +6,7 @@ It deliberately contains no Android or website application source.
 ## Separation of responsibilities
 - DevStudio UI/API: dedicated Cloudflare Worker with authenticated Static Assets; not deployed yet.
 - Identity: GitHub OAuth with a server-side numeric account-ID allow-list; no Cloudflare Zero Trust Access.
+- Hosting plan: Cloudflare Workers Free, documented as the default and advertised with no credit card required; actual account status must still be checked before deployment.
 - Metadata: isolated Cloudflare D1, pending explicit free/no-billing provisioning.
 - Primary private object storage: private Backblaze B2 bucket `palapa-devstudio-vault` exists; harmless upload/download/SHA-256 smoke test passed. Spending-control review is still required before real source data is stored.
 - Independent backup copy: Dropbox folder `/DevStudio-Backups` exists and is empty; actual free quota is not verified.
@@ -50,7 +51,7 @@ It deliberately contains no Android or website application source.
 - [x] Document no-payment GitHub OAuth alternative to Cloudflare Access.
 - [x] Implement GitHub OAuth/session middleware and security tests in the review branch; CI validation pending.
 - [x] Configure Worker-first routing for every Static Asset and API path in the example Worker config.
-- [ ] Verify Cloudflare Worker Free entitlement without payment details.
+- [ ] Confirm Cloudflare Workers Free is active and no payment/billing activation is requested before deployment.
 - [ ] Create isolated D1/Worker only after no-billing gates pass and authentication tests pass.
 - [ ] Private source migration from PC verified against independent backup.
 - [ ] Android and website build/test workflows added.

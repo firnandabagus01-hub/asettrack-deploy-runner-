@@ -1,6 +1,6 @@
-# DevStudio provisioning runbook — Cloudflare compute, B2 storage, Dropbox backup
+# DevStudio provisioning runbook — no-payment Cloudflare Worker, B2 storage, Dropbox backup
 
-Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations provisioned; Cloudflare Pages, Worker, and D1 resources remain unprovisioned.
+Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations provisioned; DevStudio Worker, Static Assets, and D1 remain unprovisioned.
 
 ## Account and integration
 - Cloudflare SentinelX integration: `palapa-devstudio-cloudflare-20261215`
@@ -15,9 +15,10 @@ Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations pr
 - Preflight created, changed, and deleted nothing.
 
 ## DevStudio resource names and verified status
-- Dedicated Worker: `palapa-devstudio-api`
-- D1 database: `palapa-devstudio-meta`
-- Pages project: `palapa-devstudio`
+- Dedicated Worker: `palapa-devstudio-api` — planned, not created.
+- D1 database: `palapa-devstudio-meta` — planned, not created.
+- Worker Static Assets bundle — planned, not deployed.
+- Cloudflare Pages and Zero Trust Access — not part of the selected design.
 - B2 private bucket: `palapa-devstudio-vault` — exists, private; harmless upload/download/SHA-256 smoke test passed.
 - Dropbox independent backup folder: `/DevStudio-Backups` — exists and is empty; quota not verified.
 
@@ -25,8 +26,8 @@ Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations pr
 - Backblaze B2 is the primary private object store for immutable source archives, manifests, and build artifacts.
 - Dropbox is the secondary independent backup destination and manual recovery copy.
 - Existing AsetTrack production B2 bucket/Worker and existing Dropbox `/AsetTrack-Backups` are strictly off-limits.
-- B2: Backblaze's official help currently says first 10 GB is free and no billing method is required to start. Beyond free allowances may be billable. Review account spending caps/alerts and verify no payment method/billing requirement before any runner integration. Never add a payment method.
-- Dropbox: `/DevStudio-Backups` already exists. Basic starts with 2 GB free, but actual plan and available space are unknown. Verify quota before uploading. Never start a trial or upgrade.
+- B2: first 10 GB free is documented, but overages may be billable. Review account spending caps/alerts and verify no payment method/billing requirement before any runner integration. Never add a payment method.
+- Dropbox: Basic starts with 2 GB free, but actual plan and available space are unknown. Verify quota before uploading. Never start a trial or upgrade.
 
 ## Mandatory no-billing gate
 1. Confirm exact account identity for each provider.
@@ -35,27 +36,35 @@ Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations pr
 4. Check the exact proposed resource names do not already exist.
 5. Use new, private, least-privilege resources only. Record resource IDs and checksum verification after successful setup.
 
-## Verified Cloudflare Free-plan constraints (checked 2026-12-15)
-- Workers Free includes up to 100,000 Worker requests per day and 10 ms CPU time per invocation. Static asset requests are free and unlimited; Pages Functions are billed as Workers.
-- D1 Workers Free includes 5 million rows read/day, 100,000 rows written/day, 5 GB total storage, and up to 10 databases per account.
-- On D1 Free, exceeding daily row limits causes queries to fail until the daily reset. Reaching the storage limit blocks new data and schema changes until space is freed; the documented Free behavior is not an automatic upgrade to Paid.
-- Provisioning gate: verify the account is on Workers Free before creating anything. Do not switch to Workers Paid, add a payment method, or activate billing. Keep usage below limits; if limits are reached, pause operations rather than upgrade.
-- Use static Pages hosting first. Avoid Pages Functions except the minimum required Worker API, and monitor the daily Free quota.
-- Official references: Cloudflare Workers pricing https://developers.cloudflare.com/workers/platform/pricing/ ; D1 pricing https://developers.cloudflare.com/d1/platform/pricing/ ; Pages Functions pricing https://developers.cloudflare.com/pages/functions/pricing/ .
-## Cloudflare Access gate for Pages
-- Cloudflare Access Free is currently listed at $0 for teams under 50 users. Confirm the account's actual entitlement and that no billing/payment method is requested before enabling it.
-- Pages preview deployments are public by default. Enable the Pages preview Access policy before creating any preview deployment.
-- The preview policy alone does NOT protect the production `*.pages.dev` hostname. Follow Cloudflare's documented steps to secure the production Pages hostname with a separate Access application: Pages > Settings > Enable access policy; in Zero Trust Access > Applications, configure the app's public hostname by removing the wildcard and saving; then re-enable the preview policy and confirm both policies exist.
-- Before sharing any URL, test an unauthenticated browser session (must be denied or sent to Access login) and an authorized session (must load). Do not rely on the HTML `noindex` or CSP as authentication.
-- No custom domain or DNS zone is required for the `pages.dev` hostname. Do not modify production DNS.
-- Official references: Access pricing https://www.cloudflare.com/id-id/products/access/ ; Pages preview access https://developers.cloudflare.com/pages/configuration/preview-deployments/ ; securing the `pages.dev` hostname https://developers.cloudflare.com/pages/platform/known-issues/ .
+## Why Cloudflare Zero Trust is excluded
+Cloudflare's official onboarding guide says payment details are required even when choosing Zero Trust Free. That is incompatible with the no-payment-method requirement. Do not create a Zero Trust organization, Access application, or Pages deployment that relies on Access:
+https://developers.cloudflare.com/learning-paths/cybersafe/account-creation/create-zero-trust-org/
+
+## Selected no-payment authentication alternative
+- Use a dedicated Worker with Static Assets and route every request through Worker-first authentication middleware.
+- Authenticate using GitHub OAuth App web flow. Validate the returned account by calling GitHub `/user` and `/user/emails`; authorize only an exact server-side numeric GitHub account ID and require a primary verified email.
+- Use short-lived HMAC-signed Secure/HttpOnly/SameSite=Lax session cookies; never expose or persist the GitHub access token in the browser.
+- Worker Static Assets must configure Worker-first routing for every UI path and SPA fallback. If assets can bypass the Worker, the design is rejected.
+- Use a dedicated `workers.dev` hostname unless a separately verified no-cost custom domain is already available. Do not create DNS changes.
+- Monitor the documented Workers Free daily request quota. Every UI asset request will invoke the Worker because authentication must run first. Pause the service before quota exhaustion; never upgrade.
+- Confirm the Cloudflare account can deploy a Worker and Static Assets without payment details. If not, stop and evaluate an alternate no-card hosting provider; do not enable billing.
+
+Official references:
+- GitHub OAuth web flow: https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps
+- GitHub verified email API: https://docs.github.com/en/rest/users/emails
+- Cloudflare Worker Static Assets: https://developers.cloudflare.com/workers/static-assets/
+- Worker Static Assets billing: https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
+- Workers pricing/Free limits: https://developers.cloudflare.com/workers/platform/pricing/
+
 ## Implementation order
-1. Verify Backblaze B2 spending controls, alerts, and key scope before any source or automated build data is stored. The private bucket already exists; do not recreate it.
-2. Verify Dropbox plan and available space before uploading. `/DevStudio-Backups` already exists; do not recreate it.
-3. Create isolated D1 database only after confirming no billing is required; apply `devstudio/schema/0001_devstudio_metadata.sql`.
-4. Create the dedicated DevStudio Worker only; do not bind production resources.
-5. Create a separate Pages project with no production domain or DNS changes; enable Access for preview deployments and the production `pages.dev` hostname before sharing or treating it as private.
-6. Test a harmless sample archive: upload to B2, copy to Dropbox, download both, and verify SHA-256 before any source migration.
+1. Verify Cloudflare Worker Free entitlement and that deploying a dedicated Worker/Static Assets does not require a payment method or billing activation.
+2. Implement GitHub OAuth callback, numeric account allow-list, primary verified email check, HMAC session cookie, logout, CSRF, and strict same-origin handling. Add positive and negative automated tests.
+3. Configure Worker-first routing for all static and API paths. Test that no unauthenticated request can fetch even `index.html` or an asset.
+4. Deploy only the dedicated Worker after user approval and successful CI. No Pages, Access, DNS, or existing Worker changes.
+5. Create isolated D1 only after confirming no billing is required; apply `devstudio/schema/0001_devstudio_metadata.sql`.
+6. Verify B2 spending controls, alerts, and key scope before any source or automated build data is stored.
+7. Verify Dropbox plan and available space before uploading. `/DevStudio-Backups` already exists; do not recreate it.
+8. Test a harmless sample archive: upload to B2, copy to Dropbox, download both, and verify SHA-256 before any source migration.
 
 ## Source and artifact policy
 - D1 stores metadata only; never source code, credentials, APKs, user records, or Firestore exports.
@@ -66,25 +75,14 @@ Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations pr
 ## Security and isolation
 - No production DNS changes, routes, custom domains, Firebase changes, AsetTrack Worker changes, or production bucket changes.
 - No GitHub secrets for B2 or signing until runner workflow review and a successful no-secret validation.
-- Do not merge `devstudio-foundation` into `main` or deploy as part of this storage decision.
+- Do not merge the foundation PR into `main` or deploy as part of this storage decision.
 
-## Current execution blocker (2026-12-15)
+## Current execution blockers
 - Cloudflare integration is saved, but zone inventory returns zero zones. Pages/D1 inventory showed no projects/databases and Workers inventory showed two scripts that must not be repurposed.
-- The SentinelX Windows host `SPVLT2` is enrolled but currently offline (last connected 2026-12-14 14:33 UTC). The host is required for the approved local execution path and access to local source/host-side setup. No operation can be run against an offline host.
-- No supported connected action currently exposes Cloudflare Pages/Worker/D1 create operations directly. Do not substitute production Workers or use an unrelated Cloudflare zone.
-- The repository now includes a CI dry-run check for the Worker bundle using pinned Wrangler. This validates code packaging only; it does not create Cloudflare resources or publish the site.
-
-## Exact next execution sequence when the existing host is online
-1. Reconnect the already-enrolled SentinelX host `SPVLT2`; verify agent status and available host capabilities. Do not create a paid VM or another runner.
-2. Recheck Cloudflare account, plan, billing status, API permissions, and inventory. Confirm no payment method/billing activation is required for each resource.
-3. If free provisioning is allowed, create only the dedicated names above: Pages `palapa-devstudio`, Worker `palapa-devstudio-api`, D1 `palapa-devstudio-meta`. Never modify either existing Worker or production zone.
-4. Apply D1 migration and seed only non-sensitive project metadata.
-5. Deploy Worker from this repository, configure private Access authentication, CORS, rate limits, and bindings. Keep all mutation endpoints disabled until auth tests pass.
-6. Deploy the static dashboard to Pages and verify the HTTPS `pages.dev` URL from an external unauthenticated session and an authorized session. It must not expose private metadata.
-7. Test UI-to-API authentication, health, metadata CRUD, audit append-only enforcement, unauthorized/expired token denial, rate limiting, and error handling.
-8. Run a disposable B2 backup and independent Dropbox copy, download both, compare SHA-256, and verify restore into a clean temporary folder. Check B2 caps and Dropbox quota again before real payloads.
-9. Only after the above passes, connect the editor and build queue to immutable test fixtures. Run website and Android Group compatibility tests. Do not upload real source until an independent local backup and restore test are verified.
-10. Send the user the exact live URL only after all required checks pass. If any free-plan or security gate fails, leave the site private and report the specific blocker; do not create charges.
+- The SentinelX Windows host `SPVLT2` is enrolled but currently offline. No operation can be run against an offline host.
+- No supported connected action currently exposes Cloudflare Worker/D1 provisioning. Do not substitute production Workers or use an unrelated Cloudflare zone.
+- GitHub OAuth app registration and secret configuration require owner-controlled setup; never ask the user to paste secrets into chat.
+- The Worker still needs the OAuth implementation and Static Assets configuration; this runbook is a design and execution plan, not evidence of a deployed service.
 
 ## Tooling limitation
-Current connected Cloudflare actions do not expose account-scoped D1/Workers/Pages provisioning. The only enrolled SentinelX host is offline. B2 and Dropbox destinations have already been created; the harmless B2 connectivity test passed. Dropbox folder is present but empty, and actual Dropbox quota remains unverified. Never claim provisioning or a live website until independently verified.
+No DevStudio resources were created or deployed by this runbook. B2 connectivity test passed for a harmless test object only. Dropbox folder is present but empty, and actual Dropbox quota remains unverified. Never claim provisioning or a live website until independently verified.

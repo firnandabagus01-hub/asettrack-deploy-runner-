@@ -1,7 +1,7 @@
 name = "palapa-devstudio-api"
 main = "src/index.js"
 compatibility_date = "2026-12-15"
-workers_dev = true
+workers_dev = false
 
 # No production bindings are permitted.
 # Add only dedicated DevStudio resources after confirming the operation

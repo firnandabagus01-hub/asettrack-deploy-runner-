@@ -1,6 +1,11 @@
 name: DevStudio B2 Storage Smoke Test
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/devstudio-b2-smoke-test.yml'
   workflow_dispatch:
 
 permissions:

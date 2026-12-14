@@ -65,7 +65,7 @@ def validate_page():
             "Dashboard preview must not make external network references")
     ids = set()
     import re
-    ids.update(re.findall(r'\\bid="([^"]+)"', html))
+    ids.update(re.findall(r'\bid="([^"]+)"', html))
     anchors = re.findall(r'href="#([^"]+)"', html)
     require(all(anchor in ids for anchor in anchors),
             "A dashboard navigation anchor has no matching section")

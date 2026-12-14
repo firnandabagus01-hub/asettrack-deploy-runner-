@@ -49,7 +49,7 @@ test("health is generic and missing Firebase configuration fails closed", async 
 });
 
 test("login page is served with injected public Firebase config and restrictive CSP", async () => {
-  const bindings = env({ ASSETS: { fetch: async () => new Response('<!doctype html><script>const cfg = { projectId: "__FIREBASE_PROJECT_ID__", apiKey: "__FIREBASE_API_KEY__" };</script>') } });
+  const bindings = env({ ASSETS: { fetch: async () => new Response('<!doctype html><script>const cfg = { projectId: "__FIREBASE_PROJECT_ID__", apiKey: "__FIREBASE_API_KEY__" }; signInWithPopup();</script>') } });
   const response = await worker.fetch(req("/login"), bindings);
   assert.equal(response.status, 200);
   const html = await response.text();

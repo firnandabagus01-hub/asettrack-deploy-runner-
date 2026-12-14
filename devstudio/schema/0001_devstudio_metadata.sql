@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS environments (
   name TEXT NOT NULL CHECK (name IN ('development','staging','production')),
   approval_required INTEGER NOT NULL DEFAULT 1 CHECK (approval_required IN (0,1)),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  UNIQUE(project_id, name)
+  UNIQUE(project_id, name),
+  UNIQUE(project_id, environment_id)
 );
 
 CREATE TABLE IF NOT EXISTS revisions (
@@ -24,18 +25,19 @@ CREATE TABLE IF NOT EXISTS revisions (
   project_id TEXT NOT NULL REFERENCES projects(project_id),
   source_object_key TEXT NOT NULL,
   manifest_object_key TEXT NOT NULL,
-  source_sha256 TEXT NOT NULL CHECK (length(source_sha256) = 64),
-  manifest_sha256 TEXT NOT NULL CHECK (length(manifest_sha256) = 64),
+  source_sha256 TEXT NOT NULL CHECK (length(source_sha256) = 64 AND source_sha256 NOT GLOB '*[^0-9a-f]*'),
+  manifest_sha256 TEXT NOT NULL CHECK (length(manifest_sha256) = 64 AND manifest_sha256 NOT GLOB '*[^0-9a-f]*'),
   created_by TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  UNIQUE(project_id, source_sha256)
+  UNIQUE(project_id, source_sha256),
+  UNIQUE(project_id, revision_id)
 );
 
 CREATE TABLE IF NOT EXISTS jobs (
   job_id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(project_id),
-  revision_id TEXT NOT NULL REFERENCES revisions(revision_id),
-  environment_id TEXT NOT NULL REFERENCES environments(environment_id),
+  revision_id TEXT NOT NULL,
+  environment_id TEXT NOT NULL,
   target TEXT NOT NULL CHECK (target IN ('website','android-group','infrastructure-check')),
   status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','succeeded','failed','cancelled')),
   runner_run_id TEXT,
@@ -44,7 +46,9 @@ CREATE TABLE IF NOT EXISTS jobs (
   requested_by TEXT NOT NULL,
   approved_by TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  finished_at TEXT
+  finished_at TEXT,
+  FOREIGN KEY(project_id, revision_id) REFERENCES revisions(project_id, revision_id),
+  FOREIGN KEY(project_id, environment_id) REFERENCES environments(project_id, environment_id)
 );
 
 CREATE TABLE IF NOT EXISTS audit_events (

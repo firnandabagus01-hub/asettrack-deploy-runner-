@@ -37,11 +37,12 @@ This repository is an automation-only control plane. It contains no Android or w
 - [x] Firestore owner-read / client-write-deny rules added.
 - [x] Worker checks active UID, role, and optional email in Firestore before creating a 15-minute session.
 - [x] Worker-first static asset gate and deny-by-default routes retained.
-- [ ] Create the dedicated Firebase project on Spark without billing.
-- [ ] Enable GitHub provider and configure the Firebase callback in the GitHub OAuth App.
-- [ ] Publish `devstudio/firestore.rules` and create the owner's admin allow-list record.
-- [ ] Confirm Cloudflare Workers Free/no-payment status before any deployment.
-- [ ] Deploy only after tests and security review pass.
+- [x] Dedicated Firebase project `palapa-devstudio` created and kept on Spark; no billing linked.
+- [x] GitHub provider enabled and Firebase callback configured in the GitHub OAuth App.
+- [x] `devstudio/firestore.rules` published and owner admin allow-list record created (`active: true`, `role: admin`).
+- [ ] Confirm Cloudflare Workers Free/no-payment status before any Worker configuration or deployment.
+- [ ] Configure the dedicated Worker and set `SESSION_SECRET` as a Worker secret; never commit or share it.
+- [ ] Deploy only after tests, security review, and separate explicit approval.
 
 ## Current setup status
 - [x] Public automation repository identified.
@@ -54,7 +55,8 @@ This repository is an automation-only control plane. It contains no Android or w
 - [x] Create separate Dropbox folder `/DevStudio-Backups`.
 - [ ] Verify Dropbox plan/free quota before source upload.
 - [x] Replace Cloudflare Access/GitHub custom session design with Firebase Auth + Firestore allow-list.
-- [ ] Provision Firebase and Worker only after no-billing gates pass.
+- [x] Provision separate Firebase project, GitHub Authentication, Web App, Firestore rules, and owner allow-list on Spark.
+- [ ] Verify Cloudflare Workers Free/no-payment status and configure the dedicated DevStudio Worker.
 - [ ] Private source migration from PC verified against independent backup.
 - [ ] Android and website build/test workflows added.
 - [ ] Staging validated.

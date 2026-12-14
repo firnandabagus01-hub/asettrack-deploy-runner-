@@ -1,0 +1,22 @@
+name = "palapa-devstudio"
+main = "src/index.js"
+compatibility_date = "2026-12-15"
+workers_dev = true
+
+# Keep all requests behind the Worker authentication gate.
+[assets]
+directory = "../pages"
+binding = "ASSETS"
+run_worker_first = ["/*"]
+not_found_handling = "single-page-application"
+
+[vars]
+APP_ENV = "production"
+APP_ORIGIN = "https://palapa-devstudio.firnanda-bagus01.workers.dev"
+FIREBASE_PROJECT_ID = "palapa-devstudio"
+FIREBASE_AUTH_DOMAIN = "palapa-devstudio.firebaseapp.com"
+FIREBASE_API_KEY = "AIzaSyABl831f_FdEm4d8GqlRx7N8i7_R94o3nc"
+FIREBASE_APP_ID = "1:308895353174:web:93ef650dbafec6c8466ef7"
+
+# SESSION_SECRET must be configured separately as a Cloudflare Worker secret.
+# Never commit secrets, OAuth client secrets, or service-account credentials.

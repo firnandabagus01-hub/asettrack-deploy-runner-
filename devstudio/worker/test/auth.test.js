@@ -12,8 +12,8 @@ const jwk = { ...publicKey.export({ format: "jwk" }), kid: "test-key", alg: "RS2
 function b64url(value) {
   return Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
 }
-function token(claimOverrides = {}, signingKey = privateKey) {
-  const header = b64url({ alg: "RS256", typ: "JWT", kid: "test-key" });
+function token(claimOverrides = {}, signingKey = privateKey, headerOverrides = {}) {
+  const header = b64url({ alg: "RS256", typ: "JWT", kid: "test-key", ...headerOverrides });
   const now = Math.floor(Date.now() / 1000);
   const payload = b64url({
     iss: TEAM + "/",
@@ -38,8 +38,8 @@ function env(overrides = {}) {
     ...overrides
   };
 }
-async function call(jwt, bindings = env(), path = "/whoami") {
-  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), {
+async function call(jwt, bindings = env(), path = "/whoami", keys = [jwk]) {
+  globalThis.fetch = async () => new Response(JSON.stringify({ keys }), {
     status: 200, headers: { "content-type": "application/json" }
   });
   const headers = jwt ? { "Cf-Access-Jwt-Assertion": jwt } : {};
@@ -89,4 +89,21 @@ test("invalid signature and malformed JWT are denied", async () => {
 
 test("unimplemented operational routes remain forbidden after authentication", async () => {
   assert.equal((await call(token(), env(), "/build")).status, 403);
+});
+
+test("Access team domain must be a Cloudflare Access HTTPS origin", async () => {
+  assert.equal((await call(token(), env({ ACCESS_TEAM_DOMAIN: "http://palapa-devstudio.cloudflareaccess.com" }))).status, 401);
+  assert.equal((await call(token(), env({ ACCESS_TEAM_DOMAIN: "https://attacker.example" }))).status, 401);
+  assert.equal((await call(token(), env({ ACCESS_TEAM_DOMAIN: TEAM + "/unexpected-path" }))).status, 401);
+});
+
+test("unsupported JWT algorithms and unsuitable JWKS keys are denied", async () => {
+  assert.equal((await call(token({}, privateKey, { alg: "HS256" }))).status, 401);
+  assert.equal((await call(token(), env(), "/whoami", [{ ...jwk, alg: "RS512" }])).status, 401);
+  assert.equal((await call(token(), env(), "/whoami", [{ ...jwk, use: "enc" }])).status, 401);
+  assert.equal((await call(token(), env(), "/whoami", [{ ...jwk, kty: "EC" }])).status, 401);
+});
+
+test("oversized Access assertion is denied", async () => {
+  assert.equal((await call("x".repeat(16385))).status, 401);
 });

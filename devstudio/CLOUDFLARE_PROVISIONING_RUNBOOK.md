@@ -1,53 +1,58 @@
-# Cloudflare provisioning runbook — Palapa DevStudio
+# DevStudio provisioning runbook — Cloudflare compute, B2 storage, Dropbox backup
 
-Status: read-only preflight completed; no DevStudio resource has been provisioned. This is a controlled checklist, not authorization to create billable resources.
+Status: read-only Cloudflare preflight completed; B2/Dropbox roles selected; no DevStudio resources or storage destinations provisioned.
 
 ## Account and integration
-- SentinelX integration: `palapa-devstudio-cloudflare-20261215`
+- Cloudflare SentinelX integration: `palapa-devstudio-cloudflare-20261215`
 - Cloudflare account ID: `06b28e45713177090053640cf34f8219`
-- Confirm the connected account is the intended Palapa account before every operation.
-- The integration reports no DNS zones. A DNS zone is not required for account-scoped Workers, D1, or Pages.
-- Never print, log, commit, or request the API token.
+- Never print, log, commit, or request API tokens.
 
-## Verified read-only inventory (2026-12-14)
-The manual GitHub Actions run #3 completed its inventory:
-- D1 databases: API read succeeded; 0 visible databases.
-- Workers scripts: API read succeeded; 2 visible scripts. Do not assume they are DevStudio resources; do not modify them.
-- Pages projects: API read succeeded; 0 visible projects.
-- R2 buckets: API returned HTTP 403 with Cloudflare error code 10042. Treat R2 as unavailable; do not enable billing or add a payment method to unlock it.
-- The preflight created, changed, and deleted nothing.
+## Verified Cloudflare inventory (2026-12-14)
+- D1 API: read succeeded; 0 databases visible.
+- Workers Scripts API: read succeeded; 2 scripts visible. Do not assume they are DevStudio resources; do not modify them.
+- Pages API: read succeeded; 0 projects visible.
+- R2 API: HTTP 403, error 10042. R2 excluded.
+- Preflight created, changed, and deleted nothing.
 
-## Isolated resource names (proposed only)
-- Worker: `palapa-devstudio-api`
+## DevStudio resource names (proposed only)
+- Dedicated Worker: `palapa-devstudio-api`
 - D1 database: `palapa-devstudio-meta`
 - Pages project: `palapa-devstudio`
-- R2: not part of the current plan.
+- B2 private bucket: `palapa-devstudio-vault`
+- Dropbox independent backup folder: `/DevStudio-Backups`
+
+## Storage roles
+- Backblaze B2 is the primary private object store for immutable source archives, manifests, and build artifacts.
+- Dropbox is the secondary independent backup destination and manual recovery copy.
+- Existing AsetTrack production B2 bucket/Worker and existing Dropbox `/AsetTrack-Backups` are strictly off-limits.
+- B2: Backblaze's official help currently says first 10 GB is free and no billing method is required to start. Beyond free allowances may be billable. Review account spending caps/alerts and verify no payment method/billing requirement before any runner integration. Never add a payment method.
+- Dropbox: Basic starts with 2 GB free. Verify actual plan and available space before creating the DevStudio backup folder or uploading. Never start a trial or upgrade.
 
 ## Mandatory no-billing gate
-1. Confirm account ID and account name using an account-scoped API read.
-2. Check plan eligibility and whether the specific operation requires billing activation or a payment method.
-3. If billing activation, payment method, or a paid plan is required, STOP. Do not create the resource.
-4. Check for existing resources with the exact DevStudio names. Never overwrite or delete an existing resource.
-5. Record resource name, ID, creation time, and free-tier/quota constraints only after successful creation.
+1. Confirm exact account identity for each provider.
+2. Confirm free quota, remaining capacity, and billing/spending controls.
+3. If a payment method, billing activation, paid plan, or unbounded billable overage is required, STOP.
+4. Check the exact proposed resource names do not already exist.
+5. Use new, private, least-privilege resources only. Record resource IDs and checksum verification after successful setup.
 
-## Revised implementation order
-1. Choose a private source-vault provider that meets the user's free/no-billing requirement. Cloudflare R2 is excluded until availability changes without billing.
-2. Create the isolated D1 metadata database only after confirming no billing is required. Apply `devstudio/schema/0001_devstudio_metadata.sql`.
-3. Create a dedicated Worker named `palapa-devstudio-api`; deploy only the health-only scaffold. Do not bind production resources.
-4. Create a separate Pages project named `palapa-devstudio`; deploy the placeholder only, without a production domain or DNS changes.
-5. Verify every created resource with read-only calls and record its identifier.
+## Implementation order
+1. Verify Backblaze B2 account and spending controls. Create a separate private DevStudio bucket only if the no-billing gate passes.
+2. Verify Dropbox plan and available space. Create `/DevStudio-Backups` only after the destination and quota are confirmed.
+3. Create isolated D1 database only after confirming no billing is required; apply `devstudio/schema/0001_devstudio_metadata.sql`.
+4. Create the dedicated DevStudio Worker only; do not bind production resources.
+5. Create a separate Pages project with no production domain or DNS changes.
+6. Test a harmless sample archive: upload to B2, copy to Dropbox, download both, and verify SHA-256 before any source migration.
 
-## Source and artifact storage policy
+## Source and artifact policy
 - D1 stores metadata only; never source code, credentials, APKs, user records, or Firestore exports.
-- GitHub Actions artifacts are temporary CI outputs only; they are not the authoritative source vault or independent backup.
-- Do not upload PC source, backups, APKs, or production data during infrastructure setup.
-- A candidate alternative vault must be private, support integrity checks (SHA-256), and have a documented free quota with no billing activation. Confirm the exact destination before uploading anything.
+- GitHub Actions artifacts are temporary CI outputs only.
+- No PC source, backups, APKs, or production data are transferred during infrastructure setup.
+- Source migration requires a separately verified independent local backup and explicit approval.
 
 ## Security and isolation
-- No production DNS changes, routes, custom domains, Firebase changes, or AsetTrack Worker changes.
-- No GitHub secrets for source access or signing until the runner workflow has been reviewed.
-- Do not merge `devstudio-foundation` into `main` as part of this preflight.
-- No source migration until the independent local backup is verified and the user separately approves the transfer.
+- No production DNS changes, routes, custom domains, Firebase changes, AsetTrack Worker changes, or production bucket changes.
+- No GitHub secrets for B2 or signing until runner workflow review and a successful no-secret validation.
+- Do not merge `devstudio-foundation` into `main` or deploy as part of this storage decision.
 
 ## Tooling limitation
-The currently connected Cloudflare actions expose DNS, zone security, Access, and ruleset operations, but not account-scoped D1/Workers/Pages provisioning. The saved integration alone therefore does not create resources. Use a supported Cloudflare dashboard/API path only after the no-billing gate passes. Do not claim resources are created until independently verified.
+Current connected Cloudflare actions do not expose account-scoped D1/Workers/Pages provisioning. No Backblaze B2 provisioning action is available. Dropbox account access is connected, but no DevStudio folder is created. Use supported provider dashboards/APIs only after the no-billing gate passes. Never claim provisioning until independently verified.

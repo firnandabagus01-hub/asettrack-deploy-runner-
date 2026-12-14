@@ -1,0 +1,16 @@
+name = "palapa-devstudio-api"
+main = "src/index.js"
+compatibility_date = "2026-12-15"
+workers_dev = true
+
+# No production bindings are permitted.
+# Add only dedicated DevStudio resources after confirming the operation
+# requires no billing activation or payment method.
+
+# [[d1_databases]]
+# binding = "DEVSTUDIO_DB"
+# database_name = "palapa-devstudio-meta"
+# database_id = "SET_AFTER_CREATION"
+
+[vars]
+APP_ENV = "development"

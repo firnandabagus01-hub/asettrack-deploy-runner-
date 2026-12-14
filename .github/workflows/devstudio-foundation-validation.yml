@@ -38,7 +38,7 @@ jobs:
       - name: Validate Worker bundle with pinned Wrangler
         run: |
           cp devstudio/worker/wrangler.toml.example devstudio/worker/wrangler.toml
-          npx --yes wrangler@4.55.0 deploy --dry-run --outdir /tmp/devstudio-worker --config devstudio/worker/wrangler.toml
+          npx --yes wrangler@4.173.1 deploy --dry-run --outdir /tmp/devstudio-worker --config devstudio/worker/wrangler.toml
       - name: Install pinned actionlint
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7

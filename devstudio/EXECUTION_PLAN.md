@@ -108,3 +108,8 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] Await a clean full validation on the latest PR #49 head.
 - [x] Latest CI #49415548540: 9/9 auth tests passed; Wrangler dry-run passed; actionlint failed only on ShellCheck SC2034 (unused retry-loop variable). Changed the loop variable to underscore; no runtime behavior or deployment changed.
 - [ ] Re-run CI to verify actionlint and all checks on the final PR head.
+
+## Public-runner migration workflow anomaly — investigation
+- [x] Rechecked failed run #49415730114 and prior runs: GitHub reports event push, conclusion failure, and zero jobs for validate-public-runner-migration.yml. No step logs exist because no job was created.
+- [x] The current workflow file declares only pull_request on route-website-deploy-to-public-runner and has no push trigger. This mismatch remains unexplained; do not retry it blindly or change migration branch/repository secrets.
+- [ ] Added the migration workflow file to actionlint validation so syntax/static issues can be detected in the next PR run. This is diagnostic only and does not run the migration or transfer source.

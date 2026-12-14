@@ -29,7 +29,21 @@ function parseJwt(token) {
 }
 
 async function verifyAccessJwt(request, env) {
-  const teamDomain = String(env.ACCESS_TEAM_DOMAIN || "").replace(/\/$/, "");
+  const configuredTeamDomain = String(env.ACCESS_TEAM_DOMAIN || "").trim();
+  let teamDomain = "";
+  try {
+    const teamUrl = new URL(configuredTeamDomain);
+    if (
+      teamUrl.protocol !== "https:" ||
+      !teamUrl.hostname.endsWith(".cloudflareaccess.com") ||
+      teamUrl.username || teamUrl.password ||
+      (teamUrl.pathname !== "/" && teamUrl.pathname !== "") ||
+      teamUrl.search || teamUrl.hash
+    ) return null;
+    teamDomain = teamUrl.origin;
+  } catch {
+    return null;
+  }
   const audience = String(env.ACCESS_AUD || "");
   const allowedEmails = new Set(
     String(env.DEVSTUDIO_ALLOWED_EMAILS || "")
@@ -41,7 +55,7 @@ async function verifyAccessJwt(request, env) {
   }
 
   const token = request.headers.get("Cf-Access-Jwt-Assertion");
-  if (!token) return null;
+  if (!token || token.length > 16384) return null;
 
   try {
     const jwt = parseJwt(token);
@@ -54,7 +68,13 @@ async function verifyAccessJwt(request, env) {
     if (!response.ok) return null;
     const jwks = await response.json();
     const jwk = Array.isArray(jwks.keys) ? jwks.keys.find(key => key.kid === jwt.header.kid) : null;
-    if (!jwk) return null;
+    if (
+      !jwk ||
+      jwk.kty !== "RSA" ||
+      (jwk.alg && jwk.alg !== "RS256") ||
+      (jwk.use && jwk.use !== "sig") ||
+      (Array.isArray(jwk.key_ops) && !jwk.key_ops.includes("verify"))
+    ) return null;
 
     const publicKey = await crypto.subtle.importKey(
       "jwk", jwk,

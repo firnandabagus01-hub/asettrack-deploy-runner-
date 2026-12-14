@@ -121,6 +121,9 @@ test("unknown signing key and unavailable JWKS endpoint fail closed", async () =
 });
 
 test("authenticated unsupported methods and paths remain forbidden", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), {
+    status: 200, headers: { "content-type": "application/json" }
+  });
   const post = await worker.fetch(
     new Request("https://devstudio-api.test/whoami", {
       method: "POST",

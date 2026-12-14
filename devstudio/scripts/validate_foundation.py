@@ -97,28 +97,41 @@ def validate_worker():
     source = WORKER.read_text(encoding="utf-8")
     for marker in (
         'url.pathname === "/health"',
+        'url.pathname === "/login"',
+        'url.pathname === "/oauth/callback"',
         'url.pathname === "/whoami"',
-        'Cf-Access-Jwt-Assertion',
-        'RSASSA-PKCS1-v1_5',
-        'cdn-cgi/access/certs',
-        'DEVSTUDIO_ALLOWED_EMAILS',
-        'claims.iss !== issuer',
-        '!audiences.includes(audience)',
+        'url.pathname === "/logout"',
+        'GITHUB_ALLOWED_USER_IDS',
+        'GITHUB_CLIENT_SECRET',
+        'SESSION_SECRET',
+        'https://api.github.com/user',
+        'https://api.github.com/user/emails',
+        'primary === true',
+        'verified === true',
+        'crypto.subtle.sign("HMAC"',
+        'crypto.subtle.verify("HMAC"',
+        'env.ASSETS.fetch(request)',
         'return unauthorized()',
         'return forbidden()',
     ):
-        require(marker in source, f"Worker Access authentication control missing: {marker}")
+        require(marker in source, f"Worker GitHub OAuth/session control missing: {marker}")
     require('status: "locked"' in source,
             "Health endpoint must reveal no infrastructure binding details")
+    require("Cf-Access-Jwt-Assertion" not in source and "ACCESS_TEAM_DOMAIN" not in source,
+            "Cloudflare Access must not remain a dependency in the no-payment design")
     require("DEVSTUDIO_DB" not in source and "DEVSTUDIO_STORAGE" not in source,
             "Worker must not expose storage or database binding state")
 
 def validate_worker_config():
     config = (ROOT / "worker" / "wrangler.toml.example").read_text(encoding="utf-8")
-    require("workers_dev = false" in config,
-            "Worker must not expose a default workers.dev hostname")
-    require("workers_dev = true" not in config,
-            "Default workers.dev exposure is prohibited")
+    require("workers_dev = true" in config,
+            "Dedicated workers.dev hostname is required for the selected no-DNS deployment path")
+    require('run_worker_first = ["/*"]' in config,
+            "Every static asset must pass through Worker authentication")
+    require('binding = "ASSETS"' in config,
+            "Static Assets binding is required")
+    require('directory = "../pages"' in config,
+            "Static dashboard must be packaged with the dedicated Worker")
 
 def validate_no_application_source():
     forbidden = {".kt", ".java", ".jsx", ".tsx", ".dart", ".swift", ".gradle"}
@@ -138,8 +151,8 @@ def main():
     print("PASS: D1 schema creates successfully in SQLite")
     print("PASS: audit_events rejects UPDATE and DELETE")
     print("PASS: dashboard privacy headers, content, and navigation")
-    print("PASS: Worker exposes health only; operational routes remain disabled")
-    print("PASS: default workers.dev endpoint is disabled")
+    print("PASS: GitHub OAuth, verified-email allow-list, signed sessions, and deny-by-default routes")
+    print("PASS: all static assets pass through Worker authentication on dedicated workers.dev origin")
     print("PASS: no Android/website application source under devstudio/")
     print("DEVSTUDIO_FOUNDATION_VALIDATION=PASS")
 

@@ -1,0 +1,68 @@
+name: DevStudio Cloudflare Read-only Preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devstudio-cloudflare-preflight
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    name: Verify Cloudflare account access (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check required secret configuration
+        shell: bash
+        env:
+          CF_TOKEN: ${{ secrets.DEVSTUDIO_CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CF_TOKEN}" || -z "${CF_ACCOUNT_ID}" ]]; then
+            echo "::error::Missing DEVSTUDIO_CLOUDFLARE_API_TOKEN or DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID."
+            echo "No Cloudflare request was made. Add secrets only after reviewing this workflow."
+            exit 1
+          fi
+          if [[ ! "${CF_ACCOUNT_ID}" =~ ^[a-fA-F0-9]{32}$ ]]; then
+            echo "::error::Cloudflare account ID format is invalid."
+            exit 1
+          fi
+          echo "Required secret names are configured; values are not displayed."
+
+      - name: Read account-scoped resource inventories
+        shell: bash
+        env:
+          CF_TOKEN: ${{ secrets.DEVSTUDIO_CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}"
+          check_get() {
+            label="$1"
+            path="$2"
+            code="$(curl --silent --show-error --output /tmp/cf-response.json --write-out '%{http_code}' \
+              --request GET "${api}${path}" \
+              --header "Authorization: Bearer ${CF_TOKEN}" \
+              --header "Content-Type: application/json")"
+            if [[ "${code}" != "200" ]]; then
+              echo "::error::${label} read failed (HTTP ${code}). Response body suppressed."
+              exit 1
+            fi
+            if ! jq -e '.success == true' /tmp/cf-response.json >/dev/null; then
+              echo "::error::${label} API did not report success. Response body suppressed."
+              exit 1
+            fi
+            count="$(jq -r '(.result // []) | length' /tmp/cf-response.json)"
+            echo "${label}: read OK; visible items: ${count}"
+          }
+          check_get "D1 databases" "/d1/database"
+          check_get "R2 buckets" "/r2/buckets"
+          check_get "Workers scripts" "/workers/scripts"
+          check_get "Pages projects" "/pages/projects"
+          rm -f /tmp/cf-response.json
+          echo "Read-only preflight passed. No resources were created, changed, or deleted."

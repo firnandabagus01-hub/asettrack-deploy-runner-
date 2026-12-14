@@ -102,3 +102,5 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] The manual deployment workflow now requires /login HTTP 200 (runtime config and assets available), anonymous / redirects to /login, and unauthenticated /whoami returns 401. It never prints secret values or response bodies.
 - [x] Foundation validation now runs actionlint against deploy-devstudio-cloudflare.yml as well as the other DevStudio workflows.
 - [ ] Validate the latest combined PR #49 head before merging. Deployment itself remains manual and requires the exact DEPLOY_PALAPA_DEVSTUDIO confirmation string; no deployment was triggered.
+- [x] CI run #49415290789 caught a test-fixture issue: changing the final Base64URL character could leave decoded signature bytes unchanged. The test now changes the first signature character so HMAC verification must fail; application code was not changed for this test-only issue.
+- [ ] Re-run the full latest-head validation after the corrected test fixture.

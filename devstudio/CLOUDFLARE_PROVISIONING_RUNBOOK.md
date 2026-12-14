@@ -42,12 +42,19 @@ Status: read-only Cloudflare preflight completed; B2 and Dropbox destinations pr
 - Provisioning gate: verify the account is on Workers Free before creating anything. Do not switch to Workers Paid, add a payment method, or activate billing. Keep usage below limits; if limits are reached, pause operations rather than upgrade.
 - Use static Pages hosting first. Avoid Pages Functions except the minimum required Worker API, and monitor the daily Free quota.
 - Official references: Cloudflare Workers pricing https://developers.cloudflare.com/workers/platform/pricing/ ; D1 pricing https://developers.cloudflare.com/d1/platform/pricing/ ; Pages Functions pricing https://developers.cloudflare.com/pages/functions/pricing/ .
+## Cloudflare Access gate for Pages
+- Cloudflare Access Free is currently listed at $0 for teams under 50 users. Confirm the account's actual entitlement and that no billing/payment method is requested before enabling it.
+- Pages preview deployments are public by default. Enable the Pages preview Access policy before creating any preview deployment.
+- The preview policy alone does NOT protect the production `*.pages.dev` hostname. Follow Cloudflare's documented steps to secure the production Pages hostname with a separate Access application: Pages > Settings > Enable access policy; in Zero Trust Access > Applications, configure the app's public hostname by removing the wildcard and saving; then re-enable the preview policy and confirm both policies exist.
+- Before sharing any URL, test an unauthenticated browser session (must be denied or sent to Access login) and an authorized session (must load). Do not rely on the HTML `noindex` or CSP as authentication.
+- No custom domain or DNS zone is required for the `pages.dev` hostname. Do not modify production DNS.
+- Official references: Access pricing https://www.cloudflare.com/id-id/products/access/ ; Pages preview access https://developers.cloudflare.com/pages/configuration/preview-deployments/ ; securing the `pages.dev` hostname https://developers.cloudflare.com/pages/platform/known-issues/ .
 ## Implementation order
 1. Verify Backblaze B2 spending controls, alerts, and key scope before any source or automated build data is stored. The private bucket already exists; do not recreate it.
 2. Verify Dropbox plan and available space before uploading. `/DevStudio-Backups` already exists; do not recreate it.
 3. Create isolated D1 database only after confirming no billing is required; apply `devstudio/schema/0001_devstudio_metadata.sql`.
 4. Create the dedicated DevStudio Worker only; do not bind production resources.
-5. Create a separate Pages project with no production domain or DNS changes.
+5. Create a separate Pages project with no production domain or DNS changes; enable Access for preview deployments and the production `pages.dev` hostname before sharing or treating it as private.
 6. Test a harmless sample archive: upload to B2, copy to Dropbox, download both, and verify SHA-256 before any source migration.
 
 ## Source and artifact policy

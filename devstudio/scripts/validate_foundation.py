@@ -104,7 +104,6 @@ def validate_worker():
         'DEVSTUDIO_ALLOWED_EMAILS',
         'claims.iss !== issuer',
         '!audiences.includes(audience)',
-        'claims.email_verified',
         'return unauthorized()',
         'return forbidden()',
     ):

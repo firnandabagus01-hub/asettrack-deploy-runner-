@@ -94,6 +94,8 @@ test("unimplemented operational routes remain forbidden after authentication", a
 test("Access team domain must be a Cloudflare Access HTTPS origin", async () => {
   assert.equal((await call(token(), env({ ACCESS_TEAM_DOMAIN: "http://palapa-devstudio.cloudflareaccess.com" }))).status, 401);
   assert.equal((await call(token(), env({ ACCESS_TEAM_DOMAIN: "https://attacker.example" }))).status, 401);
+  assert.equal((await call(token(), env({ ACCESS_TEAM_DOMAIN: "https://nested.team.cloudflareaccess.com" }))).status, 401);
+  assert.equal((await call(token(), env({ ACCESS_TEAM_DOMAIN: "https://team.cloudflareaccess.com:8443" }))).status, 401);
   assert.equal((await call(token(), env({ ACCESS_TEAM_DOMAIN: TEAM + "/unexpected-path" }))).status, 401);
 });
 
@@ -102,6 +104,12 @@ test("unsupported JWT algorithms and unsuitable JWKS keys are denied", async () 
   assert.equal((await call(token(), env(), "/whoami", [{ ...jwk, alg: "RS512" }])).status, 401);
   assert.equal((await call(token(), env(), "/whoami", [{ ...jwk, use: "enc" }])).status, 401);
   assert.equal((await call(token(), env(), "/whoami", [{ ...jwk, kty: "EC" }])).status, 401);
+});
+
+test("JWT headers with remote key URLs or critical extensions are denied", async () => {
+  assert.equal((await call(token({}, privateKey, { jku: "https://attacker.example/jwks" }))).status, 401);
+  assert.equal((await call(token({}, privateKey, { x5u: "https://attacker.example/cert" }))).status, 401);
+  assert.equal((await call(token({}, privateKey, { crit: ["custom"] }))).status, 401);
 });
 
 test("oversized Access assertion is denied", async () => {

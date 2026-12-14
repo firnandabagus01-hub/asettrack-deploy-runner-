@@ -21,72 +21,50 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Install S3 client library
-        run: python -m pip install --disable-pip-version-check boto3
-
-      - name: Diagnose HTTPS route to the B2 endpoint
-        env:
-          B2_ENDPOINT: https://s3.us-west-004.backblazeb2.com
-        run: |
-          set -euo pipefail
-          echo "Proxy variables configured (values hidden):"
-          env | awk -F= 'tolower($1) ~ /^(http|https|all|no)_proxy$/ {print $1 " is set"}' || true
-          echo "Direct HTTPS endpoint response:"
-          curl --noproxy '*' --silent --show-error --max-time 20 --dump-header - --output /dev/null --write-out "HTTP status: %{http_code}\n" "$B2_ENDPOINT" || true
+      - name: Install Backblaze B2 SDK
+        run: python -m pip install --disable-pip-version-check b2sdk
 
       - name: Upload and download a harmless test object
         env:
           B2_KEY_ID: ${{ secrets.DEVSTUDIO_B2_KEY_ID }}
           B2_APPLICATION_KEY: ${{ secrets.DEVSTUDIO_B2_APPLICATION_KEY }}
           B2_BUCKET: palapa-devstudio-vault
-          B2_ENDPOINT: https://s3.us-west-004.backblazeb2.com
         run: |
           set -euo pipefail
           test -n "$B2_KEY_ID" || { echo "Missing DEVSTUDIO_B2_KEY_ID"; exit 1; }
           test -n "$B2_APPLICATION_KEY" || { echo "Missing DEVSTUDIO_B2_APPLICATION_KEY"; exit 1; }
           python - <<'PY'
           import hashlib
+          import io
           import os
-          import sys
-          import boto3
-          from botocore.config import Config
+          from b2sdk.v3 import B2Api, InMemoryAccountInfo
 
           key_id = os.environ["B2_KEY_ID"]
           app_key = os.environ["B2_APPLICATION_KEY"]
-          bucket = os.environ["B2_BUCKET"]
-          endpoint = os.environ["B2_ENDPOINT"]
+          bucket_name = os.environ["B2_BUCKET"]
           object_key = f"devstudio-test/preflight/connection-check-{os.environ['GITHUB_RUN_ID']}.txt"
           payload = b"Palapa DevStudio B2 connectivity test. No project data.\\n"
           expected = hashlib.sha256(payload).hexdigest()
 
-          s3 = boto3.client(
-              "s3",
-              endpoint_url=endpoint,
-              region_name="us-west-004",
-              aws_access_key_id=key_id,
-              aws_secret_access_key=app_key,
-              config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, proxies={}),
-          )
+          info = InMemoryAccountInfo()
+          api = B2Api(info)
+          api.authorize_account("production", key_id, app_key)
+          bucket = api.get_bucket_by_name(bucket_name)
 
-          s3.put_object(
-              Bucket=bucket,
-              Key=object_key,
-              Body=payload,
-              ContentType="text/plain",
-              Metadata={"purpose": "devstudio-connectivity-test"},
-          )
-          response = s3.get_object(Bucket=bucket, Key=object_key)
-          actual_bytes = response["Body"].read()
+          bucket.upload_bytes(payload, object_key)
+          downloaded = bucket.download_file_by_name(object_key)
+          output = io.BytesIO()
+          downloaded.save(output)
+          actual_bytes = output.getvalue()
           actual = hashlib.sha256(actual_bytes).hexdigest()
 
           print("B2 upload: OK")
           print("B2 download: OK")
-          print(f"Bucket: {bucket}")
+          print(f"Bucket: {bucket_name}")
           print(f"Test object: {object_key}")
           print(f"SHA-256: {actual}")
           if actual != expected:
-              print("Checksum verification: FAILED", file=sys.stderr)
-              sys.exit(1)
+              raise SystemExit("Checksum verification: FAILED")
           print("Checksum verification: PASSED")
           print("No project source, APK, or production data was accessed.")
           PY

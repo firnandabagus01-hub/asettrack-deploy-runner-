@@ -61,6 +61,10 @@ def validate_page():
         "AI Assistant",
         "Editor belum diaktifkan",
         "AI engine not connected",
+        "Code Studio",
+        "AI Assistant",
+        "Editor belum diaktifkan",
+        "AI engine not connected",
     )
     for item in required:
         require(item in html, f"Dashboard security/content marker missing: {item}")

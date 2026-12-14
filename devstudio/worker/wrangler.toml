@@ -20,3 +20,6 @@ FIREBASE_APP_ID = "1:308895353174:web:93ef650dbafec6c8466ef7"
 
 # SESSION_SECRET must be configured separately as a Cloudflare Worker secret.
 # Never commit secrets, OAuth client secrets, or service-account credentials.
+
+# Required by Cloudflare's Git-build preview command (`wrangler preview`).
+[previews]

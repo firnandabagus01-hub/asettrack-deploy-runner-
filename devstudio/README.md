@@ -5,11 +5,12 @@ It deliberately contains no Android or website application source.
 
 ## Separation of responsibilities
 
-- DevStudio UI/API: separate cloud application; not part of the live AsetTrack website.
-- Source vault: private object storage (not configured yet).
-- Revision ledger: database metadata (not configured yet).
+- DevStudio UI/API: separate cloud application; never embedded into the live AsetTrack website.
+- Metadata: isolated Cloudflare D1 database, pending explicit free/no-billing provisioning.
+- API: isolated Cloudflare Worker, pending a dedicated resource; existing Workers are inventory only.
+- Source vault: storage provider is deliberately unselected because Cloudflare R2 is unavailable to this account without further entitlement/billing steps.
 - Build runner: this public repository, GitHub-hosted runners only.
-- Build outputs: private object storage (not configured yet).
+- CI artifacts: GitHub Actions artifacts may be used only as temporary test outputs, never as the authoritative source vault or long-term backup.
 - Staging and production: separate environments; production remains untouched.
 
 ## Security invariants
@@ -23,18 +24,32 @@ It deliberately contains no Android or website application source.
 - No pull_request_target, no fork secrets, no self-hosted runners.
 - No production deployment from this foundation branch.
 - No billing or payment method may be enabled. Stop if a provider requires it.
+- Never reuse the existing AsetTrack production Worker, B2 bucket, Firebase project, or production data.
+
+## Cloudflare read-only preflight (2026-12-14)
+
+The manual read-only preflight completed successfully at run #3. The detailed job log confirms:
+- D1 API: readable; 0 databases visible.
+- Workers Scripts API: readable; 2 scripts visible. Their identities were not used or changed.
+- Pages API: readable; 0 projects visible.
+- R2 API: HTTP 403, Cloudflare error code 10042. R2 is treated as unavailable.
+- No resource was created, changed, or deleted by the preflight.
+
+A successful workflow means the inventory completed, not that every service is provisioned.
 
 ## Current setup status
 
 - [x] Public automation repository identified.
 - [x] Isolated foundation branch created.
 - [x] Manual, no-secret runner preflight workflow added.
-- [ ] Cloudflare account access verified for Pages, Workers, R2 and D1.
-- [ ] Free/no-payment eligibility verified before creating storage/database.
-- [ ] Private source vault created.
-- [ ] Revision metadata database created.
-- [ ] DevStudio UI and API deployed separately.
-- [ ] Private source migration from the PC verified.
+- [x] Cloudflare account-scoped API inventory completed.
+- [x] D1, Workers, Pages API access confirmed; R2 unavailable.
+- [ ] Select and verify a private source-vault provider that stays free and requires no billing.
+- [ ] Verify exact free/no-payment eligibility before creating any resource.
+- [ ] Create isolated DevStudio metadata database only after the no-billing gate passes.
+- [ ] Create/deploy a dedicated DevStudio Worker only after resource identity and isolation checks.
+- [ ] Create a separate Pages project; no production domain or DNS.
+- [ ] Private source migration from the PC verified against an independent backup.
 - [ ] Android and website build/test workflows added.
 - [ ] Staging validated.
 - [ ] Production cutover explicitly approved.

@@ -60,17 +60,33 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4.173.1 deploy --keep-vars --config wrangler.toml
 
-      - name: Verify production health endpoint
+      - name: Verify deployed login and protected routes
         shell: bash
         run: |
           set -euo pipefail
+          base="https://palapa-devstudio.firnanda-bagus01.workers.dev"
+          login_status="000"
           for attempt in {1..10}; do
-            response="$(curl --silent --show-error --fail https://palapa-devstudio.firnanda-bagus01.workers.dev/health || true)"
-            if printf '%s' "$response" | grep -q '"status":"locked"'; then
-              echo "DevStudio health check passed."
-              exit 0
+            login_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$base/login" || true)"
+            if [ "$login_status" = "200" ]; then
+              break
             fi
             sleep 3
           done
-          echo "::error::DevStudio health check failed after deployment"
-          exit 1
+          if [ "$login_status" != "200" ]; then
+            echo "::error::DevStudio /login is not ready (HTTP $login_status). Check Worker bindings and SESSION_SECRET without printing secret values."
+            exit 1
+          fi
+
+          root_result="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}|%{redirect_url}' -H 'Accept: text/html' "$base/" || true)"
+          if [ "$root_result" != "302|$base/login" ]; then
+            echo "::error::Anonymous dashboard request did not redirect to the private login page."
+            exit 1
+          fi
+
+          whoami_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$base/whoami" || true)"
+          if [ "$whoami_status" != "401" ]; then
+            echo "::error::Unauthenticated /whoami must return HTTP 401."
+            exit 1
+          fi
+          echo "PASS: login runtime config is present, anonymous dashboard is gated, and whoami rejects unauthenticated requests."

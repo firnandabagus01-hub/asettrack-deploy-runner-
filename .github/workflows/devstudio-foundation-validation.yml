@@ -35,6 +35,9 @@ jobs:
           persist-credentials: false
       - name: Validate schema, dashboard, Worker, and source boundary
         run: python3 devstudio/scripts/validate_foundation.py
+      - name: Test Worker Access authentication and deny-by-default routes
+        working-directory: devstudio/worker
+        run: npm test
       - name: Validate Worker bundle with pinned Wrangler
         run: |
           cp devstudio/worker/wrangler.toml.example devstudio/worker/wrangler.toml

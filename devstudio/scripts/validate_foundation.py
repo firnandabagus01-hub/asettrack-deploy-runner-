@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "schema" / "0001_devstudio_metadata.sql"
 PAGE = ROOT / "pages" / "index.html"
 WORKER = ROOT / "worker" / "src" / "index.js"
+HEADERS = ROOT / "pages" / "_headers"
 
 def require(condition, message):
     if not condition:
@@ -65,6 +66,11 @@ def validate_page():
     for item in required:
         require(item in html, f"Dashboard security/content marker missing: {item}")
     require("<script" not in html.lower(), "Dashboard preview must not load scripts")
+    headers = HEADERS.read_text(encoding="utf-8")
+    for item in ("X-Content-Type-Options: nosniff", "Referrer-Policy: no-referrer",
+                 "X-Frame-Options: DENY", "frame-ancestors 'none'",
+                 "script-src 'none'", "connect-src 'none'", "Cache-Control: no-store"):
+        require(item in headers, f"Static hosting security header missing: {item}")
     require("http://" not in html and "https://" not in html,
             "Dashboard preview must not make external network references")
     ids = set()

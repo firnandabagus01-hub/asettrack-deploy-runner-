@@ -1,0 +1,76 @@
+# PALAPA DevStudio + AsetTrack — Execution Plan and Running Log
+
+Updated: 2026-12-15 (Asia/Jakarta)
+Control repository: `firnandabagus01-hub/asettrack-deploy-runner-`
+Baseline main commit: `2bc07918fe0fb8138550417aea306c22f1d26988`
+
+## Operating protocol
+- Inspect current state before every action.
+- If a task is already successful with current evidence, mark VERIFIED and skip it.
+- If a task is in progress, monitor the existing run; never create a duplicate.
+- If a task fails, preserve its run ID, exact error, and evidence; do not repeat the same failed operation blindly. Continue independent work.
+- A task blocked by missing permissions, credentials, online host, quota evidence, or a required owner action is marked BLOCKED and does not stop independent tasks.
+- Never add billing, payment methods, paid trials, paid AI, paid runners, or self-hosted runners.
+- Never expose secrets in chat, repository, logs, or artifacts.
+- Do not modify AsetTrack production data/services during DevStudio work.
+- Production deployment, source migration, and release publication remain behind their own explicit approval and security gates.
+
+## Phase 0 — Verify completed work
+- [x] PR #46 merged into `main`; merge commit `2bc07918fe0fb8138550417aea306c22f1d26988`.
+- [x] Post-merge run #49410063806: website/Worker emulator + browser E2E passed.
+- [x] Post-merge run #49410063806: Android Group compile/release identity checks passed.
+- [x] Post-merge run #49410063806: workflow syntax/actionlint passed.
+- [x] APK FCM run #49410063610 passed its `check-release` job.
+- [x] Confirmed runs #49410063806 and #49410063610 produced no artifacts. The FCM run validates APK manifest/notification behavior; it is not an APK build or release.
+- [ ] Reconcile the historical failure in run #49410060279 (`validate-public-runner-migration.yml`). The run is marked failed, but the jobs endpoint returned no jobs; no step-level error is available. Do not rerun blindly. This is non-blocking for the successful post-merge website/Android validations unless this migration is resumed.
+
+## Phase 1 — Reconcile documentation and live infrastructure
+- [ ] Reconcile stale documentation: some DevStudio runbooks say the Worker is not created, while the previously verified account inventory records an active `palapa-devstudio` Worker deployment with health status `locked`.
+- [ ] Verify the current Worker deployment ID, revision, and live health without changing traffic.
+- [ ] Verify whether `SESSION_SECRET` is configured, without reading or printing its value.
+- [ ] Confirm Cloudflare Workers Free/no-payment status from the owner dashboard. Stop if payment or billing activation is requested.
+- [x] Dropbox `/DevStudio-Backups` exists and is empty.
+- [ ] Verify Dropbox plan and remaining free quota before any upload.
+- [x] B2 bucket `palapa-devstudio-vault` exists privately; a harmless upload/download/SHA-256 smoke test passed.
+- [ ] Verify B2 spending caps/alerts and key scope before any source or build data is stored.
+
+## Phase 2 — DevStudio authentication and security
+- [x] Dedicated Firebase project `palapa-devstudio` is documented as Spark; GitHub Auth, Firestore rules, and owner allow-list setup were previously verified.
+- [x] Worker authentication scaffold, short-lived HMAC session, same-origin checks, deny-by-default routes, and automated auth tests exist in source.
+- [x] PR #46 validation passed schema/dashboard/Worker boundary, Firebase auth + Firestore allow-list, pinned Wrangler bundle, and actionlint checks.
+- [ ] Add/verify runtime tests for anonymous access, active/inactive allow-list, wrong role/email, token tampering/expiry, cookie tampering/expiry, CSRF/logout, cross-origin requests, and private static asset protection.
+- [ ] Confirm no Firebase ID token, session cookie, OAuth secret, or session secret appears in logs, browser storage, repository, or artifacts.
+- [ ] Keep operational APIs disabled until each endpoint has resource-level authorization, input validation, rate limits, audit logs, and immutable revision checks.
+
+## Phase 3 — Build Center, Code Studio, backup, and source pipeline
+- [ ] Connect dashboard status panels to verified read-only project/build metadata; do not display simulated success.
+- [ ] Define fixed build targets for Android Group and website; reject arbitrary shell commands and mutable/unverified revisions.
+- [ ] Implement reviewable patch workflow only; generated changes must never apply directly to authoritative local source.
+- [ ] Define immutable source snapshot format with Android + website revision identities, file hashes, archive hash, and exclusions for secrets/user data.
+- [ ] Verify B2 and Dropbox quotas/cost controls; run harmless cross-provider upload/download/hash comparison before source use.
+- [ ] Verify restore to a new empty directory and prove a failed restore cannot overwrite the current verified source.
+- [ ] Migrate local PC source only after the PC host is online, a clean backup is independently verified, and the user approves the exact transfer.
+
+## Phase 4 — Staging and release verification
+- [ ] Build website from the exact approved immutable source revision; run lint, unit tests, Firestore emulator, browser E2E, production build, App Check checks, and release metadata checks.
+- [ ] Build Android only for package `com.palapa.toserba.group`; verify manifest, versionCode/versionName, signing identity, APK SHA-256, and install/update behavior.
+- [ ] Verify the exact same source revision and manifest before and after build; retain reproducible logs and artifact hashes.
+- [ ] Run staging end-to-end tests for import, asset status, sync, notifications, offline behavior, and release update flow.
+- [ ] If any gate fails, record the failure and continue independent work; do not publish the affected artifact.
+
+## Phase 5 — Production gates
+- [ ] Confirm all staging/security/cost gates pass.
+- [ ] Obtain separate explicit approval for DevStudio production deployment or AsetTrack production deployment.
+- [ ] Deploy only the named immutable revision through the approved GitHub-hosted workflow.
+- [ ] Verify live health, login, authorization, static asset protection, and audit record after deployment.
+- [ ] Keep rollback target and verified backup ready; never roll back to a mismatched Android/website snapshot.
+
+## Current verified state / limitations
+- PR #46 is merged. The main post-merge website and Android validation run succeeded.
+- The FCM workflow succeeded, but it produced no APK artifact and must not be represented as a new APK release.
+- The separate public-runner migration workflow has one failed run with no job details available from the current connector response; it remains recorded and is not blindly retried.
+- DevStudio Worker is known from the previous deployment record to exist in a locked state; current deployment/secret configuration must be re-verified before use.
+- Dropbox folder is empty; Dropbox free quota is unknown.
+- B2 harmless smoke test passed; spending controls and end-to-end restore remain unverified.
+- Local PC source migration, DevStudio operational integrations, staging, and production cutover remain incomplete.
+- AsetTrack production remains untouched by this DevStudio work.

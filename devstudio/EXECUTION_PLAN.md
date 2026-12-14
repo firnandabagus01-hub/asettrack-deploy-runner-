@@ -86,3 +86,25 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] B2 spending controls remain unverified; no B2 account/bucket management action is available in the current connector.
 - [x] Rechecked failed migration run #49411118914: event is `push`, conclusion is `failure`, and GitHub returns no jobs. No job logs or actionable step error are available. It is recorded, not retried.
 - [x] Documentation-only plan update was verified in `main`; no application source, secrets, AsetTrack production service, or Worker deployment was changed.
+
+## No-PC work checkpoint — 2026-12-15
+- [x] Reconfirmed SentinelX host SPVLT2 is offline; no PC-side operation attempted.
+- [x] Reconfirmed Dropbox /DevStudio-Backups is empty with complete listing; no source backup exists there.
+- [x] Rechecked all seven saved Cloudflare integrations; each returns zero visible zones. This indicates the connected tokens do not expose zone inventory; it does not prove the Worker is absent.
+- [x] Inspected Worker health handler: /health intentionally returns a constant generic status locked before checking runtime configuration. This is a privacy-preserving generic response, not evidence that SESSION_SECRET is missing or present. Verify the secret through owner dashboard configuration without reading its value.
+- [x] Reviewed the Worker routing: unauthenticated static asset requests are denied/redirected to the login page; operational APIs remain deny-by-default; logout requires same-origin and CSRF.
+- [x] Corrected stale dashboard preview copy: it now distinguishes the recorded locked Worker deployment from an operational dashboard and no longer claims there are zero deployments.
+- [ ] Expanded automated tests are awaiting PR #49 validation: invalid Firebase claims, inactive/unsupported/mismatched allow-list records, tampered session cookie, CSRF/logout, and oversized payload handling.
+- [ ] No Worker deployment, secret change, DNS change, billing activation, B2/Dropbox source upload, or AsetTrack production modification was performed.
+
+## Deployment workflow guardrail improvement — pending CI
+- [x] Replaced the misleading post-deploy check that treated the constant generic /health locked response as readiness.
+- [x] The manual deployment workflow now requires /login HTTP 200 (runtime config and assets available), anonymous / redirects to /login, and unauthenticated /whoami returns 401. It never prints secret values or response bodies.
+- [x] Foundation validation now runs actionlint against deploy-devstudio-cloudflare.yml as well as the other DevStudio workflows.
+- [ ] Validate the latest combined PR #49 head before merging. Deployment itself remains manual and requires the exact DEPLOY_PALAPA_DEVSTUDIO confirmation string; no deployment was triggered.
+- [x] CI run #49415290789 caught a test-fixture issue: changing the final Base64URL character could leave decoded signature bytes unchanged. The test now changes the first signature character so HMAC verification must fail; application code was not changed for this test-only issue.
+- [ ] Re-run the full latest-head validation after the corrected test fixture.
+- [x] Follow-up CI run #49415431411 caught a patch-formatting error (literal escaped newline in the test file); corrected it to real line breaks. No Worker production code changed.
+- [ ] Await a clean full validation on the latest PR #49 head.
+- [x] Latest CI #49415548540: 9/9 auth tests passed; Wrangler dry-run passed; actionlint failed only on ShellCheck SC2034 (unused retry-loop variable). Changed the loop variable to underscore; no runtime behavior or deployment changed.
+- [ ] Re-run CI to verify actionlint and all checks on the final PR head.

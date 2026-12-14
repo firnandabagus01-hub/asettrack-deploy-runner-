@@ -45,8 +45,7 @@ Use Firebase Authentication (GitHub provider) + Firestore allow-list, with a ded
 10. Cloudflare dashboard confirms Workers Free and no billing/payment method is requested.
 
 ## Current state
-- Firebase token verification, Firestore allow-list lookup, signed session, login UI, Firestore rules, and offline/automated tests are being added to the review branch.
-- No Firebase project or GitHub OAuth App has been created/configured by this PR.
-- A dedicated Cloudflare Worker deployment is recorded as active (2026-12-14); its health endpoint reports `status: locked`. This is not proof that login or the dashboard is ready. Do not publish or share the URL as an operational console until current deployment identity, `SESSION_SECRET`, login, allow-list, and private-asset runtime tests pass.
+- Separate Firebase project palapa-devstudio is recorded as provisioned on Spark, GitHub Authentication enabled, Firestore rules published, and owner allow-list document created. Automated Worker tests cover signed token verification, allow-list checks, and session controls; PR #49 adds further negative-path coverage pending validation.
+- A dedicated Cloudflare Worker deployment is recorded as active (2026-12-14); its `/health` response is intentionally generic and always reports `status: locked`, so it is not a readiness check. The deployment workflow must verify `/login` returns 200, anonymous `/` redirects to `/login`, and unauthenticated `/whoami` returns 401. Do not publish or share the URL as an operational console until the owner dashboard confirms Workers Free/no-payment, `SESSION_SECRET` is configured, and the GitHub OAuth + active allow-list login flow is tested.
 - No billing/payment setup, AsetTrack production change, or source migration has occurred.
 - PR remains draft and must not be merged or deployed without explicit approval.

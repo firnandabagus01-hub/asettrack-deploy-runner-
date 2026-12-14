@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Offline safety checks for the PALAPA DevStudio foundation."""
+from pathlib import Path
+import sqlite3
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = ROOT / "schema" / "0001_devstudio_metadata.sql"
+PAGE = ROOT / "pages" / "index.html"
+WORKER = ROOT / "worker" / "src" / "index.js"
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+def validate_schema():
+    db = sqlite3.connect(":memory:")
+    db.executescript(SCHEMA.read_text(encoding="utf-8"))
+    tables = {row[0] for row in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'"
+    )}
+    require({"projects", "environments", "revisions", "jobs", "audit_events"} <= tables,
+            "Required metadata tables are missing")
+    triggers = {row[0] for row in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='trigger'"
+    )}
+    require({"audit_events_no_update", "audit_events_no_delete"} <= triggers,
+            "Append-only audit triggers are missing")
+
+    db.execute("INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id) VALUES(?,?,?,?,?)",
+               ("evt-1", "validator", "test", "project", "proj-1"))
+    for statement in (
+        "UPDATE audit_events SET action='tampered' WHERE event_id='evt-1'",
+        "DELETE FROM audit_events WHERE event_id='evt-1'",
+    ):
+        try:
+            db.execute(statement)
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise AssertionError("Audit log mutation was not blocked")
+    db.close()
+
+def validate_page():
+    html = PAGE.read_text(encoding="utf-8")
+    required = (
+        'name="robots" content="noindex,nofollow"',
+        "Content-Security-Policy",
+        "default-src 'none'",
+        "script-src 'none'",
+        "connect-src 'none'",
+        'name="referrer" content="no-referrer"',
+        "DEVELOPMENT",
+        "AsetTrack Android",
+        "AsetTrack Website",
+        "Build Center",
+        "Backup &amp; Restore",
+        "Security",
+        "Activity Log",
+    )
+    for item in required:
+        require(item in html, f"Dashboard security/content marker missing: {item}")
+    require("<script" not in html.lower(), "Dashboard preview must not load scripts")
+    require("http://" not in html and "https://" not in html,
+            "Dashboard preview must not make external network references")
+    ids = set()
+    import re
+    ids.update(re.findall(r'\\bid="([^"]+)"', html))
+    anchors = re.findall(r'href="#([^"]+)"', html)
+    require(all(anchor in ids for anchor in anchors),
+            "A dashboard navigation anchor has no matching section")
+
+def validate_worker():
+    source = WORKER.read_text(encoding="utf-8")
+    require('url.pathname === "/health"' in source, "Health route is missing")
+    require('return json({ error: "not_found" }, 404)' in source,
+            "Unknown operational routes must remain disabled")
+    require("DEVSTUDIO_DB" in source and "DEVSTUDIO_STORAGE" in source,
+            "Health response must report only whether isolated bindings are configured")
+
+def validate_no_application_source():
+    forbidden = {".kt", ".java", ".jsx", ".tsx", ".dart", ".swift", ".gradle"}
+    offenders = [
+        str(path.relative_to(ROOT))
+        for path in ROOT.rglob("*")
+        if path.is_file() and path.suffix.lower() in forbidden
+    ]
+    require(not offenders, "Application source found under DevStudio: " + ", ".join(offenders))
+
+def main():
+    validate_schema()
+    validate_page()
+    validate_worker()
+    validate_no_application_source()
+    print("PASS: D1 schema creates successfully in SQLite")
+    print("PASS: audit_events rejects UPDATE and DELETE")
+    print("PASS: dashboard privacy headers, content, and navigation")
+    print("PASS: Worker exposes health only; operational routes remain disabled")
+    print("PASS: no Android/website application source under devstudio/")
+    print("DEVSTUDIO_FOUNDATION_VALIDATION=PASS")
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"DEVSTUDIO_FOUNDATION_VALIDATION=FAIL: {exc}", file=sys.stderr)
+        sys.exit(1)

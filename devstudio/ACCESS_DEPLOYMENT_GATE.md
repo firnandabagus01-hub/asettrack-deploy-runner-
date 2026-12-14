@@ -1,42 +1,53 @@
-# DevStudio UI publication and Access gate
+# DevStudio publication and no-payment authentication gate
 
-Do not deploy the static Pages UI until every check below passes.
+Do not activate Cloudflare Zero Trust for this project. The current official Cloudflare onboarding instructions require payment details even when the Zero Trust Free plan is selected. This conflicts with the project's hard no-payment-method rule.
 
-## Non-negotiable cost and payment gate
-- DevStudio must remain on a verified $0 path: no billing activation, payment method, paid trial, paid add-on, or usage-based charge exposure.
-- Cloudflare's official Zero Trust onboarding guide currently instructs users to enter payment details even when selecting the Zero Trust Free plan: https://developers.cloudflare.com/learning-paths/clientless-access/initial-setup/create-zero-trust-org/
-- Therefore, do not create/activate a Zero Trust organization or Access application under the current no-payment-method requirement unless the Cloudflare dashboard explicitly offers a complete Free onboarding path without payment details and the user has approved proceeding.
-- A $0 advertised plan is not sufficient proof that the onboarding path requires no payment method.
-- If payment details are required, stop. Do not enter a card, activate billing, start a trial, or switch plans. Keep Pages unpublished.
+## Decision: replace Cloudflare Access with application-level GitHub OAuth
 
-## Before Pages exists
-- Confirm Cloudflare account entitlement and the entire configuration path remain $0 with no billing activation, payment method, paid trial, or paid add-on.
-- Create a Cloudflare Access application for the exact Pages hostname only after the payment gate above is satisfied.
-- Add a deny-by-default policy that permits only the explicitly approved user identities.
-- Protect the production `*.pages.dev` hostname separately from preview deployments; verify preview and production hostnames independently.
-- Keep the Pages project unpublished until the Access application is active.
+Use a dedicated Cloudflare Worker with Static Assets, with every request routed through Worker authentication before any HTML, JavaScript, CSS, image, or API response is served. Do not use a public Pages hostname as the private UI origin.
 
-## Worker authentication configuration
-Configure only dedicated DevStudio Worker values:
-- `ACCESS_TEAM_DOMAIN`: exact Cloudflare Access team issuer origin, for example `https://<team-name>.cloudflareaccess.com`.
-- `ACCESS_AUD`: audience tag from the DevStudio Access application.
-- `DEVSTUDIO_ALLOWED_EMAILS`: comma-separated, exact email allow-list (Cloudflare Access is responsible for identity verification). Keep this server-side; never place it in the Pages bundle.
+- Hosting: dedicated Worker `palapa-devstudio-api` with its own static asset bundle and a `workers.dev` hostname, subject to account Free entitlement and a confirmed no-payment setup.
+- Identity provider: GitHub OAuth App; no paid identity provider and no Cloudflare Zero Trust organization.
+- Authorization: server-side allow-list of numeric GitHub account IDs. Do not trust browser-supplied usernames, email addresses, roles, or IDs.
+- Identity verification: exchange the one-time OAuth code server-side; call GitHub's authenticated `/user` and `/user/emails` endpoints; require the allow-listed numeric account ID and a primary verified email.
+- Session: short-lived, HMAC-signed, HttpOnly, Secure, SameSite=Lax cookie. OAuth state must be unpredictable, tied to a short-lived HttpOnly cookie, and checked on callback. Never store GitHub access tokens in browser storage or return them to the browser.
+- API: every API route repeats server-side session verification and route-specific authorization. Deny by default.
+- Static UI: set Worker Static Assets to run the Worker first for every path (including SPA fallback) so assets are not served before authentication.
 
-The Worker must reject requests when any value is missing, invalid, expired, not yet valid, signed by an unknown key, issued by another team, intended for another audience, or not in the email allow-list.
+GitHub OAuth documentation:
+- Web application flow: https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps
+- Authenticated user's email addresses and verified/primary flags: https://docs.github.com/en/rest/users/emails
 
-## Required verification before sharing a URL
-1. Open the Pages hostname in a clean signed-out browser session: it must redirect to Access or deny access.
-2. Repeat for the preview hostname and API hostname.
-3. Sign in as an allow-listed identity: UI should load and authenticated `GET /whoami` should return the same verified email.
-4. Sign in as a non-allow-listed identity: deny access.
-5. Call `GET /whoami` without the Access assertion: expect HTTP 401.
-6. Call an unimplemented operational route with a valid assertion: expect HTTP 403.
-7. Confirm no production AsetTrack Worker, Firebase project, B2 bucket, Dropbox backup, DNS zone, or credentials are referenced.
-8. Confirm no billing/payment method was enabled.
+## Hard cost gate
+
+- No payment method, billing activation, paid trial, paid add-on, or paid identity provider.
+- Cloudflare Workers Free has a documented daily request allowance. Because every UI asset request will pass through the Worker for authentication, monitor Worker invocations and pause access before exceeding the verified free allowance. Do not upgrade if a limit is reached.
+- Static asset requests are documented as free when served directly, but this design deliberately invokes the Worker first to enforce authentication. Do not assume those requests remain outside the Worker request quota.
+- Verify the actual Cloudflare account entitlement and that Worker deployment can be completed without payment details before provisioning.
+- If Cloudflare requires payment details for the Worker account or the account is not eligible for the free tier, stop and evaluate a different no-card host before deployment. Do not enable billing to get around this gate.
+
+Cloudflare references:
+- Zero Trust onboarding payment requirement: https://developers.cloudflare.com/learning-paths/cybersafe/account-creation/create-zero-trust-org/
+- Workers Static Assets and Worker-first routing: https://developers.cloudflare.com/workers/static-assets/
+- Workers Static Assets billing: https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
+
+## Required security verification before sharing a URL
+
+1. Anonymous browser request to `/`, every asset path, SPA fallback, and every API path must not return private UI or data.
+2. Valid allow-listed GitHub account can sign in and load the UI.
+3. Non-allow-listed GitHub account is denied even if it has a verified email.
+4. Missing, malformed, expired, tampered, or replayed OAuth state/session is denied.
+5. Logout clears the session and subsequent requests are denied.
+6. CSRF and cross-origin write attempts are denied.
+7. GitHub OAuth token is never sent to the browser, logged, or persisted.
+8. Every operational route remains 403 until its own authorization, input validation, rate limiting, and audit implementation is complete.
+9. No AsetTrack production Worker, Firebase project, B2 bucket, Dropbox backup, DNS zone, or credentials are referenced.
+10. No billing or payment method was enabled.
 
 ## Current state
-- UI and Worker source are prepared in the review branch.
-- Cloudflare Pages project and Access applications do not yet exist.
-- No DevStudio public URL is live.
-- No deployment or production change has been made.
-- Publication is blocked until a genuinely no-payment-method Access setup is verified; do not bypass this gate by publishing an unprotected Pages hostname.
+
+- This is the approved architecture direction for the no-payment alternative; the existing Worker still implements Cloudflare Access JWT authentication and has not yet been converted to GitHub OAuth.
+- Cloudflare Pages and Zero Trust Access are not required by this design and must not be provisioned for DevStudio.
+- No DevStudio public URL is live; no deployment or production change has been made.
+- The GitHub OAuth App, client secret, allowed numeric GitHub account ID, signed-session secret, and Worker Static Assets configuration are not yet configured.
+- Do not publish until the implementation, tests, free-tier check, and anonymous/authorized security tests all pass.

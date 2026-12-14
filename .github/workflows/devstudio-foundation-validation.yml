@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - "devstudio/**"
-      - ".github/workflows/devstudio-foundation-validation.yml"
+      - ".github/workflows/devstudio-*.yml"
   push:
     branches:
       - devstudio-foundation

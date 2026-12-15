@@ -25,7 +25,7 @@ export async function handleVaultReconciliationRequest({
     return response(503, { status: "unavailable" });
 
   // This feature flag is intentionally distinct from the general DevStudio API flag.
-  if (env.VAULT_RECONCILIATION_ENABLED !== "true")
+  if (env.VAULT_RECONCILIATION_ENABLED !== "true" || env.DEVSTUDIO_API_ENABLED !== "true")
     return response(404, { status: "not_found" });
 
   if (!env.DB || !env.API_RATE_LIMITER ||

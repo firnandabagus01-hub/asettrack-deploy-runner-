@@ -253,3 +253,43 @@ test("session endpoint rejects oversized payloads before token verification", as
   }, body: JSON.stringify({ idToken: "x".repeat(12001) }) }), env());
   assert.equal(response.status, 413);
 });
+
+async function syntheticSessionCookie(overrides = {}) {
+  const issued = now();
+  const payload = {
+    uid: UID,
+    email: EMAIL,
+    role: "admin",
+    iat: issued,
+    exp: issued + 900,
+    csrf: "synthetic-csrf-token-value-at-least-32-bytes",
+    ...overrides
+  };
+  const body = b64(payload);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(SECRET),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+  return "devstudio_session=" + body + "." + Buffer.from(signature).toString("base64url");
+}
+
+test("expired, future-issued, and overlong sessions are rejected", async () => {
+  const issued = now();
+  const cases = [
+    { name: "expired", payload: { iat: issued - 901, exp: issued - 1 } },
+    { name: "issued too far in the future", payload: { iat: issued + 61, exp: issued + 961 } },
+    { name: "lifetime exceeds 15 minutes", payload: { iat: issued, exp: issued + 901 } }
+  ];
+  for (const item of cases) {
+    const cookie = await syntheticSessionCookie(item.payload);
+    const response = await worker.fetch(req("/whoami", { headers: { cookie } }), env());
+    assert.equal(response.status, 401, item.name);
+  }
+});
+
+test("duplicate session cookies are rejected rather than choosing one", async () => {
+  const cookie = await syntheticSessionCookie();
+  const response = await worker.fetch(req("/whoami", {
+    headers: { cookie: cookie + "; " + cookie }
+  }), env());
+  assert.equal(response.status, 401);
+});

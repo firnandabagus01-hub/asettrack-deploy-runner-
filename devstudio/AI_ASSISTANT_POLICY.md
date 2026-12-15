@@ -1,28 +1,26 @@
 # AI Assistant and Code Generator Policy
 
-## Goal
-Provide an AI-assisted engineering workspace inside PALAPA DevStudio for understanding code, diagnosing errors, drafting patches, generating tests, and explaining build failures.
+## Provider and free-tier boundary
+- Provider: Cloudflare Workers AI through a server-side Worker binding.
+- Model: @cf/google/gemma-4-26b-a4b-it.
+- Workers Free allocation: 10,000 Neurons per day. Requests beyond the free allocation fail; the application must not enable a paid plan, add a payment method, use prepaid credits, or fall back to a paid model.
+- Model/provider terms and quotas can change. Recheck before changing the model or enabling any paid capability.
+- This is not GPT-6. OpenAI API usage is separate from ChatGPT plan usage and is not enabled.
 
-## Hard constraints
-- No paid model, subscription, trial, billing activation, or payment method.
-- Do not assume an AI provider offers a permanently free API. Verify current terms, quotas, data handling, and rate limits before any connection.
-- Never send source code, secrets, signing material, personal data, Firebase exports, production data, or private backup contents to an external model by default.
-- AI output is untrusted. It must be presented as a proposed patch/revision with a human-readable diff.
-- No direct writes to the authoritative source, no automatic merge, no automatic build, and no deployment from an AI response.
-- Every accepted patch must pass the project-specific test and compatibility gates before becoming a candidate revision.
-- Keep an audit record of prompt metadata, model/provider identifier, source revision ID, generated patch checksum, reviewer decision, and validation result. Do not log secrets or full sensitive prompt payloads.
+## Privacy and request scope
+- No repository, local folder, backup, Firebase export, or production data is scanned or uploaded automatically.
+- The user must deliberately paste/select code or logs and tick the consent checkbox before sending.
+- Never send secrets, signing material, personal data, Firebase exports, production data, or private backup contents.
+- Prompt/code contents are not written to application storage or application audit events. Operational logs contain metadata only.
+- Server enforces authenticated session, same-origin, CSRF, request-size limits, role validation, and per-isolate rate limiting.
 
-## Planned capabilities
-1. Explain repository structure and selected code.
-2. Diagnose compiler, lint, test, and workflow errors from sanitized logs.
-3. Generate code, tests, documentation, and migration proposals.
-4. Produce a unified diff and risk summary.
-5. Run offline/static checks on a disposable workspace.
-6. Require explicit user approval before applying a patch to a new immutable revision.
-7. Require separate approval for build, staging, and production actions.
+## Safe output
+- AI output is untrusted and is shown as advice or a proposed patch only.
+- No direct writes to authoritative source, no automatic merge, build, or deployment.
+- Accepted patches require human review, project-specific tests, and separate approval gates.
+- AI cannot access tools, credentials, GitHub, B2, Firebase, or production systems through this endpoint.
 
-## Provider adapter
-Use a provider-neutral server-side adapter with strict request/response schemas, timeouts, output-size limits, and rate limits. Provider credentials, if ever used, must be stored as server-side secrets and never shipped to browser code. The adapter remains disabled until a no-billing, privacy, and quota review passes.
-
-## Current status
-The UI slot and policy are prepared only. No model provider, API key, inference endpoint, or AI runtime is connected. Therefore AI generation is not operational yet.
+## Current capability
+- Explain code, debug selected snippets/logs, suggest patches, prepare test plans, and review selected code.
+- Conversation state exists only in the current browser page and is cleared when the page is refreshed or the user clears it.
+- Audit metadata is emitted to Worker logs; no prompt or code content is logged.

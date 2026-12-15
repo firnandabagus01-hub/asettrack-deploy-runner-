@@ -205,6 +205,35 @@ function renderWorkspaceData(){
   appendRows(backup,[{title:"B2 primary vault ? menunggu verifikasi biaya",detail:"Smoke test objek uji saja; source belum diunggah."},{title:"Dropbox secondary ? kuota belum diverifikasi",detail:"Tidak ada payload backup yang dikirim."},{title:"Restore ? hanya ke direktori kosong baru",detail:"Butuh review independen dan checksum cocok."}],"");
 }
 
+
+const aiHistory=[];
+function renderAiMessage(role,content){
+  const wrap=element("article","ai-message "+(role==="user"?"ai-user":"ai-assistant"));
+  wrap.append(element("b","",role==="user"?"Anda":"PALAPA AI"),element("pre","",content));
+  $("ai-conversation").append(wrap);
+  $("ai-conversation").scrollTop=$("ai-conversation").scrollHeight;
+}
+$("ai-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!session||!$("ai-consent").checked)return;
+  const question=$("ai-question").value.trim(),code=$("ai-code").value;
+  if(!question)return;
+  const send=$("ai-send");send.disabled=true;send.textContent="Memproses…";
+  if(!$("ai-conversation").querySelector(".ai-message"))$("ai-conversation").replaceChildren();
+  renderAiMessage("user",question+(code?"\\n\\n[Kode/log terpilih dikirim]":""));
+  try{
+    const result=await apiPost("/api/v1/ai/chat",{task:$("ai-task").value,question,code,history:aiHistory.slice(-6)});
+    const answer=String(result.answer||"Model tidak mengembalikan jawaban.");
+    aiHistory.push({role:"user",content:question+(code?"\\n\\nKode/log terpilih:\\n"+code:"")},{role:"assistant",content:answer});
+    renderAiMessage("assistant",answer);
+    $("ai-question").value="";$("ai-code").value="";
+  }catch(error){
+    const message=error.status===503?"AI belum aktif atau kuota gratis harian telah habis. Tidak ada biaya yang dialihkan.":error.status===429?"Batas penggunaan sementara tercapai. Tunggu sebentar lalu coba lagi.":error.status===403?"Sesi atau izin tidak memenuhi syarat.":error.status===413?"Permintaan terlalu besar. Kurangi panjang kode/log.":"AI tidak dapat memproses permintaan saat ini.";
+    renderAiMessage("assistant",message);
+  }finally{send.disabled=false;send.textContent="Kirim ke AI"}
+});
+$("ai-clear").addEventListener("click",()=>{aiHistory.length=0;$("ai-conversation").replaceChildren(element("p","live-empty","Percakapan dibersihkan. Tidak ada riwayat percakapan yang disimpan."))});
+
 document.addEventListener("click",event=>{const item=event.target.closest("[data-page]");if(item)navigate(item.dataset.page)});
 $("menu").addEventListener("click",()=>{const open=$("sidebar").classList.toggle("open");$("scrim").classList.toggle("show",open);$("menu").setAttribute("aria-expanded",String(open))});$("scrim").addEventListener("click",closeMenu);$("logout").addEventListener("click",logout);document.addEventListener("keydown",event=>{if(event.key==="Escape")closeMenu()});window.addEventListener("hashchange",()=>{const page=location.hash.slice(1);if(titles[page])navigate(page)});loadSession();
 })();

@@ -44,7 +44,8 @@ jobs:
       - name: Test Backup and Restore manifest integrity
         run: |
           python3 devstudio/scripts/test_backup_manifest.py
-          python3 -m py_compile devstudio/scripts/verify_backup_manifest.py
+          python3 devstudio/scripts/test_snapshot_archive.py
+          python3 -m py_compile devstudio/scripts/verify_backup_manifest.py devstudio/scripts/verify_snapshot_archive.py
       - name: Test Firebase authentication and Firestore allow-list
         working-directory: devstudio/worker
         run: npm test

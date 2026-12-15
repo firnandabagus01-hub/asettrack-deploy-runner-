@@ -41,3 +41,14 @@ test("Activity Log UI supports bounded cursor pagination without injecting API c
   assert.match(app,/Muat aktivitas sebelumnya/);
   assert.ok(app.includes("node.textContent=String(text)"));
 });
+
+
+test("Build Center includes a read-only Release Center for verified staging artifacts",()=>{
+  assert.match(app,/release-candidates/);
+  assert.match(app,/releaseCandidates/);
+  assert.match(app,/Release Center/);
+  assert.match(app,/verified_staging_candidate/);
+  assert.match(app,/locked_pending_separate_approval/);
+  assert.match(app,/Tidak ada rilis yang dipublikasikan/);
+  assert.doesNotMatch(app,/api\\/v1\\/release-publish/);
+});

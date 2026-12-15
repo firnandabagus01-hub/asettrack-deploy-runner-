@@ -13,7 +13,7 @@ h1{font-size:23px;margin:22px 0 8px;color:#123b2c}p{font-size:14px;line-height:1
 label{display:block;margin-top:15px;font-size:13px;font-weight:650;color:#294b3b}
 input{width:100%;margin-top:6px;padding:12px;border:1px solid #cbd8ce;border-radius:9px;font:inherit;color:#173528}
 button{width:100%;border:0;border-radius:10px;padding:13px 16px;background:#19523b;color:white;font-size:14px;font-weight:700;cursor:pointer;margin-top:18px}
-button:disabled{opacity:.55;cursor:wait}.status{min-height:24px;font-size:12px;color:#8a5b18;margin-top:14px}
+button:disabled{opacity:.55;cursor:wait}button.secondary{background:#e8efe9;color:#19523b;border:1px solid #cbd8ce;margin-top:10px}.status{min-height:24px;font-size:12px;color:#8a5b18;margin-top:14px}
 small{display:block;margin-top:24px;color:#7a887f;font-size:11px;line-height:1.6}
 </style>
 </head>
@@ -28,12 +28,13 @@ small{display:block;margin-top:24px;color:#7a887f;font-size:11px;line-height:1.6
 <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256">
 <button id="login" type="submit">Masuk</button>
 </form>
+<button id="resend-verification" class="secondary" type="button" hidden>Kirim Ulang Email Verifikasi</button>
 <div class="status" id="status" role="status" aria-live="polite"></div>
 <small>Akses privat · Firebase Authentication · Firestore allow-list<br>Jika akun belum terdaftar, hubungi administrator.</small>
 </main>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
-import { getAuth, signInWithEmailAndPassword, getIdToken, signOut } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+import { getAuth, signInWithEmailAndPassword, sendEmailVerification, getIdToken, signOut } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 
 const firebaseConfig = {
   apiKey: "__FIREBASE_API_KEY__",
@@ -46,6 +47,28 @@ const auth = getAuth(app);
 const form = document.getElementById("login-form");
 const button = document.getElementById("login");
 const status = document.getElementById("status");
+const resendButton = document.getElementById("resend-verification");
+let unverifiedUser = null;
+
+resendButton.addEventListener("click", async () => {
+  if (!unverifiedUser) return;
+  resendButton.disabled = true;
+  status.textContent = "Mengirim email verifikasi…";
+  try {
+    await sendEmailVerification(unverifiedUser);
+    status.textContent = "Email verifikasi berhasil dikirim. Buka tautan di email (periksa folder Spam), lalu login kembali.";
+    unverifiedUser = null;
+    await signOut(auth);
+    resendButton.hidden = true;
+  } catch (error) {
+    const code = String(error?.code || "");
+    status.textContent = code === "auth/too-many-requests"
+      ? "Terlalu sering meminta email. Tunggu beberapa saat sebelum mencoba lagi."
+      : "Gagal mengirim email verifikasi (" + (code || "unknown") + "). Coba lagi nanti.";
+  } finally {
+    resendButton.disabled = false;
+  }
+});
 
 // The visible username maps to the dedicated DevStudio Firebase Auth identity.
 const USER_EMAIL = "palapa@palapadevstudio.com";
@@ -82,8 +105,9 @@ form.addEventListener("submit", async event => {
       return;
     }
     if (!result.user.emailVerified) {
-      status.textContent = "Login Firebase berhasil, tetapi email belum diverifikasi. Verifikasi email akun DevStudio terlebih dahulu.";
-      await signOut(auth);
+      unverifiedUser = result.user;
+      status.textContent = "Login Firebase berhasil, tetapi email belum diverifikasi. Tekan tombol di bawah untuk mengirim tautan verifikasi ke email akun DevStudio.";
+      resendButton.hidden = false;
       button.disabled = false;
       return;
     }

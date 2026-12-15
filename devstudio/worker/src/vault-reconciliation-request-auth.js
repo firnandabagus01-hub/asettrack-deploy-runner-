@@ -90,8 +90,10 @@ export async function authenticateVaultReconciliationRequest({ request, secret, 
   const nonceHash = await sha256(nonce);
   const results = await db.batch([
     db.prepare(
-      "DELETE FROM vault_reconciliation_nonce_claims " +
-      "WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      "DELETE FROM vault_reconciliation_nonce_claims WHERE nonce_sha256 IN (" +
+      "SELECT nonce_sha256 FROM vault_reconciliation_nonce_claims " +
+      "WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
+      "ORDER BY expires_at,nonce_sha256 LIMIT 100)"
     ),
     db.prepare(
       "INSERT INTO vault_reconciliation_nonce_claims " +

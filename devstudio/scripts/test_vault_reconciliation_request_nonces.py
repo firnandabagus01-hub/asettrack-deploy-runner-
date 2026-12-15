@@ -97,11 +97,37 @@ def main():
     else:
         raise AssertionError("request authentication audit was mutable")
 
+    # The Worker cleanup query is intentionally capped to 100 expired rows per request.
+    expired_rows = [
+        (hashlib.sha256(("expired-" + str(index)).encode()).hexdigest(),
+         "devstudio-vault-reconciler",
+         "2000-01-01T00:00:00.000Z",
+         "2000-01-01T00:10:00.000Z")
+        for index in range(105)
+    ]
+    db.executemany(
+        "INSERT INTO vault_reconciliation_nonce_claims(nonce_sha256,principal,created_at,expires_at) VALUES(?,?,?,?)",
+        expired_rows,
+    )
+    bounded_cleanup = db.execute(
+        """DELETE FROM vault_reconciliation_nonce_claims WHERE nonce_sha256 IN (
+             SELECT nonce_sha256 FROM vault_reconciliation_nonce_claims
+             WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             ORDER BY expires_at,nonce_sha256 LIMIT 100
+           )"""
+    )
+    assert bounded_cleanup.rowcount == 100, bounded_cleanup.rowcount
+    remaining = db.execute(
+        "SELECT COUNT(*) FROM vault_reconciliation_nonce_claims WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+    ).fetchone()[0]
+    assert remaining == 5, remaining
+
     db.close()
     print("PASS: nonce claim stores only SHA-256 hash and fixed service principal")
     print("PASS: duplicate nonce is rejected and active claims are immutable")
     print("PASS: expired claims can be cleaned up safely")
     print("PASS: every accepted nonce claim appends immutable audit history")
+    print("PASS: expired nonce cleanup is capped at 100 rows per request")
     print("DEVSTUDIO_VAULT_RECONCILIATION_NONCE_ACCEPTANCE=PASS")
 
 

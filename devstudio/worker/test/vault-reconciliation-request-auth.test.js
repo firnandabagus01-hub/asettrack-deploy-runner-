@@ -83,6 +83,7 @@ test("accepts valid HMAC request and stores only a nonce hash", async () => {
   const batch = db.calls.find(call => call.type === "batch");
   assert.equal(batch.statements.length, 2);
   assert.match(batch.statements[0].sql, /expires_at <= strftime/);
+  assert.match(batch.statements[0].sql, /ORDER BY expires_at,nonce_sha256 LIMIT 100/);
   assert.match(batch.statements[1].sql, /ON CONFLICT\(nonce_sha256\) DO NOTHING/);
   assert.equal(batch.statements[1].values[0], await sha256(nonce));
   assert.notEqual(batch.statements[1].values[0], nonce);

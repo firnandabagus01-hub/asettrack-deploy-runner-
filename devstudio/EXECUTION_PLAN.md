@@ -88,6 +88,13 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] Dashboard currently labels the workspace as preparation mode; source connections, build queue, Code Studio, AI, backup/restore, and operational APIs remain inactive. Successful login is not equivalent to operational readiness.
 - [ ] No source transfer, backup upload, AsetTrack production change, billing activation, or production deployment was performed during this checkpoint.
 
+## Live Worker anonymous-route verification — 2026-12-15 13:26 WIB
+- [x] Read-only live check from SPVLT2: `/login` returns HTTP 200.
+- [x] Read-only live check with the required `Accept: text/html` header: anonymous `/` returns HTTP 302 with Location `/login`.
+- [x] Read-only live check: anonymous `/whoami` returns HTTP 401.
+- [x] The first root probe used curl's default `Accept: */*` and returned 401; this was not a Worker defect. Source and workflow both require `Accept: text/html` for browser navigation redirect. Re-tested with the correct header and confirmed expected 302. No application patch or deployment needed.
+- [ ] Full live session tampering, expiry, CSRF/logout, cross-origin, and static asset test matrix remains outstanding.
+
 ## Current blockers and next independent work
 1. Continue read-only live Worker security checks and verify anonymous/unauthorized route behavior without changing production data.
 2. Build a source snapshot/restore test only in a separate empty test location after the paired source manifest is defined; do not use the dirty Website tree as a clean source baseline.

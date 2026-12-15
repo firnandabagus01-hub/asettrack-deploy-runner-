@@ -68,6 +68,11 @@ class SourceBundleVerifierTests(unittest.TestCase):
         report = self.verify(workspace)
         self.assertTrue(report["ok"])
         self.assertEqual(report["target"], "website")
+        self.assertEqual(report["expanded_bytes"], sum(len(v.encode()) for v in (
+            json.dumps({"scripts": {"build": "vite build"}}),
+            json.dumps({"name": "asettrack", "lockfileVersion": 3, "packages": {"": {}}}),
+            "\n".join(COLUMNS)
+        )))
         self.assertTrue((workspace / "src" / "App.jsx").is_file())
         self.assertFalse((self.root / "source" / "src" / "App.jsx").exists())
 

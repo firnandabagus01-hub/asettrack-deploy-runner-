@@ -130,15 +130,17 @@ test("general DevStudio API gate also keeps reconciliation handler inert", async
 });
 
 test("rate limits before HMAC verification and does not reconcile when limited", async () => {
-  const { env, limitCalls } = environment({
-    limiter: { async limit({ key }) { return { success: false, key }; } }
-  });
+  const { env, limitCalls } = environment();
+  env.API_RATE_LIMITER.limit = async ({ key }) => {
+    limitCalls.push(key);
+    return { success: false };
+  };
   const response = await handleVaultReconciliationRequest({
     request: await signedRequest(), env
   });
   assert.equal(response.status, 429);
   assert.deepEqual(await response.json(), { error: "rate_limited" });
-  assert.equal(limitCalls.length, 0);
+  assert.deepEqual(limitCalls, ["vault-reconciliation-auth:ip:203.0.113.10"]);
   assert.equal(env.DB.calls.length, 0);
 });
 

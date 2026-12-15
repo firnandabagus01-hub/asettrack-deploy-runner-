@@ -172,3 +172,16 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] Cloudflare deployment remains blocked until the owner confirms Workers Free/no-payment status and deployment secrets/configuration can be verified without exposing secret values.
 - [ ] Build Center, Code Studio editor, AI provider, backup API, and audit API remain preparation surfaces; backend workflows must be implemented and independently tested before activation.
 - [ ] The DevStudio site URL remains a private/locked endpoint; this UI branch has not been deployed.
+
+
+## UI merge and deployment gate — 2026-12-15
+- [x] PR #66 "Redesign PALAPA DevStudio login and private workspace" merged to main as e9aff806bca82d01cffe0ca9146a308838839e05.
+- [x] PR #66 DevStudio Foundation Validation run #49493801476 passed: foundation validator, Worker authentication/UI tests, pinned Wrangler dry-run, and actionlint.
+- [x] New files on main: devstudio/pages/app.css, devstudio/pages/app.js, devstudio/worker/test/ui.test.js; updated login.html, index.html, and static security headers.
+- [x] Dashboard includes all nine workspace areas and explicitly labels Build Center, Code Studio, AI, backup API, and audit API as not yet connected.
+- [x] UI uses same-origin JS/CSS, Worker /whoami session verification, CSRF-protected /logout, 15-minute session expiry handling, and responsive mobile navigation.
+- [x] Confirmed the dedicated Cloudflare integration palapa-devstudio-cloudflare-20261215 returns zero DNS zones. This does not prove Workers account deployment access or Workers Free status.
+- [ ] Do not deploy until Workers Free/no-payment status and Worker secret/configuration readiness are verified without exposing secrets.
+- [ ] Actual deployed login and responsive browser acceptance remain pending because the UI has not been deployed.
+- [ ] Backend workflows for Build Center, Code Studio, AI Assistant, Backup & Restore, and Activity Log require their own implementation, no-cost resource validation, tests, and explicit activation gates.
+- [ ] AsetTrack is only a managed project area inside DevStudio; AsetTrack source/sync investigation is not the active website redesign task.

@@ -51,7 +51,7 @@ export async function verifySourceBundle({ headers, manifestBytes, archiveBytes,
      (archiveBytes[2] === 0x05 && archiveBytes[3] === 0x06) ||
      (archiveBytes[2] === 0x07 && archiveBytes[3] === 0x08));
   if (!zipSignature) return { ok: false, reason: "archive_format_rejected" };
-  if (!(manifestBytes instanceof Uint8Array) || manifestBytes.byteLength < 2 || manifestBytes.byteLength > 16 * 1024)
+  if (!(manifestBytes instanceof Uint8Array) || manifestBytes.byteLength < 2 || manifestBytes.byteLength > 8 * 1024)
     return { ok: false, reason: "manifest_size_invalid" };
   if (Math.abs(nowSeconds - meta.timestamp) > 300)
     return { ok: false, reason: "request_timestamp_expired" };

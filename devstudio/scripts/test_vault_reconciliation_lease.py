@@ -122,6 +122,7 @@ def main():
 
     # Execute the exact acquisition SQL used by the Worker helper with SQLite's clock.
     worker_run = "worker-sql-run"
+    owner = "trusted-reconciler"
     ttl_ms = 30 * 60 * 1000
     worker_acquire = db.execute(
         """UPDATE vault_reconciliation_control

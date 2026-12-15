@@ -190,6 +190,17 @@ test("B2 page size above provider maximum is rejected before provider calls", as
   assert.equal(client.calls.length, 0);
 });
 
+test("B2 scan page and item budgets cannot be raised above the hard ceiling", async () => {
+  for (const limits of [{ maxPages: 101 }, { maxItems: 100001 }]) {
+    const client = makeClient({ versionPages: [versionPage([])] });
+    await assert.rejects(
+      buildReadOnlyB2Inventory({ client, bucketId: "bucket", limits }),
+      /cannot exceed/
+    );
+    assert.equal(client.calls.length, 0);
+  }
+});
+
 test("unfinished-upload pages use their own 100-item provider maximum", async () => {
   const client = makeClient({ versionPages: [versionPage([])] });
   await buildReadOnlyB2Inventory({ client, bucketId: "bucket" });
@@ -205,6 +216,32 @@ test("unfinished-upload pages use their own 100-item provider maximum", async ()
     /cannot exceed 100/
   );
   assert.equal(invalidClient.calls.length, 0);
+});
+
+
+test("default scan page budget caps a single inventory pass at 100 version pages", async () => {
+  let versionCalls = 0;
+  let unfinishedCalls = 0;
+  const client = {
+    capabilities: ["listFiles"],
+    async listUnfinishedLargeFiles() {
+      unfinishedCalls += 1;
+      return { files: [], nextFileId: null };
+    },
+    async listFileVersions() {
+      versionCalls += 1;
+      return {
+        files: [],
+        nextFileName: "next-" + versionCalls,
+        nextFileId: "id-" + versionCalls
+      };
+    }
+  };
+  const result = await buildReadOnlyB2Inventory({ client, bucketId: "bucket" });
+  assert.equal(result.complete, false);
+  assert.equal(result.reason, "page_limit_exceeded");
+  assert.equal(versionCalls, 100);
+  assert.equal(unfinishedCalls, 1);
 });
 
 test("digest is deterministic across page boundaries and ordering", async () => {

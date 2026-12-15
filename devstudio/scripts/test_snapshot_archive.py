@@ -29,10 +29,10 @@ def build(root, files):
     return archive, sidecar, manifest
 
 
-def rejected(archive, sidecar, manifest, reason):
+def rejected(archive, sidecar, manifest, reason, expected_project=None, expected_revision=None):
     sidecar.write_text(json.dumps(manifest), encoding="utf-8")
     try:
-        verify_snapshot(archive, sidecar)
+        verify_snapshot(archive, sidecar, expected_project, expected_revision)
     except SnapshotVerificationError as exc:
         assert str(exc) == reason, (reason, str(exc))
         return
@@ -48,9 +48,9 @@ def main():
         assert result["provenance"] == "integrity_only_not_attested"
 
         bad = dict(manifest, project_id="other-project")
-        rejected(archive, sidecar, bad, "project_identity_mismatch")
+        rejected(archive, sidecar, bad, "project_identity_mismatch", "asettrack-paired", "snapshot-immutable-01")
         bad = dict(manifest, revision_id="other-revision")
-        rejected(archive, sidecar, bad, "revision_identity_mismatch")
+        rejected(archive, sidecar, bad, "revision_identity_mismatch", "asettrack-paired", "snapshot-immutable-01")
         bad = dict(manifest, archive_sha256="0" * 64)
         rejected(archive, sidecar, bad, "archive_hash_mismatch")
 

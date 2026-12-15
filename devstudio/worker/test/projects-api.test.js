@@ -143,7 +143,10 @@ test("project revisions are scoped to the authenticated membership and hide stor
         bound = values;
         return { async all() { return { results: [
           { revision_id: "rev-2", source_sha256: "a".repeat(64), manifest_sha256: "b".repeat(64),
-            created_at: "2026-12-15T10:00:00.000Z", source_object_key: "private/source.zip" }
+            verified: 1, verified_at: "2026-12-15T10:01:00.000Z",
+            created_at: "2026-12-15T10:00:00.000Z", source_object_key: "private/source.zip" },
+          { revision_id: "rev-1", source_sha256: "c".repeat(64), manifest_sha256: "d".repeat(64),
+            verified: 0, verified_at: null, created_at: "2026-12-14T10:00:00.000Z" }
         ] }; } };
       } };
     }
@@ -156,13 +159,20 @@ test("project revisions are scoped to the authenticated membership and hide stor
   assert.equal(response.status, 200);
   assert.deepEqual(bound, ["asettrack-dev", UID]);
   assert.match(statement, /INNER JOIN project_memberships/);
+  assert.match(statement, /LEFT JOIN revision_verifications v/);
+  assert.match(statement, /v\\.source_sha256 = r\\.source_sha256 AND v\\.manifest_sha256 = r\\.manifest_sha256/);
   assert.match(statement, /m\.user_id = \?/);
   assert.match(statement, /p\.status = 'active'/);
   assert.match(statement, /LIMIT 50/);
   assert.deepEqual(limits, ["project-revisions:uid:" + UID, "project-revisions:ip:192.0.2.20"]);
   const body = await response.json();
-  assert.equal(body.revisions.length, 1);
+  assert.equal(body.revisions.length, 2);
   assert.equal(body.revisions[0].revision_id, "rev-2");
+  assert.equal(body.revisions[0].verified, true);
+  assert.equal(body.revisions[0].verified_at, "2026-12-15T10:01:00.000Z");
+  assert.equal(body.revisions[1].revision_id, "rev-1");
+  assert.equal(body.revisions[1].verified, false);
+  assert.equal(body.revisions[1].verified_at, null);
   assert.equal("source_object_key" in body.revisions[0], false);
   assert.equal(response.headers.get("cache-control"), "no-store");
 });

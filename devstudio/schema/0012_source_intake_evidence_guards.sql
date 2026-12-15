@@ -2,6 +2,19 @@
 -- Candidate migration only; do not apply to live D1 without the documented approval.
 PRAGMA foreign_keys = ON;
 
+CREATE TRIGGER IF NOT EXISTS source_intake_claim_initial_state_guard
+BEFORE INSERT ON source_intake_claims
+WHEN NEW.storage_status <> 'reserved'
+  OR NEW.source_object_ref_sha256 IS NOT NULL
+  OR NEW.manifest_object_ref_sha256 IS NOT NULL
+  OR NEW.source_readback_verified_at IS NOT NULL
+  OR NEW.manifest_readback_verified_at IS NOT NULL
+  OR NEW.verification_id IS NOT NULL
+  OR NEW.verified_at IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'source intake claims must start reserved and unverified without storage evidence');
+END;
+
 CREATE TRIGGER IF NOT EXISTS source_intake_claim_storage_evidence_immutable
 BEFORE UPDATE ON source_intake_claims
 WHEN (

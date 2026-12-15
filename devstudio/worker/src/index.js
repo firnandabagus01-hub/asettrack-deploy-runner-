@@ -163,10 +163,14 @@ async function checkFirestoreAllowlist(claims, projectId) {
   const doc = await response.json();
   const fields = doc.fields || {};
   const active = fields.active?.booleanValue === true;
-  const role = fields.role?.stringValue;
+  const roleField = fields.role;
+  const rawRole = roleField?.stringValue;
+  const role = typeof rawRole === "string" ? rawRole.trim().toLowerCase() : null;
   const email = fields.email?.stringValue;
   if (!active) return { access: null, reason: "allowlist_inactive_or_active_not_boolean_true" };
-  if (!VALID_ROLES.has(role)) return { access: null, reason: "allowlist_role_missing_or_unsupported" };
+  if (!roleField) return { access: null, reason: "allowlist_role_field_missing" };
+  if (typeof rawRole !== "string") return { access: null, reason: "allowlist_role_field_not_string" };
+  if (!VALID_ROLES.has(role)) return { access: null, reason: "allowlist_role_value_unsupported" };
   if (email && email.toLowerCase() !== claims.email.toLowerCase())
     return { access: null, reason: "allowlist_email_mismatch" };
   return { access: { role }, reason: null };

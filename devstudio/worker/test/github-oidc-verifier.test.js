@@ -79,7 +79,8 @@ test("rejects wrong audience, repository, owner, ref, workflow SHA, event, runne
     { workflow_sha: "b".repeat(40) },
     { event_name: "pull_request" },
     { runner_environment: "self-hosted" },
-    { environment: "production" }
+    { environment: "production" },
+    { sub: "repo:attacker/other:environment:staging" }
   ];
   for (const claims of cases) {
     const f = await fixture(claims);

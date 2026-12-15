@@ -424,6 +424,39 @@ async function createProjectJob(request, session, env, config, slug) {
 }
 
 
+async function getSecurityPosture(request, session, env) {
+  if (!env.API_RATE_LIMITER) return unavailable();
+  try {
+    const ip = request.headers.get("cf-connecting-ip");
+    if (!ip || ip.length > 64) return unavailable();
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "security-status:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "security-status:ip:" + ip })
+    ]);
+    if (!uidLimit?.success || !ipLimit?.success) {
+      if (uidLimit?.success === false || ipLimit?.success === false)
+        return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return unavailable();
+    }
+    // Only coarse readiness labels are returned. Never expose environment values,
+    // secret presence details, account IDs, object keys, or provider diagnostics.
+    return json({ checks: [
+      { id: "session", status: "authenticated" },
+      { id: "firebase_auth", status: "configured" },
+      { id: "api_feature_flag", status: env.DEVSTUDIO_API_ENABLED === "true" ? "enabled" : "disabled" },
+      { id: "metadata_database", status: env.DB ? "configured" : "not_configured" },
+      { id: "rate_limiter", status: "configured" },
+      { id: "private_source_vault", status: "not_connected" },
+      { id: "storage_cost_controls", status: "owner_confirmation_required" },
+      { id: "free_tier_confirmation", status: "owner_confirmation_required" },
+      { id: "production", status: "locked" }
+    ] });
+  } catch {
+    return unavailable();
+  }
+}
+
+
 async function listProjectReleaseCandidates(request, session, env, slug) {
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
   if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();

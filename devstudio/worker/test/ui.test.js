@@ -10,3 +10,5 @@ test("login retains Firebase Auth and owner identity recovery flow",()=>{assert.
 test("dashboard CSP allows same-origin assets but not inline scripts or external connections",()=>{assert.match(dashboard,/href="\/app\.css"/);assert.match(css,/prefers-reduced-motion/);assert.match(headers,/script-src 'self'/);assert.match(headers,/connect-src 'self'/);assert.doesNotMatch(headers,/script-src[^\n]*unsafe-inline/);assert.doesNotMatch(headers,/connect-src[^\n]*https?:/)});
 
 test("dashboard JavaScript parses without syntax errors",()=>{assert.doesNotThrow(()=>new Script(app))});
+
+test("Build Center UI submits only fixed-target staging/development requests with CSRF",()=>{assert.match(app,/function apiPost\(/);assert.match(app,/x-csrf-token/);assert.match(app,/function renderBuildRequestForm\(/);assert.ok(app.includes("apiPost(\"/api/v1/projects/\"+encodeURIComponent(project.value)+\"/jobs\""));assert.match(app,/\["development","Development"\]/);assert.match(app,/\["staging","Staging"\]/);assert.doesNotMatch(app,/\["production","Production"\]/);assert.ok(app.includes("Runner belum dijalankan sampai private source vault"));assert.match(css,/\.build-request/)});

@@ -77,7 +77,7 @@ test("source intake rejects changed archive bytes, manifest bytes, and mismatche
   const changedManifest = bytes("{}");
   assert.equal((await verifySourceBundle({ headers, manifestBytes: changedManifest, archiveBytes: archive })).reason,
     "manifest_sha256_mismatch");
-  const changedBytes = new Uint8Array(archive); changedBytes[0] ^= 1;
+  const changedBytes = new Uint8Array(archive); changedBytes[4] ^= 1;
   assert.equal((await verifySourceBundle({ headers, manifestBytes: manifest, archiveBytes: changedBytes })).reason,
     "source_sha256_mismatch");
 });

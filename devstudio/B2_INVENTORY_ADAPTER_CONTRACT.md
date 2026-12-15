@@ -11,9 +11,11 @@ The quota ledger must represent bytes that remain stored and may consume capacit
 The adapter must use the B2 Native API and treat the following as distinct inventory sources:
 
 1. **All file versions:** enumerate with `b2_list_file_versions`, not only `b2_list_file_names`. Preserve each file ID/version and action. Include stored versions that remain retained, including versions hidden by a hide marker; a hide marker is not proof that older data bytes have been deleted. Use `contentLength` for file-version byte size. Do not count folder markers or hide markers as object bytes.
-2. **Unfinished large-file uploads:** enumerate every page from `b2_list_unfinished_large_files`. For each upload with action `start`, enumerate its uploaded parts using `b2_list_parts` and account conservatively for every part that still occupies provider storage. A started upload with no measurable part inventory must make the snapshot degraded, not silently count as zero.
+2. **Unfinished large-file uploads:** enumerate every page from `b2_list_unfinished_large_files`. If the result contains any unfinished upload, mark the entire inventory `degraded/unknown` and block new reservations. Do not call `b2_list_parts` in the default inventory path: Backblaze documents that endpoint as requiring the `writeFiles` capability, which is broader than a read-only inventory key. Do not grant that capability merely to make accounting appear complete. An optional separately approved design may assess a narrowly scoped credential with `writeFiles`, but it must be treated as a write-capable credential and must not be enabled by this contract. Until that separate security review and approval exists, any unfinished upload is a hard fail-closed condition.
 3. **Pagination completeness:** continue until the provider returns a null continuation token. A repeated token, malformed page, duplicate identity with conflicting metadata, unexpected action, authorization error, timeout, rate limit, or page limit reached before completion makes the entire snapshot incomplete/degraded.
 4. **Stable scan:** because the two listings are separate paginated scans, do not assume they are an atomic point-in-time view. The implementation must detect mutations during the scan or perform a bounded verification pass; if it cannot establish a consistent generation, it must not publish a complete inventory.
+
+Important capability distinction: the official `b2_list_parts` API requires the `writeFiles` capability. The default inventory design therefore does not call it and fails closed when unfinished large uploads are present.
 
 Official API references:
 - [b2_list_file_versions](https://www.backblaze.com/apidocs/b2-list-file-versions)
@@ -25,10 +27,10 @@ Official API references:
 
 The provider adapter must return a typed internal result, never a partial success:
 
-- `complete: true` only after every required listing and per-upload part listing has completed and consistency checks pass.
+- `complete: true` only after every required read-only listing has completed, no unfinished large-file uploads exist, and consistency checks pass. Any unfinished upload makes the result degraded/unknown.
 - `observed_bytes`: sum of all retained stored file-version bytes plus provider-resident unfinished part bytes, with no double counting.
 - `object_count`: count of unique stored file versions and separately tracked unfinished upload parts included in the byte total.
-- Stable opaque object references: SHA-256 of a canonical identity tuple containing provider bucket identity and provider file/version or large-file/part identity. Raw names, IDs, bucket identifiers, and provider metadata must never be returned by the API or Security Center.
+- Stable opaque object references: SHA-256 of a canonical identity tuple containing provider bucket identity and provider file/version identity. Raw names, IDs, bucket identifiers, and provider metadata must never be returned by the API or Security Center.
 - `inventory_sha256`: digest over a deterministic, sorted canonical representation of all counted identities and sizes, plus scan metadata needed to prove completeness.
 - `observed_at`, `completed_at`, `generation`, and a short explicit expiry. Expired snapshots cannot authorize reservations.
 
@@ -44,7 +46,7 @@ If the provider cannot establish whether an item consumes storage or cannot prov
 
 ## Cost and free-tier protection
 
-B2 documents `b2_list_file_versions` as a Class C transaction and notes that requesting more than 1,000 returned file versions can count as multiple transactions. Inventory frequency and page size therefore affect operation usage. Before any live adapter is enabled, calculate a worst-case daily Class C request budget from the maximum object/version count, unfinished upload count, per-upload part enumeration, retry allowance, and reconciliation frequency.
+B2 documents `b2_list_file_versions` as a Class C transaction and notes that requesting more than 1,000 returned file versions can count as multiple transactions. Inventory frequency and page size therefore affect operation usage. Before any live adapter is enabled, calculate a worst-case daily transaction budget for every endpoint used, including pagination, retry allowance, and reconciliation frequency. Do not assume `b2_list_parts` is available to a read-only key.
 
 Do not automatically increase provider caps, disable alerts, or run unbounded scans. A budget breach must stop reconciliation safely and mark inventory stale/degraded; stale inventory blocks new upload reservations under the existing ledger contract.
 
@@ -52,7 +54,7 @@ Do not automatically increase provider caps, disable alerts, or run unbounded sc
 
 The trusted Worker integration must:
 1. Keep B2 application key material in Worker secrets only; never in browser code, D1, source files, logs, or chat.
-2. Use a narrowly scoped application key with only the capabilities required for authorization and listing. Do not grant write/delete capabilities to the inventory-only credential.
+2. Use a narrowly scoped application key with only the capabilities required for authorization and listing. The default inventory path must use `listFiles` only; it must not request `writeFiles` or delete capabilities. Treat any future proposal to use `b2_list_parts` as a separate security decision because that API requires `writeFiles`.
 3. Verify the expected bucket identity from trusted configuration, not from request input.
 4. Write inventory snapshot metadata, object references, and quota-state pointer as one atomic D1 operation only after a complete scan.
 5. Preserve the previous successful snapshot on scan failure but mark current inventory unusable/stale for admission; do not replace it with a partial snapshot.
@@ -67,13 +69,15 @@ Use a mock B2 API; no real provider connection is required for these tests:
 - More than 1,000 versions and continuation pair correctness.
 - Hidden versions and hide markers; count retained stored versions, not marker bytes.
 - Multiple versions of the same name remain distinct.
-- Unfinished large uploads with multiple parts and pagination.
-- Unfinished upload with an unmeasurable part list fails closed.
+- No unfinished large uploads: the inventory may proceed to complete.
+- Any unfinished large upload: inventory is degraded and new reservations are blocked without calling `b2_list_parts`.
+- The adapter never calls `b2_list_parts` with a read-only credential and never silently requests `writeFiles`.
 - Duplicate/cyclic continuation tokens fail closed.
 - Mutation during scan or inconsistent verification pass fails closed.
 - 401/403/429/5xx, timeout, malformed JSON, missing fields, unexpected action, and response-size limits fail closed.
 - Deterministic digest independent of page boundaries/order.
-- Class C budget calculation and bounded retries.
+- Per-endpoint transaction budget calculation and bounded retries.
+- Configuration/capability test proves the inventory key is not granted `writeFiles`.
 - No raw provider identifiers, object names, or error bodies in API/UI/log output.
 - No D1 snapshot is marked complete until the full adapter result passes every check.
 

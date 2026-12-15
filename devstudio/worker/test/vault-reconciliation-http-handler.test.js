@@ -78,6 +78,7 @@ function environment({ enabled = "true", limiter = null } = {}) {
   return {
     env: {
       VAULT_RECONCILIATION_ENABLED: enabled,
+      DEVSTUDIO_API_ENABLED: "true",
       VAULT_RECONCILIATION_HMAC_SECRET: SECRET,
       B2_APPLICATION_KEY_ID: "candidate-key-id",
       B2_APPLICATION_KEY: "candidate-application-key",
@@ -111,22 +112,35 @@ test("disabled feature flag leaves handler inert and performs no D1 or rate-limi
   const response = await handleVaultReconciliationRequest({
     request: await signedRequest(), env
   });
-  assert.equal(response.status, 404);
-  assert.deepEqual(await response.json(), { status: "not_found" });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "service_unavailable" });
+  assert.equal(env.DB.calls.length, 0);
+  assert.equal(limitCalls.length, 0);
+});
+
+test("general DevStudio API gate also keeps reconciliation handler inert", async () => {
+  const { env, limitCalls } = environment();
+  env.DEVSTUDIO_API_ENABLED = "false";
+  const response = await handleVaultReconciliationRequest({
+    request: await signedRequest(), env
+  });
+  assert.equal(response.status, 503);
   assert.equal(env.DB.calls.length, 0);
   assert.equal(limitCalls.length, 0);
 });
 
 test("rate limits before HMAC verification and does not reconcile when limited", async () => {
-  const { env, limitCalls } = environment({
-    limiter: { async limit() { return { success: false }; } }
-  });
+  const { env, limitCalls } = environment();
+  env.API_RATE_LIMITER.limit = async ({ key }) => {
+    limitCalls.push(key);
+    return { success: false };
+  };
   const response = await handleVaultReconciliationRequest({
     request: await signedRequest(), env
   });
   assert.equal(response.status, 429);
-  assert.deepEqual(await response.json(), { status: "rate_limited" });
-  assert.equal(limitCalls.length, 0);
+  assert.deepEqual(await response.json(), { error: "rate_limited" });
+  assert.deepEqual(limitCalls, ["vault-reconciliation-auth:ip:203.0.113.10"]);
   assert.equal(env.DB.calls.length, 0);
 });
 
@@ -141,14 +155,12 @@ test("valid signed request runs lease, B2 scan, D1 writer, and release in order"
   assert.deepEqual(await response.json(), {
     status: "complete",
     generation: 12,
-    observed_bytes: 1234,
-    object_count: 4,
     inventory_expires_at: "2026-12-17T13:00:00.000Z"
   });
   assert.deepEqual(events, ["lease", "authorize", "scan", "record", "release"]);
   assert.equal(limitCalls.length, 2);
-  assert.ok(limitCalls.some(key => key.startsWith("vault-reconcile:ip:")));
-  assert.ok(limitCalls.some(key => key.includes("vault-reconcile:principal:")));
+  assert.ok(limitCalls.some(key => key.startsWith("vault-reconciliation-auth:ip:")));
+  assert.ok(limitCalls.some(key => key.includes("vault-reconciliation-run:principal:")));
   assert.equal(env.DB.calls.filter(call => call.type === "batch").length, 1);
 });
 
@@ -164,9 +176,20 @@ test("invalid signature is rejected and never starts a reconciliation", async ()
     dependencies: { orchestrator: orchestratorDependencies(events) }
   });
   assert.equal(response.status, 401);
-  assert.deepEqual(await response.json(), { status: "unauthorized" });
+  assert.deepEqual(await response.json(), { error: "unauthorized" });
   assert.deepEqual(events, []);
   assert.equal(env.DB.calls.filter(call => call.type === "batch").length, 0);
+  assert.equal(env.DB.calls.filter(call => call.type === "first").length, 1);
+});
+
+test("only POST is accepted and the method check precedes feature gates", async () => {
+  const { env } = environment({ enabled: "false" });
+  const response = await handleVaultReconciliationRequest({
+    request: new Request("https://worker.example/internal/vault/reconcile", { method: "GET" }),
+    env
+  });
+  assert.equal(response.status, 405);
+  assert.equal(response.headers.get("allow"), "POST");
 });
 
 test("missing client IP or rate-limit binding fails closed", async () => {

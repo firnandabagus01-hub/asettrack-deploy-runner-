@@ -1,13 +1,14 @@
 import { authenticateVaultReconciliationRequest } from "./vault-reconciliation-request-auth.js";
 import { reconcilePrivateVault } from "./vault-reconciliation-orchestrator.js";
 
-function response(status, payload) {
+function response(status, payload, extraHeaders = {}) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
-      "x-content-type-options": "nosniff"
+      "x-content-type-options": "nosniff",
+      ...extraHeaders
     }
   });
 }
@@ -22,40 +23,43 @@ export async function handleVaultReconciliationRequest({
   dependencies = {}
 }) {
   if (!request || !env || typeof env !== "object")
-    return response(503, { status: "unavailable" });
+    return response(503, { error: "service_unavailable" });
 
-  // This feature flag is intentionally distinct from the general DevStudio API flag.
-  if (env.VAULT_RECONCILIATION_ENABLED !== "true")
-    return response(404, { status: "not_found" });
-
-  if (!env.DB || !env.API_RATE_LIMITER ||
-      typeof env.VAULT_RECONCILIATION_HMAC_SECRET !== "string" ||
-      env.VAULT_RECONCILIATION_HMAC_SECRET.length < 32 ||
-      typeof env.B2_APPLICATION_KEY_ID !== "string" ||
-      typeof env.B2_APPLICATION_KEY !== "string" ||
-      typeof env.B2_EXPECTED_BUCKET_ID !== "string")
-    return response(503, { status: "unavailable" });
+  if (request.method !== "POST")
+    return response(405, { error: "method_not_allowed" }, { allow: "POST" });
 
   const url = new URL(request.url);
-  if (request.method !== "POST" || url.pathname !== "/internal/vault/reconcile" ||
-      url.search || url.hash)
-    return response(404, { status: "not_found" });
+  if (url.pathname !== "/internal/vault/reconcile" || url.search || url.hash)
+    return response(404, { error: "not_found" });
+
+  // The endpoint is inert unless both independent feature gates and all
+  // server-side prerequisites are explicitly configured.
+  if (env.VAULT_RECONCILIATION_ENABLED !== "true" ||
+      env.DEVSTUDIO_API_ENABLED !== "true" ||
+      !env.DB || typeof env.DB.batch !== "function" ||
+      !env.API_RATE_LIMITER || typeof env.API_RATE_LIMITER.limit !== "function" ||
+      typeof env.VAULT_RECONCILIATION_HMAC_SECRET !== "string" ||
+      env.VAULT_RECONCILIATION_HMAC_SECRET.length < 32 ||
+      typeof env.B2_APPLICATION_KEY_ID !== "string" || !env.B2_APPLICATION_KEY_ID ||
+      typeof env.B2_APPLICATION_KEY !== "string" || !env.B2_APPLICATION_KEY ||
+      typeof env.B2_EXPECTED_BUCKET_ID !== "string" ||
+      !/^[a-f0-9]{24}$/i.test(env.B2_EXPECTED_BUCKET_ID))
+    return response(503, { error: "service_unavailable" });
 
   const ip = request.headers.get("cf-connecting-ip");
   if (!ip || ip.length > 64)
-    return response(503, { status: "unavailable" });
+    return response(503, { error: "service_unavailable" });
 
   try {
-    const [ipLimit, principalLimit] = await Promise.all([
-      env.API_RATE_LIMITER.limit({ key: "vault-reconcile:ip:" + ip }),
-      env.API_RATE_LIMITER.limit({ key: "vault-reconcile:principal:devstudio-vault-reconciler" })
-    ]);
-    if (ipLimit?.success === false || principalLimit?.success === false)
-      return response(429, { status: "rate_limited" });
-    if (ipLimit?.success !== true || principalLimit?.success !== true)
-      return response(503, { status: "unavailable" });
+    // Apply an IP limit before HMAC work to bound unauthenticated request cost.
+    const ipLimit = await env.API_RATE_LIMITER.limit({
+      key: "vault-reconciliation-auth:ip:" + ip
+    });
+    if (ipLimit?.success === false)
+      return response(429, { error: "rate_limited" }, { "retry-after": "60" });
+    if (!ipLimit?.success) return response(503, { error: "service_unavailable" });
   } catch {
-    return response(503, { status: "unavailable" });
+    return response(503, { error: "service_unavailable" });
   }
 
   let authentication;
@@ -66,11 +70,22 @@ export async function handleVaultReconciliationRequest({
       db: env.DB
     });
   } catch {
-    return response(401, { status: "unauthorized" });
+    return response(401, { error: "unauthorized" });
   }
   if (!authentication?.authenticated ||
       authentication.principal !== "devstudio-vault-reconciler")
-    return response(401, { status: "unauthorized" });
+    return response(401, { error: "unauthorized" });
+
+  try {
+    const principalLimit = await env.API_RATE_LIMITER.limit({
+      key: "vault-reconciliation-run:principal:" + authentication.principal
+    });
+    if (principalLimit?.success === false)
+      return response(429, { error: "rate_limited" }, { "retry-after": "60" });
+    if (!principalLimit?.success) return response(503, { error: "service_unavailable" });
+  } catch {
+    return response(503, { error: "service_unavailable" });
+  }
 
   let result;
   try {
@@ -88,8 +103,6 @@ export async function handleVaultReconciliationRequest({
     return response(200, {
       status: "complete",
       generation: result.generation,
-      observed_bytes: result.observed_bytes,
-      object_count: result.object_count,
       inventory_expires_at: result.inventory_expires_at
     });
   }

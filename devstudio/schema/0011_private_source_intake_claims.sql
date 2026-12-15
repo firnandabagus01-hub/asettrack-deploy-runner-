@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS source_intake_nonces (
     length(nonce_sha256) = 64 AND nonce_sha256 NOT GLOB '*[^0-9a-f]*'
   ),
   principal TEXT NOT NULL CHECK (principal = 'devstudio-source-intake'),
+  claim_id TEXT NOT NULL UNIQUE,
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   CHECK (expires_at > created_at)

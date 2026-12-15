@@ -49,6 +49,10 @@ function dependencies({
     releaseLease: async args => {
       events.push({ step: "release", args });
       return releaseResult;
+    },
+    recordFailureAudit: async args => {
+      events.push({ step: "audit", args });
+      return true;
     }
   };
 }
@@ -75,7 +79,7 @@ test("degraded provider inventory never reaches the D1 writer and always release
     inventory: { complete: false, status: "degraded/unknown", reason: "unfinished_large_upload_present" }
   });
   const result = await reconcilePrivateVault({ db: {}, env: ENV, dependencies: deps });
-  assert.deepEqual(deps.events.map(item => item.step), ["acquire", "client", "scan", "release"]);
+  assert.deepEqual(deps.events.map(item => item.step), ["acquire", "client", "scan", "release", "audit"]);
   assert.equal(result.status, "degraded");
   assert.equal(result.reason, "unfinished_large_upload_present");
 });
@@ -83,7 +87,7 @@ test("degraded provider inventory never reaches the D1 writer and always release
 test("provider authorization failure keeps quota degraded and releases lease", async () => {
   const deps = dependencies({ clientError: new Error("private-provider-response-body") });
   const result = await reconcilePrivateVault({ db: {}, env: ENV, dependencies: deps });
-  assert.deepEqual(deps.events.map(item => item.step), ["acquire", "client", "release"]);
+  assert.deepEqual(deps.events.map(item => item.step), ["acquire", "client", "release", "audit"]);
   assert.equal(result.status, "degraded");
   assert.equal(result.reason, "reconciliation_failed");
   assert.equal(JSON.stringify(result).includes("private-provider-response-body"), false);
@@ -102,7 +106,7 @@ test("writer cannot publish a generation different from the lease", async () => 
   const result = await reconcilePrivateVault({ db: {}, env: ENV, dependencies: deps });
   assert.equal(result.status, "degraded");
   assert.equal(result.reason, "vault_reconciliation_lease_lost_before_finalize");
-  assert.equal(deps.events.at(-1).step, "release");
+  assert.deepEqual(deps.events.slice(-2).map(item => item.step), ["release", "audit"]);
 });
 
 test("a failed lease release prevents reporting a complete outcome", async () => {

@@ -1,6 +1,6 @@
 # DevStudio provisioning runbook — no-payment Cloudflare Worker, B2 storage, Dropbox backup
 
-Status: a dedicated DevStudio Worker deployment is recorded as active but locked; current runtime readiness and Workers Free/no-payment status must be re-verified. B2 and Dropbox destinations exist. D1 remains unprovisioned.
+Status: a dedicated DevStudio Worker deployment is recorded as active but locked; current runtime readiness and Workers Free/no-payment status must be re-verified. B2 and Dropbox destinations exist. D1 provisioning is prepared behind a manual Free-only workflow; it is not yet created.
 
 ## Account and integration
 - Cloudflare SentinelX integration: `palapa-devstudio-cloudflare-20261215`
@@ -16,7 +16,9 @@ Status: a dedicated DevStudio Worker deployment is recorded as active but locked
 
 ## DevStudio resource names and verified status
 - Dedicated Worker: `palapa-devstudio` — deployment exists (last verified record: 2026-12-14), health status `locked`; do not replace or deploy again until current revision, secret configuration, and no-payment status are checked.
-- D1 database: `palapa-devstudio-meta` — planned, not created.
+- D1 database: `palapa-devstudio-meta` — planned; created only by the guarded workflow after explicit Workers Free/no-billing confirmation.
+- D1 migrations: `devstudio/schema/0001` through `0010`, validated as one ordered SQLite-compatible migration chain in CI.
+- Rate limiter: native Workers Rate Limiting binding `API_RATE_LIMITER`, namespace `20261216011601`, 60 calls per 60 seconds per key; no Durable Object or separately provisioned server.
 - Worker Static Assets bundle — configured in the deployment source; runtime access remains locked pending verified authentication readiness.
 - Cloudflare Pages and Zero Trust Access — not part of the selected design.
 - B2 private bucket: `palapa-devstudio-vault` — exists, private; harmless upload/download/SHA-256 smoke test passed.
@@ -70,10 +72,11 @@ Official references:
 2. Firebase email/password sign-in, Firestore UID allow-list, HMAC session cookie, logout, CSRF, and strict same-origin handling are implemented and covered by automated tests.
 3. Worker-first routing for all static and API paths is configured in `wrangler.toml.example`; CI must verify the Worker bundle and tests. Confirm no unauthenticated request can fetch `index.html` or any asset.
 4. Configure the owner-created GitHub OAuth App and secrets only after CI passes. Deploy only the dedicated Worker after the user explicitly approves; no Pages, Access, DNS, or existing Worker changes.
-5. Create isolated D1 only after confirming no billing is required; apply `devstudio/schema/0001_devstudio_metadata.sql`.
-6. Verify B2 spending controls, alerts, and key scope before any source or automated build data is stored.
-7. Verify Dropbox plan and available space before uploading. `/DevStudio-Backups` already exists; do not recreate it.
-8. Test a harmless sample archive: upload to B2, copy to Dropbox, download both, and verify SHA-256 before any source migration.
+5. Confirm the Cloudflare dashboard shows Workers Free and does not request billing/payment. Then run `.github/workflows/devstudio-provision-d1.yml` on `main` with `PROVISION_DEVSTUDIO_D1_FREE_ONLY` and `WORKERS_FREE_NO_BILLING_CONFIRMED`. The workflow creates/reuses only `palapa-devstudio-meta`, applies the complete ordered migration set, and records the non-secret database ID in the dedicated Worker config. It does not deploy the Worker or enable the API.
+6. The native `API_RATE_LIMITER` binding is configured in both Wrangler configs at 60 calls/60 seconds per key. It becomes active only on a separately approved Worker deployment. Cloudflare documents this binding as approximate per location, not a strict global counter.
+7. Verify B2 spending controls, alerts, and key scope before any source or automated build data is stored.
+8. Verify Dropbox plan and available space before uploading. `/DevStudio-Backups` already exists; do not recreate it.
+9. Test a harmless sample archive: upload to B2, copy to Dropbox, download both, and verify SHA-256 before any source migration.
 
 ## Source and artifact policy
 - D1 stores metadata only; never source code, credentials, APKs, user records, or Firestore exports.
@@ -89,7 +92,8 @@ Official references:
 ## Current execution blockers
 - Cloudflare integration is saved, but zone inventory returns zero zones. Pages/D1 inventory showed no projects/databases and Workers inventory showed two scripts that must not be repurposed.
 - The SentinelX Windows host `SPVLT2` is enrolled but currently offline. No operation can be run against an offline host.
-- No supported connected action currently exposes Cloudflare Worker/D1 provisioning. Do not substitute production Workers or use an unrelated Cloudflare zone.
+- The connected Cloudflare dashboard integration does not expose account-level D1 create/write operations. D1 provisioning is therefore exposed only through a guarded GitHub Actions workflow using the existing `DEVSTUDIO_CLOUDFLARE_API_TOKEN` and `DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID` secrets. The token must have D1 Read and D1 Write permissions; if it does not, the workflow stops without creating a database. Do not paste tokens into chat.
+- Rate limiting uses the native Workers binding and does not require a separate Durable Object namespace.
 - The existing Firebase owner account and Worker SESSION_SECRET require owner-controlled configuration; never ask the user to paste secrets into chat.
 - Firebase Auth/session middleware, automated tests, Worker-first Static Assets configuration, and the modern login/dashboard UI are merged to main. They are not yet deployed; successful CI, Workers Free/no-payment verification, and owner-controlled SESSION_SECRET configuration remain required.
 

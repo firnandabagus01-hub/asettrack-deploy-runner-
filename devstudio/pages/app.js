@@ -54,7 +54,7 @@ function renderBuildRequestForm(panel){
   for(const item of eligible){const option=element("option","",projectLabel(item));option.value=item.slug;project.append(option)}
   const revision=element("select","build-control");
   const target=element("select","build-control");
-  for(const [value,label] of [["website","Website"],["android-group","Android Group"],["infrastructure-check","Infrastructure check"]]){
+  for(const [value,label] of [["website","Website"],["android-group","Android Group"]]){
     const option=element("option","",label);option.value=value;target.append(option);
   }
   const environment=element("select","build-control");

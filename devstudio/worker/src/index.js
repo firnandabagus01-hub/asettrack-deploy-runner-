@@ -426,6 +426,23 @@ async function createProjectJob(request, session, env, config, slug) {
 
 async function listProjectAuditEvents(request, session, env, slug) {
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
+  let cursor = null;
+  const encodedCursor = new URL(request.url).searchParams.get("cursor");
+  if (encodedCursor !== null) {
+    if (!encodedCursor || encodedCursor.length > 512) return json({ error: "invalid_cursor" }, 400);
+    try {
+      const value = decodeJsonPart(encodedCursor);
+      if (!value || typeof value !== "object" || Array.isArray(value) ||
+          Object.keys(value).sort().join(",") !== "created_at,event_id" ||
+          typeof value.created_at !== "string" || value.created_at.length > 40 ||
+          !Number.isFinite(Date.parse(value.created_at)) ||
+          typeof value.event_id !== "string" || !value.event_id || value.event_id.length > 128)
+        return json({ error: "invalid_cursor" }, 400);
+      cursor = value;
+    } catch {
+      return json({ error: "invalid_cursor" }, 400);
+    }
+  }
   if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
   try {
     const ip = request.headers.get("cf-connecting-ip");
@@ -447,18 +464,27 @@ async function listProjectAuditEvents(request, session, env, slug) {
       "INNER JOIN project_memberships m ON m.project_id = p.project_id\n" +
       "INNER JOIN audit_events a ON a.project_id = p.project_id\n" +
       "WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active'\n" +
+      "AND (? IS NULL OR a.created_at < ? OR (a.created_at = ? AND a.event_id < ?))\n" +
       "ORDER BY a.created_at DESC, a.event_id DESC\n" +
-      "LIMIT 50"
-    ).bind(slug, session.uid).all();
+      "LIMIT 51"
+    ).bind(slug, session.uid, cursor?.created_at ?? null, cursor?.created_at ?? null,
+      cursor?.created_at ?? null, cursor?.event_id ?? null).all();
     if (!result || !Array.isArray(result.results)) return unavailable();
-    return json({ events: result.results.map(row => ({
+    const rows = result.results;
+    const hasMore = rows.length > 50;
+    const events = rows.slice(0, 50).map(row => ({
       event_id: row.event_id,
       actor_id: row.actor_id,
       action: row.action,
       resource_type: row.resource_type,
       resource_id: row.resource_id,
       created_at: row.created_at
-    })) });
+    }));
+    const last = events[events.length - 1];
+    const nextCursor = hasMore && last
+      ? base64url(encoder.encode(JSON.stringify({ created_at: last.created_at, event_id: last.event_id })))
+      : null;
+    return json({ events, next_cursor: nextCursor });
   } catch {
     return unavailable();
   }

@@ -1,6 +1,6 @@
 # Private source vault container
 
-Status: prepared adapter and admission schema; not connected, not writable, and not accepting source archives.
+Status: adapter, candidate D1 claims, and protected intake route are prepared. The route is registered but independently source-code locked; no provider is connected, no source upload is accepted, and no source archive has been stored.
 
 ## Container boundary
 - Dedicated Backblaze B2 private bucket and dedicated application key; do not reuse the read-only inventory credential.
@@ -9,7 +9,7 @@ Status: prepared adapter and admission schema; not connected, not writable, and 
 - A deterministic revision claim and unique object keys must be reserved in D1 before provider writes. Concurrent duplicate revision IDs must fail before upload; a failed upload remains reserved for safe reconciliation and is never silently overwritten.
 
 ## Intake and immutable identity
-- Maximum archive: 50 MiB; ZIP only; exact manifest schema and allowed targets only.
+- Maximum archive: 50 MiB; ZIP only; exact manifest schema and allowed targets only. The manifest is limited to 8 KiB and is transported separately from the archive body.
 - HMAC binds method, path, timestamp, nonce, archive digest, manifest digest, and content length; five-minute clock window.
 - Nonce claims are single-use and stored in D1. Revision claims are append-only identities.
 - The manifest is stored as exact bytes; its digest is never calculated from reserialized JSON.

@@ -34,7 +34,7 @@ function makeDb(changes = [1, 1]) {
   };
 }
 
-async function submit(environment, db, overrides = {}) {
+async function submit(environment, db, overrides = {}, target = "website") {
   const cookie = await sessionCookie();
   const request = new Request(ORIGIN + "/api/v1/projects/asettrack-dev/jobs", {
     method: "POST",
@@ -45,7 +45,7 @@ async function submit(environment, db, overrides = {}) {
       "content-type": "application/json",
       "cf-connecting-ip": "192.0.2.90"
     },
-    body: JSON.stringify({ revision_id: "revision-verified-001", target: "website", environment })
+    body: JSON.stringify({ revision_id: "revision-verified-001", target, environment })
   });
   const env = {
     APP_ORIGIN: ORIGIN,
@@ -64,9 +64,10 @@ async function submit(environment, db, overrides = {}) {
 }
 
 test("Development and Staging accept only verified revisions and remain queued without dispatch", async () => {
-  for (const environment of ["development", "staging"]) {
+  for (const target of ["website", "android-group"]) {
+   for (const environment of ["development", "staging"]) {
     const db = makeDb();
-    const response = await submit(environment, db);
+    const response = await submit(environment, db, {}, target);
     assert.equal(response.status, 202, environment);
     const result = await response.json();
     assert.equal(result.job.environment, environment);
@@ -76,8 +77,9 @@ test("Development and Staging accept only verified revisions and remain queued w
     assert.match(db.statements[0].sql, /v.source_sha256 = r.source_sha256 AND v.manifest_sha256 = r.manifest_sha256/);
     assert.match(db.statements[1].sql, /build.requested/);
     assert.deepEqual(db.statements[0].values.slice(1), [
-      "website", UID, UID, "revision-verified-001", environment, "asettrack-dev"
+      target, UID, UID, "revision-verified-001", environment, "asettrack-dev"
     ]);
+   }
   }
 });
 

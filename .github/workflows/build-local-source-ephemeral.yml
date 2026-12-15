@@ -130,8 +130,11 @@ jobs:
           missing = sorted(required - capabilities)
           if missing:
               raise SystemExit("B2 key lacks required least-privilege capabilities: " + ", ".join(missing))
+          # namePrefix is a non-secret authorization boundary; print it for diagnosis without exposing credentials.
+          print("B2 authorized namePrefix: " + repr(name_prefix))
+          print("B2 requested backup object prefix: " + repr(object_key))
           if name_prefix and not object_key.startswith(name_prefix):
-              raise SystemExit("B2 key namePrefix does not permit the fixed backup object path.")
+              raise SystemExit("B2 key namePrefix does not permit the fixed backup object path; see sanitized prefix diagnostic above.")
 
           actual = hashlib.sha256(bundle.read_bytes()).hexdigest()
           if actual != expected:

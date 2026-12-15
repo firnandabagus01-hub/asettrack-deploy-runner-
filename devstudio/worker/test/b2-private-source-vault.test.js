@@ -137,7 +137,7 @@ test("B2 private source adapter rejects duplicate, oversized, and corrupt object
 
   const oversized = fakeProvider({ listedSize: 4096 });
   const oversizedVault = await createB2PrivateSourceVault({ ...config, fetchImpl: oversized.fetchImpl });
-  await assert.rejects(() => oversizedVault.getImmutable({
+  await assert.rejects(async () => oversizedVault.getImmutable({
     objectName: "devstudio/source/rev/source.zip", expectedSha256: await digest(oversized.archive),
     maximumBytes: 100
   }), /b2_source_object_not_unique_or_size_rejected/);

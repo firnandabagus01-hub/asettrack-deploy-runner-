@@ -7,6 +7,7 @@ on:
       - ".github/workflows/devstudio-*.yml"
       - ".github/workflows/deploy-devstudio-cloudflare.yml"
       - ".github/workflows/validate-public-runner-migration.yml"
+      - ".github/workflows/validate-palapa-main-public.yml"
   push:
     branches:
       - devstudio-foundation

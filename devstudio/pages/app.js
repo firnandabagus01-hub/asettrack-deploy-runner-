@@ -68,7 +68,9 @@ function renderWorkspaceData(){
   const allJobs=[...workspaceState.jobs.values()].flat();
   const allRevisions=[...workspaceState.revisions.values()].flat();
   const allEvents=[...workspaceState.events.values()].flat();
+  const metricCards=document.querySelectorAll(".metrics article");
   const metricValues=document.querySelectorAll(".metrics article b");
+  if(metricCards[1]){const label=metricCards[1].querySelector("small");const detail=metricCards[1].querySelector("p");if(label)label.textContent="REGISTERED REVISIONS";if(detail)detail.textContent="Metadata SHA-256 terdaftar"}
   if(metricValues[0])metricValues[0].textContent=String(projects.length).padStart(2,"0");
   if(metricValues[1])metricValues[1].textContent=String(allRevisions.length).padStart(2,"0");
   if(metricValues[2])metricValues[2].textContent=String(allJobs.filter(job=>["queued","running"].includes(job.status)).length).padStart(2,"0");

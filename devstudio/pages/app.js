@@ -8,7 +8,7 @@ function navigate(page){if(!titles[page])page="dashboard";views.forEach(v=>{cons
 async function loadSession(){try{const response=await fetch("/whoami",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});if(!response.ok)throw Error("NO_SESSION");const data=await response.json();if(!data.authenticated||!data.csrf_token||!data.expires_at)throw Error("INVALID_SESSION");session=data;const email=String(data.email||"Akun PALAPA");$("email").textContent=email;$("avatar").textContent=(email[0]||"P").toUpperCase();$("role").textContent=String(data.role||"viewer").replaceAll("_"," ");$("today").textContent=new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());expiry=setTimeout(()=>{toast("Sesi berakhir. Silakan masuk kembali.");setTimeout(()=>location.replace("/login"),850)},Math.max(0,data.expires_at*1000-Date.now()));const page=location.hash.slice(1);navigate(titles[page]?page:"dashboard");loadWorkspaceData()}catch{location.replace("/login")}}
 async function logout(){const button=$("logout");if(!session)return location.replace("/login");button.disabled=true;try{const response=await fetch("/logout",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"x-csrf-token":session.csrf_token}});if(!response.ok)throw Error("LOGOUT_FAILED");clearTimeout(expiry);session=null;location.replace("/login")}catch{button.disabled=false;toast("Tidak dapat mengakhiri sesi. Periksa koneksi lalu coba kembali.")}}
 
-const workspaceState={projects:[],jobs:new Map(),revisions:new Map(),events:new Map(),api:"pending"};
+const workspaceState={projects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),api:"pending"};
 function element(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=String(text);return node}
 function workspacePanel(view,title,description){
   const section=document.querySelector('[data-view="'+view+'"]');if(!section)return null;
@@ -128,11 +128,25 @@ async function loadWorkspaceData(){
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/revisions"),
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/audit-events")
       ]);
-      jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[]});
+      jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[],nextCursor:events.next_cursor||null});
     }
-    for(const item of jobsResults){workspaceState.jobs.set(item.project.slug,item.jobs);workspaceState.revisions.set(item.project.slug,item.revisions);workspaceState.events.set(item.project.slug,item.events)}
+    for(const item of jobsResults){workspaceState.jobs.set(item.project.slug,item.jobs);workspaceState.revisions.set(item.project.slug,item.revisions);workspaceState.events.set(item.project.slug,item.events);workspaceState.eventCursors.set(item.project.slug,item.nextCursor)}
     workspaceState.api="ready";renderWorkspaceData();
   }catch(error){renderWorkspaceFailure(error)}
+}
+async function loadMoreAuditEvents(){
+  const projects=workspaceState.projects.slice(0,5).filter(project=>workspaceState.eventCursors.get(project.slug));
+  if(!projects.length)return;
+  try{
+    for(const project of projects){
+      const cursor=workspaceState.eventCursors.get(project.slug);
+      const page=await apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/audit-events?cursor="+encodeURIComponent(cursor));
+      const current=workspaceState.events.get(project.slug)||[];
+      workspaceState.events.set(project.slug,current.concat(page.events||[]));
+      workspaceState.eventCursors.set(project.slug,page.next_cursor||null);
+    }
+    renderWorkspaceData();
+  }catch(error){toast(apiFailureMessage(error))}
 }
 function renderWorkspaceData(){
   const projects=workspaceState.projects;
@@ -160,6 +174,12 @@ function renderWorkspaceData(){
   const eventRows=allEvents.map(event=>({title:event.action+" ? "+event.resource_type,detail:event.actor_id+" ? "+event.resource_id+" ? "+dateLabel(event.created_at)}));
   const activityPanel=workspacePanel("activity","Audit events","Catatan audit dibatasi ke anggota proyek dan metadata yang telah diminimalkan.");
   appendRows(activityPanel,eventRows,"Belum ada event audit untuk proyek yang dapat diakses.");
+  if([...workspaceState.eventCursors.values()].some(Boolean)){
+    const more=element("button","button-secondary","Muat aktivitas sebelumnya");
+    more.type="button";
+    more.addEventListener("click",async()=>{more.disabled=true;more.textContent="Memuat…";await loadMoreAuditEvents()});
+    activityPanel.append(more);
+  }
   const backup=workspacePanel("backup","Status kesiapan backup","Tidak ada operasi upload atau restore yang dijalankan dari dashboard.");
   appendRows(backup,[{title:"B2 primary vault ? menunggu verifikasi biaya",detail:"Smoke test objek uji saja; source belum diunggah."},{title:"Dropbox secondary ? kuota belum diverifikasi",detail:"Tidak ada payload backup yang dikirim."},{title:"Restore ? hanya ke direktori kosong baru",detail:"Butuh review independen dan checksum cocok."}],"");
 }

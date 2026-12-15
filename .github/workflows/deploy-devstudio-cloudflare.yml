@@ -94,7 +94,7 @@ jobs:
             echo "::error::Login page CSP nonce is missing or mismatched."
             exit 1
           fi
-          if grep -Eiq 'script-src.*unsafe-inline' "$tmp/login.headers"; then
+          if grep -Eiq '(^|;[[:space:]]*)script-src[[:space:]][^;]*unsafe-inline([[:space:];]|$)' "$tmp/login.headers"; then
             echo "::error::Login CSP must not allow unsafe-inline scripts."
             exit 1
           fi

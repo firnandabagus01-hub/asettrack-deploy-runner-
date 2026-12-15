@@ -16,7 +16,7 @@ const lease = {
   run_id: "run-41",
   generation: 42,
   owner: "trusted-reconciler",
-  expires_at: "2026-12-15T12:30:00.000Z"
+  expires_at: "2026-12-17T12:30:00.000Z"
 };
 
 function fakeDb({ failBatchAt = -1, superseded = false, leaseLostAt = -1 } = {}) {

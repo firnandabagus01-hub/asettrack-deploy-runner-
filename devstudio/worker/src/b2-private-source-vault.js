@@ -57,7 +57,7 @@ async function digestHex(algorithm, bytes) {
 function safeObjectName(value, prefix) {
   if (typeof value !== "string" || !value.startsWith(prefix) ||
       value.length > 512 || value.includes("..") || value.startsWith("/") ||
-      !/^[A-Za-z0-9/_-]+$/.test(value)) throw new TypeError("b2_source_object_name_rejected");
+      !/^[A-Za-z0-9/_.-]+$/.test(value)) throw new TypeError("b2_source_object_name_rejected");
   return value;
 }
 

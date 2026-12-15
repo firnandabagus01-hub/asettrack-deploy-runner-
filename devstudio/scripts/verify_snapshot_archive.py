@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Verify an immutable DevStudio source archive against its external manifest.
-
-This is an offline integrity check. A passing result does not establish trusted
-provenance or create a database attestation; only a trusted vault verifier may do that.
-"""
+"""Verify deterministic paired source archive integrity, not trusted provenance."""
 import argparse
 import hashlib
 import json
@@ -18,6 +14,13 @@ MAX_FILES = 20000
 MAX_FILE_BYTES = 512 * 1024 * 1024
 MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
 HEX = re.compile(r"^[0-9a-f]{64}$")
+COMMIT = re.compile(r"^[0-9a-f]{40,64}$")
+EXPECTED_EXCLUSION_POLICY = [
+    "generated/cache directories: .git,.gradle,.idea,.next,.nuxt,.pytest_cache,.venv,__pycache__,build,coverage,dist,node_modules,out,target,vendor",
+    "local build and Firebase client provisioning files: GoogleService-Info.plist,google-services.json,local.properties",
+    "environment, credential and signing-key suffixes: .asc,.env,.jks,.key,.keystore,.mobileprovision,.p12,.pem,.pfx",
+    "credential-like JSON names: service-account*, *credentials*, *secret*",
+]
 
 
 class SnapshotVerificationError(Exception):
@@ -55,7 +58,8 @@ def verify_snapshot(archive_path, manifest_path, expected_project=None, expected
         manifest = json.loads(raw)
     except (UnicodeDecodeError, json.JSONDecodeError):
         fail("manifest_invalid_json")
-    required = {"format_version", "project_id", "revision_id", "created_at", "archive_sha256", "files"}
+    required = {"format_version", "project_id", "revision_id", "created_at", "archive_sha256",
+                "source_identity", "exclusions", "files"}
     if not isinstance(manifest, dict) or set(manifest) != required:
         fail("manifest_schema_invalid")
     if manifest["format_version"] != 1:
@@ -68,6 +72,23 @@ def verify_snapshot(archive_path, manifest_path, expected_project=None, expected
         fail("project_identity_mismatch")
     if expected_revision is not None and manifest["revision_id"] != expected_revision:
         fail("revision_identity_mismatch")
+    identity = manifest["source_identity"]
+    if not isinstance(identity, dict) or set(identity) != {"android", "website"}:
+        fail("source_identity_invalid")
+    for target in ("android", "website"):
+        item = identity[target]
+        if not isinstance(item, dict) or set(item) != {"commit", "tree_sha256"}:
+            fail("source_identity_invalid")
+        commit = item["commit"]
+        if commit is not None and (not isinstance(commit, str) or not COMMIT.fullmatch(commit)):
+            fail("source_commit_invalid")
+        if not isinstance(item["tree_sha256"], str) or not HEX.fullmatch(item["tree_sha256"]):
+            fail("source_tree_hash_invalid")
+    exclusions = manifest["exclusions"]
+    if (not isinstance(exclusions, dict) or set(exclusions) != {"policy_version", "rules"}
+            or exclusions["policy_version"] != 1
+            or exclusions["rules"] != EXPECTED_EXCLUSION_POLICY):
+        fail("exclusion_policy_invalid")
     archive_hash = manifest["archive_sha256"]
     if not isinstance(archive_hash, str) or not HEX.fullmatch(archive_hash):
         fail("archive_hash_invalid")
@@ -83,10 +104,14 @@ def verify_snapshot(archive_path, manifest_path, expected_project=None, expected
         fail("manifest_file_count_invalid")
     expected = {}
     total = 0
+    targets = set()
     for entry in entries:
         if not isinstance(entry, dict) or set(entry) != {"path", "size", "sha256"}:
             fail("manifest_entry_invalid")
         rel = safe_path(entry["path"])
+        if len(rel.parts) < 2 or rel.parts[0] not in ("android", "website"):
+            fail("paired_source_path_invalid")
+        targets.add(rel.parts[0])
         key = rel.as_posix().casefold()
         if key in expected:
             fail("duplicate_or_case_collision")
@@ -100,6 +125,8 @@ def verify_snapshot(archive_path, manifest_path, expected_project=None, expected
         if total > MAX_TOTAL_BYTES:
             fail("snapshot_too_large")
         expected[key] = (rel.as_posix(), size, file_hash)
+    if targets != {"android", "website"}:
+        fail("paired_source_tree_missing")
 
     actual = set()
     try:
@@ -149,6 +176,8 @@ def verify_snapshot(archive_path, manifest_path, expected_project=None, expected
         "files_verified": len(actual),
         "bytes_verified": total,
         "archive_sha256": archive_hash,
+        "android_tree_sha256": identity["android"]["tree_sha256"],
+        "website_tree_sha256": identity["website"]["tree_sha256"],
         "verified": True,
         "provenance": "integrity_only_not_attested",
     }

@@ -32,3 +32,12 @@ test("dashboard bounds per-project API fan-out and labels source metadata accura
   assert.match(app,/workspaceState\.projects\.slice\(0,5\)/);
   assert.match(app,/REGISTERED REVISIONS/);
 });
+
+
+test("Activity Log UI supports bounded cursor pagination without injecting API content",()=>{
+  assert.match(app,/eventCursors/);
+  assert.match(app,/next_cursor/);
+  assert.match(app,/audit-events\\?cursor=/);
+  assert.match(app,/Muat aktivitas sebelumnya/);
+  assert.match(app,/node\\.textContent=String\\(text\\)/);
+});

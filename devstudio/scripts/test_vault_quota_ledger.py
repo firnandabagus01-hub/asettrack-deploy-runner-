@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SQLite acceptance tests for candidate DevStudio vault quota ledger migration."""
+"""SQLite acceptance tests for candidate DevStudio vault quota ledger migrations."""
 from pathlib import Path
 import sqlite3
 
@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE_SCHEMA = ROOT / "schema" / "0001_devstudio_metadata.sql"
 GUARDS = ROOT / "schema" / "0002_operational_guards.sql"
 MIGRATION = ROOT / "schema" / "0005_atomic_vault_quota_ledger.sql"
+FINALIZATION = ROOT / "schema" / "0006_staged_vault_inventory_finalization.sql"
 GIB = 1024 ** 3
 CAP = 8 * GIB
 NOW = "2026-12-15T12:00:00.000Z"
@@ -27,7 +28,7 @@ def add_inventory(db, generation, objects, digest=None, expires=FUTURE):
     db.execute(
         """INSERT INTO vault_inventory_snapshots
            (generation,observed_bytes,object_count,inventory_sha256,complete,recorded_by)
-           VALUES(?,?,?,?,1,'test-reconciler')""",
+           VALUES(?,?,?,?,0,'test-reconciler')""",
         (generation, observed, len(objects), digest),
     )
     for object_hash, size in objects:
@@ -35,6 +36,7 @@ def add_inventory(db, generation, objects, digest=None, expires=FUTURE):
             "INSERT INTO vault_inventory_objects(generation,object_ref_sha256,stored_bytes) VALUES(?,?,?)",
             (generation, object_hash, size),
         )
+    db.execute("UPDATE vault_inventory_snapshots SET complete=1 WHERE generation=?", (generation,))
     db.execute(
         """UPDATE vault_quota_state
            SET observed_bytes=?,inventory_generation=?,inventory_sha256=?,
@@ -61,6 +63,34 @@ def main():
     db.executescript(GUARDS.read_text(encoding="utf-8"))
     db.execute("INSERT INTO projects(project_id,slug,display_name) VALUES('p1','p1','Test Project')")
     db.executescript(MIGRATION.read_text(encoding="utf-8"))
+    db.executescript(FINALIZATION.read_text(encoding="utf-8"))
+
+    # Incomplete generations can be assembled, but cannot become authoritative early.
+    rejected(db, """INSERT INTO vault_inventory_snapshots
+        (generation,observed_bytes,object_count,inventory_sha256,complete,recorded_by)
+        VALUES(99,0,0,?,1,'test')""", ("9" * 64,), "direct complete inventory insertion")
+    db.execute(
+        """INSERT INTO vault_inventory_snapshots
+           (generation,observed_bytes,object_count,inventory_sha256,complete,recorded_by)
+           VALUES(99,10,2,?,0,'test')""", ("9" * 64,)
+    )
+    rejected(db, "UPDATE vault_inventory_snapshots SET complete=1 WHERE generation=99",
+             label="finalize inventory with missing objects")
+    db.execute(
+        "INSERT INTO vault_inventory_objects(generation,object_ref_sha256,stored_bytes) VALUES(99,?,10)",
+        ("8" * 64,)
+    )
+    rejected(db, "UPDATE vault_inventory_snapshots SET complete=1 WHERE generation=99",
+             label="finalize inventory with incorrect object count")
+    db.execute(
+        "INSERT INTO vault_inventory_objects(generation,object_ref_sha256,stored_bytes) VALUES(99,?,0)",
+        ("7" * 64,)
+    )
+    db.execute("UPDATE vault_inventory_snapshots SET complete=1 WHERE generation=99")
+    rejected(db, "UPDATE vault_inventory_snapshots SET observed_bytes=0 WHERE generation=99",
+             label="mutate finalized inventory")
+    rejected(db, "UPDATE vault_inventory_snapshots SET complete=0 WHERE generation=99",
+             label="unfinalize inventory")
 
     # Unknown, missing, stale, or degraded inventory must fail closed.
     rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,project_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('x','p1','x',?,1,1,'test')", ("a" * 64,), "reservation without inventory")
@@ -103,7 +133,6 @@ def main():
     rejected(db, "DELETE FROM vault_upload_reservations WHERE reservation_id='r1'", label="reservation deletion")
 
     # Exact 8 GiB admission succeeds; one byte above the cap is rejected.
-    db.execute("DELETE FROM vault_upload_reservations WHERE 0")  # no-op; trigger preserves history
     add_inventory(db, 4, [("c" * 64, 7 * GIB)])
     reserve(db, "r3", "d" * 64, 1 * GIB, generation=4)
     assert db.execute("SELECT observed_bytes+reserved_bytes FROM vault_quota_state").fetchone()[0] == CAP
@@ -123,6 +152,7 @@ def main():
     rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,project_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r6','p1','idem-r6',?,1,4,'test')", ("1" * 64,), "reservation with stale inventory")
 
     db.close()
+    print("PASS: incomplete inventory remains invisible until exact one-time finalization")
     print("PASS: unknown/degraded/stale inventory fails closed")
     print("PASS: atomic reservation counter blocks aggregate over-cap admission")
     print("PASS: idempotency and immutable reservation identity")

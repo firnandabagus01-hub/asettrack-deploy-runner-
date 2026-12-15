@@ -106,9 +106,11 @@ export async function recordVaultInventoryToD1({
   const publishQuota = db.prepare(
     "UPDATE vault_quota_state SET observed_bytes=?,inventory_generation=?,inventory_sha256=?," +
     "inventory_completed_at=?,inventory_expires_at=?,inventory_status='complete' " +
-    "WHERE singleton_id=1"
-  ).bind(inventory.observed_bytes, generation, inventory.inventory_sha256, completedAt, expiresAt);
-  assertBatchSuccess(await db.batch([finalize, publishQuota]));
+    "WHERE singleton_id=1 AND (inventory_generation IS NULL OR inventory_generation < ?)"
+  ).bind(inventory.observed_bytes, generation, inventory.inventory_sha256, completedAt, expiresAt, generation);
+  const finalResults = await db.batch([finalize, publishQuota]);
+  assertBatchSuccess(finalResults);
+  if (finalResults[1]?.meta?.changes !== 1) throw new Error("inventory_generation_superseded");
 
   return {
     generation,

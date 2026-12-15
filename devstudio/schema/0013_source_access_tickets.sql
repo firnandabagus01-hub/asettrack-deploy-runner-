@@ -43,7 +43,7 @@ CREATE INDEX IF NOT EXISTS idx_source_access_tickets_expiry
 CREATE INDEX IF NOT EXISTS idx_source_access_tickets_claim
   ON source_access_tickets(claim_id, ticket_kind, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_source_access_tickets_run_kind
-  ON source_access_tickets(run_id, run_attempt, claim_id, ticket_kind);
+  ON source_access_tickets(run_id, run_attempt, ticket_kind);
 
 CREATE TRIGGER IF NOT EXISTS source_access_ticket_admission_guard
 BEFORE INSERT ON source_access_tickets

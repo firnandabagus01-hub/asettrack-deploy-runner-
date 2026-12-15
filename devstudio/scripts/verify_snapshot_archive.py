@@ -118,7 +118,8 @@ def verify_snapshot(archive_path, manifest_path, expected_project=None, expected
                 if key not in expected:
                     fail("archive_unlisted_file")
                 mode = (info.external_attr >> 16) & 0xFFFF
-                if stat.S_ISLNK(mode) or (mode and not (stat.S_ISREG(mode))):
+                file_type = stat.S_IFMT(mode)
+                if stat.S_ISLNK(mode) or file_type not in (0, stat.S_IFREG):
                     fail("archive_non_regular_file")
                 expected_path, expected_size, expected_hash = expected[key]
                 if rel.as_posix() != expected_path:

@@ -75,21 +75,86 @@ test("audit events are membership-scoped and exclude arbitrary details_json", as
   }), apiEnv(DB, rate.API_RATE_LIMITER));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.deepEqual(values, ["palapa", UID]);
+  assert.deepEqual(values, ["palapa", UID, null, null, null, null]);
   assert.match(sql, /INNER JOIN project_memberships/);
   assert.match(sql, /INNER JOIN audit_events a ON a\.project_id = p\.project_id/);
   assert.match(sql, /m\.user_id = \?/);
   assert.match(sql, /p\.status = 'active'/);
-  assert.match(sql, /LIMIT 50/);
+  assert.match(sql, /LIMIT 51/);
+  assert.match(sql, /a\.created_at < \?/);
+  assert.match(sql, /a\.event_id < \?/);
   assert.doesNotMatch(sql, /details_json/);
   assert.deepEqual(rate.keys, ["project-audit:uid:" + UID, "project-audit:ip:192.0.2.44"]);
   const body = await response.json();
   assert.deepEqual(body, { events: [{
     event_id: "evt-9", actor_id: "actor-2", action: "revision.created",
     resource_type: "revision", resource_id: "rev-2", created_at: "2026-12-15T10:00:00.000Z"
-  }] });
+  }], next_cursor: null });
   assert.doesNotMatch(JSON.stringify(body), /must-not-leak|secret/);
 });
+test("audit events return a stable opaque cursor and bind it to the next page", async () => {
+  const cookie = await sessionCookie();
+  const rows = Array.from({ length: 51 }, (_, index) => ({
+    event_id: "evt-" + String(100 - index).padStart(3, "0"),
+    actor_id: "actor", action: "asset.updated", resource_type: "asset",
+    resource_id: "asset-" + index,
+    created_at: "2026-12-15T10:" + String(59 - Math.floor(index / 60)).padStart(2, "0") + ":" +
+      String(59 - (index % 60)).padStart(2, "0") + ".000Z"
+  }));
+  let firstBindings = [];
+  const DB = { prepare(sql) {
+    assert.match(sql, /LIMIT 51/);
+    return { bind(...values) {
+      firstBindings = values;
+      return { async all() { return { results: rows }; } };
+    } };
+  } };
+  const response = await worker.fetch(req("/api/v1/projects/palapa/audit-events", {
+    headers: { cookie, "cf-connecting-ip": "192.0.2.49" }
+  }), apiEnv(DB, limiter().API_RATE_LIMITER));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.events.length, 50);
+  assert.equal(typeof body.next_cursor, "string");
+  assert.deepEqual(firstBindings, ["palapa", UID, null, null, null, null]);
+  const decoded = JSON.parse(Buffer.from(body.next_cursor, "base64url").toString("utf8"));
+  assert.deepEqual(decoded, {
+    created_at: body.events[49].created_at,
+    event_id: body.events[49].event_id
+  });
+
+  let secondBindings = [];
+  const secondDb = { prepare() { return { bind(...values) {
+    secondBindings = values;
+    return { async all() { return { results: [] }; } };
+  } }; } };
+  const second = await worker.fetch(req("/api/v1/projects/palapa/audit-events?cursor=" +
+    encodeURIComponent(body.next_cursor), {
+      headers: { cookie, "cf-connecting-ip": "192.0.2.50" }
+    }), apiEnv(secondDb, limiter().API_RATE_LIMITER));
+  assert.equal(second.status, 200);
+  assert.deepEqual(secondBindings, [
+    "palapa", UID, decoded.created_at, decoded.created_at, decoded.created_at, decoded.event_id
+  ]);
+  assert.deepEqual(await second.json(), { events: [], next_cursor: null });
+});
+
+test("audit events reject malformed and oversized cursors before querying D1", async () => {
+  const cookie = await sessionCookie();
+  const DB = { prepare() { throw new Error("D1 must not run for an invalid cursor"); } };
+  const rate = limiter();
+  const malformed = await worker.fetch(req("/api/v1/projects/palapa/audit-events?cursor=not-base64", {
+    headers: { cookie, "cf-connecting-ip": "192.0.2.51" }
+  }), apiEnv(DB, rate.API_RATE_LIMITER));
+  assert.equal(malformed.status, 400);
+  assert.deepEqual(await malformed.json(), { error: "invalid_cursor" });
+  const oversized = await worker.fetch(req("/api/v1/projects/palapa/audit-events?cursor=" + "a".repeat(513), {
+    headers: { cookie, "cf-connecting-ip": "192.0.2.52" }
+  }), apiEnv(DB, rate.API_RATE_LIMITER));
+  assert.equal(oversized.status, 400);
+  assert.deepEqual(await oversized.json(), { error: "invalid_cursor" });
+});
+
 
 test("audit events do not reveal projects without membership", async () => {
   const cookie = await sessionCookie();
@@ -97,7 +162,7 @@ test("audit events do not reveal projects without membership", async () => {
     headers: { cookie, "cf-connecting-ip": "192.0.2.45" }
   }), apiEnv(emptyDb(), limiter().API_RATE_LIMITER));
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { events: [] });
+  assert.deepEqual(await response.json(), { events: [], next_cursor: null });
 });
 
 test("audit events reject invalid slugs and non-GET methods", async () => {

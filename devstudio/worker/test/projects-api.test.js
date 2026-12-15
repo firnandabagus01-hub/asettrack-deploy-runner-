@@ -160,7 +160,7 @@ test("project revisions are scoped to the authenticated membership and hide stor
   assert.deepEqual(bound, ["asettrack-dev", UID]);
   assert.match(statement, /INNER JOIN project_memberships/);
   assert.match(statement, /LEFT JOIN revision_verifications v/);
-  assert.match(statement, /v\\.source_sha256 = r\\.source_sha256 AND v\\.manifest_sha256 = r\\.manifest_sha256/);
+  assert.match(statement, /v\.source_sha256 = r\.source_sha256 AND v\.manifest_sha256 = r\.manifest_sha256/);
   assert.match(statement, /m\.user_id = \?/);
   assert.match(statement, /p\.status = 'active'/);
   assert.match(statement, /LIMIT 50/);

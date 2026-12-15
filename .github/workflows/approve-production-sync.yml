@@ -59,6 +59,7 @@ jobs:
           printf '%s\n' "$JOBS" | grep -Fx $'website-worker-emulator-and-browser-tests\tsuccess' >/dev/null
           printf '%s\n' "$JOBS" | grep -Fx $'android-release-compile-unit-tests-and-lint\tsuccess' >/dev/null
           printf '%s\n' "$JOBS" | grep -Fx $'Validate production and runner workflow syntax\tsuccess' >/dev/null
+          printf '%s\n' "$JOBS" | grep -Fx $'Verify exact current monorepo source\tsuccess' >/dev/null
 
           CURRENT_MAIN="$(gh api repos/firnandabagus01-hub/Palapa-Production-Work/commits/main --jq .sha)"
           test "$CURRENT_MAIN" = "$SOURCE_SHA" || {

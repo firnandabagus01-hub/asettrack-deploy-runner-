@@ -25,8 +25,8 @@ assert "devstudio/scripts/verify_source_bundle.py" in text
 assert "/internal/runner/tickets" in text
 assert "/internal/runner/source-bundle" in text
 assert "/internal/runner/verification-report" in text
-assert \"::add-mask::${OIDC_TOKEN}\" in text
-assert \"::add-mask::${SOURCE_TICKET}\" in text
+assert '::add-mask::${OIDC_TOKEN}' in text
+assert '::add-mask::${SOURCE_TICKET}' in text
 assert "trap 'rm -rf \"$WORKDIR\"' EXIT" in text
 assert "set -euo pipefail" in text
 assert "set -x" not in text

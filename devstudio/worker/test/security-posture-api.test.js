@@ -52,7 +52,7 @@ test("security posture returns only coarse readiness states and no secret values
   }), env({
     DEVSTUDIO_API_ENABLED: "false",
     DB: { marker: "private-database-binding" },
-    SESSION_SECRET: "this-secret-must-never-be-returned",
+    SESSION_SECRET: SECRET,
     API_RATE_LIMITER: rate.API_RATE_LIMITER
   }));
   assert.equal(response.status, 200);
@@ -70,7 +70,7 @@ test("security posture returns only coarse readiness states and no secret values
     { id: "free_tier_confirmation", status: "owner_confirmation_required" },
     { id: "production", status: "locked" }
   ]);
-  assert.doesNotMatch(JSON.stringify(body), /this-secret|private-database-binding|SESSION_SECRET/);
+  assert.doesNotMatch(JSON.stringify(body), /test-session-secret|private-database-binding|SESSION_SECRET/);
 });
 
 test("security posture reports unconfigured metadata without pretending it is ready", async () => {

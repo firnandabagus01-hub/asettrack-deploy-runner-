@@ -79,6 +79,18 @@ def main():
             raise AssertionError("accepted symlink in snapshot")
         (root / "link").unlink()
 
+        # A symlink supplied as the manifest must be rejected before resolve(),
+        # otherwise Path.resolve() hides the fact that the caller used a link.
+        manifest_link = root / "manifest-link.json"
+        manifest_link.symlink_to(manifest_path)
+        try:
+            verify(manifest_link, root)
+        except VerificationError as exc:
+            assert str(exc) == "manifest_symlink_not_allowed"
+        else:
+            raise AssertionError("accepted symlink supplied as manifest")
+        manifest_link.unlink()
+
     print("PASS: immutable file hashes and sizes verified")
     print("PASS: traversal, drive paths, duplicate and case-collision rejected")
     print("PASS: tampering, missing and unlisted files rejected")

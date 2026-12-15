@@ -392,6 +392,9 @@ async function createProjectJob(request, session, env, config, slug) {
        FROM projects p
        INNER JOIN project_memberships m ON m.project_id = p.project_id AND m.user_id = ?
        INNER JOIN revisions r ON r.project_id = p.project_id AND r.revision_id = ?
+       INNER JOIN revision_verifications v
+         ON v.project_id = r.project_id AND v.revision_id = r.revision_id
+        AND v.source_sha256 = r.source_sha256 AND v.manifest_sha256 = r.manifest_sha256
        INNER JOIN environments e ON e.project_id = p.project_id AND e.name = ?
        WHERE p.slug = ? AND p.status = 'active' AND m.role IN ('operator','admin')`
     ).bind(jobId, body.target, session.uid, session.uid, body.revision_id, body.environment, slug);

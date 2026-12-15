@@ -21,11 +21,11 @@ CREATE TABLE IF NOT EXISTS source_access_tickets (
   manifest_sha256 TEXT NOT NULL CHECK (
     length(manifest_sha256)=64 AND manifest_sha256 NOT GLOB '*[^0-9a-f]*'
   ),
-  repository_id TEXT NOT NULL CHECK (repository_id GLOB '[0-9]*' AND length(repository_id) BETWEEN 1 AND 20),
+  repository_id TEXT NOT NULL CHECK (repository_id NOT GLOB '*[^0-9]*' AND length(repository_id) BETWEEN 1 AND 20),
   workflow_sha TEXT NOT NULL CHECK (
     length(workflow_sha)=40 AND workflow_sha NOT GLOB '*[^a-f0-9]*'
   ),
-  run_id TEXT NOT NULL CHECK (run_id GLOB '[0-9]*' AND length(run_id) BETWEEN 1 AND 32),
+  run_id TEXT NOT NULL CHECK (run_id NOT GLOB '*[^0-9]*' AND length(run_id) BETWEEN 1 AND 32),
   run_attempt INTEGER NOT NULL CHECK (run_attempt BETWEEN 1 AND 100),
   expires_at TEXT NOT NULL,
   consumed_at TEXT,
@@ -42,6 +42,8 @@ CREATE INDEX IF NOT EXISTS idx_source_access_tickets_expiry
   ON source_access_tickets(expires_at, consumed_at);
 CREATE INDEX IF NOT EXISTS idx_source_access_tickets_claim
   ON source_access_tickets(claim_id, ticket_kind, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_source_access_tickets_run_kind
+  ON source_access_tickets(run_id, run_attempt, claim_id, ticket_kind);
 
 CREATE TRIGGER IF NOT EXISTS source_access_ticket_admission_guard
 BEFORE INSERT ON source_access_tickets
@@ -106,6 +108,7 @@ END;
 CREATE TRIGGER IF NOT EXISTS source_access_ticket_consume_once
 BEFORE UPDATE OF consumed_at ON source_access_tickets
 WHEN OLD.consumed_at IS NOT NULL OR NEW.consumed_at IS NULL
+  OR OLD.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')
 BEGIN
   SELECT RAISE(ABORT, 'source access ticket may be consumed exactly once');
 END;

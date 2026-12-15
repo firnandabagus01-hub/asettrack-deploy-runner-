@@ -1,11 +1,11 @@
 # Private source intake contract
 
-Status: offline admission contract only. The HTTP route, private storage adapter, D1 revision registration, and build dispatch remain disabled. This document does not claim that source upload is operational.
+Status: intake route is registered but source-code locked. The private storage adapter and candidate D1 claims are prepared; no provider is connected, no source upload is accepted, and build dispatch remains disabled. This document does not claim that source upload is operational.
 
 ## Accepted bundle
 - One ZIP archive, maximum 50 MiB at the current Worker contract boundary.
 - Only registered targets: `website` and `android-group`.
-- Manifest is UTF-8 JSON (maximum 16 KiB) with exactly:
+- Manifest is UTF-8 JSON (maximum 8 KiB) with exactly:
   `manifest_version`, `project_slug`, `revision_id`, `target`, `archive_size`, `source_sha256`.
 - SHA-256 of the exact archive bytes and exact manifest bytes must match the signed request headers.
 - The request HMAC binds method, exact path, timestamp, nonce, both digests, and content length. Timestamp tolerance is five minutes.

@@ -46,7 +46,8 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] PR #49 added regression coverage for tampered session cookies, CSRF/logout, invalid Firebase claims, inactive/unsupported/mismatched allow-list entries, and oversized session payloads; CI run #49415734174 passed.
 - [x] PR #58 added privacy-safe Firebase token and Firestore allow-list diagnostics; PR #59 normalized role strings and distinguished missing/non-string/unsupported role fields. Both PRs merged.
 - [x] Owner successfully logged in after adding the exact lowercase Firestore field `role: "admin"` (String) to `devstudio_users/{uid}`; `active: true` (Boolean) retained. No email field is required for the UID-based allow-list.
-- [ ] Complete runtime tests for anonymous access, inactive allow-list, wrong role/email, token tampering/expiry, cookie tampering/expiry, CSRF/logout, cross-origin requests, and private static asset protection against the live Worker.
+- [x] Live anonymous route/static-asset probes: `/login` 200; browser navigation `/` 302 to login; `/whoami`, private assets, and build API 401; untrusted-origin `/session` 403; forged-cookie `/whoami` 401; forged-cookie `/logout` without CSRF 403.
+- [ ] Complete authenticated session expiry, signed-cookie tampering with a valid test fixture, authenticated CSRF/logout, and inactive/wrong-role live account tests. Do not collect or log the owner's live browser cookie.
 - [ ] Confirm no Firebase ID token, session cookie, OAuth secret, or session secret appears in logs, browser storage, repository, or artifacts.
 - [ ] Keep operational APIs disabled until each endpoint has resource-level authorization, input validation, rate limits, audit logs, and immutable revision checks.
 
@@ -54,14 +55,16 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] Connect dashboard status panels to verified read-only project/build metadata; do not display simulated success.
 - [ ] Define fixed build targets for Android Group and website; reject arbitrary shell commands and mutable/unverified revisions.
 - [ ] Implement reviewable patch workflow only; generated changes must never apply directly to authoritative local source.
-- [ ] Define immutable source snapshot format with Android + website revision identities, file hashes, archive hash, and exclusions for secrets/user data.
-- [ ] Verify B2 and Dropbox quotas/cost controls; run harmless cross-provider upload/download/hash comparison before source use.
-- [ ] Verify restore to a new empty directory and prove a failed restore cannot overwrite the current verified source.
+- [x] Define immutable source snapshot format with Android source fingerprint (Git unavailable), Website Git HEAD + dirty-state record, per-file SHA-256, archive SHA-256, and explicit secret/generated-file exclusions.
+- [ ] Verify B2 and Dropbox quotas/cost controls; run harmless cross-provider upload/download/hash comparison before source use. Dropbox quota and B2 spending controls are not exposed by connected tools.
+- [x] Verify restore to a new empty directory; both project archives extracted successfully and their restored copies passed build/test gates.
+- [ ] Simulate an interrupted/failed restore and prove it cannot overwrite the current verified source.
 - [ ] Migrate local PC source only after a clean backup is independently verified and the user approves the exact transfer.
 
 ## Phase 4 — Staging and release verification
-- [ ] Build website from the exact approved immutable source revision; run lint, unit tests, Firestore emulator, browser E2E, production build, App Check checks, and release metadata checks.
-- [ ] Build Android only for package `com.palapa.toserba.group`; verify manifest, versionCode/versionName, signing identity, APK SHA-256, and install/update behavior.
+- [x] Website candidate snapshot: 53 unit tests PASS; lint 0 errors / 35 warnings; Vite build PASS with non-secret test placeholders; Firestore/Auth emulator 18 tests PASS; browser E2E 1 test PASS; release metadata validator PASS. Production App Check/live credentials were not used.
+- [x] Android candidate snapshot: `:app:compileGroupReleaseKotlin` PASS and `:app:testGroupDebugUnitTest` PASS; applicationId verified as `com.palapa.toserba.group`, versionName `2.1.1`, versionCode `39`. No APK was built or published.
+- [ ] Build and sign an Android Group release APK; verify signing identity, APK SHA-256, and install/update behavior only after signing-key backup and source gates are satisfied.
 - [ ] Verify the exact same source revision and manifest before and after build; retain reproducible logs and artifact hashes.
 - [ ] Run staging end-to-end tests for import, asset status, sync, notifications, offline behavior, and release update flow.
 - [ ] If any gate fails, record the failure and continue independent work; do not publish the affected artifact.
@@ -100,9 +103,29 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] Cross-origin POST `/session` with an untrusted Origin returned HTTP 403 before any token processing.
 - [ ] Cookie tampering/expiry and authenticated CSRF/logout still require dedicated synthetic/session-aware tests; do not collect or log the owner's live browser cookie.
 
+## Latest continuation checkpoint — 2026-12-15 13:55 WIB
+- [x] SentinelX host `SPVLT2` online and used for read-only local inspection plus isolated restore/build/test operations. Windows source folders were not edited by test commands.
+- [x] Verified current local source capture from the PC into a clean candidate snapshot; source ID SHA-256 `68AA98B43197578EBF7328A918829B513E7BC0F7E7AF6910744A8CB6455BE6F1`.
+- [x] Candidate contains 104 Android source files and 59 Website source files (163 total). Android Git identity is unavailable; manifest records that fact and a deterministic source fingerprint. Website HEAD `76170edf4eee61141457a2133207084329273142`; working tree dirty with 52 Git status entries, of which all 17 non-generated/non-backup changed paths were included. Generated/cache/backup/secret files were excluded.
+- [x] Candidate archives restored to a separate empty directory. Source file hashes and archive hashes were checked; zero secret-like files were found in the two source trees.
+- [x] Android Group release compile passed; Android Group unit tests passed. Application ID is `com.palapa.toserba.group`, versionName `2.1.1`, versionCode `39`. No APK artifact was built or published.
+- [x] Website unit tests: 53 passed, 0 failed. Lint: 0 errors, 35 warnings. Production build passed using non-secret test placeholders only. Release metadata validator passed (status states, nine-column Group template, XLSX and CSV/TSV support).
+- [x] Firebase Auth + Firestore emulator tests: 18 passed, 0 failed. Browser E2E: 1 passed, 0 failed, including offline asset/photo reload and reservation-backed sync.
+- [x] Replaced the previous generated-heavy local `CURRENT-20261214` snapshot with the new clean, tested source-only archives after staging and verifying both final SHA-256 values. New Android archive: 2,566,192 bytes, SHA-256 `89BED3BE4B3FDAE4E9511498443FEB8D59833B3A38AA1B929ECCA6F2E9992251`. New Website archive: 975,744 bytes, SHA-256 `1DC00DAD5B05EA192ECDD03D852047690246E2F54BF5941B4773048FE1F99E2F`. Manifest and restore-verification record are stored alongside them.
+- [x] Confirmed GitHub deployment workflow uses `ubuntu-latest` public hosted runner; no self-hosted runner configured in that workflow.
+- [x] Dropbox historical Android and Website archives were downloaded to PC, hashed against their historical snapshot records, extracted, and tested. They are not the same revision as the new local current snapshot and must not be treated as the current backup.
+- [x] Dropbox `AsetTrack-Backups` and its signing-key files have no direct shared links in the connected account's link listing. However, a signing keystore and a small plaintext `Katasandi.txt` file exist in Dropbox. Contents were not read and files were not changed. Their removal/migration requires a safe owner-approved handling plan; preserve the signing key to avoid breaking future app updates.
+- [ ] Dropbox free quota is not available through the connected Dropbox tools; no current source upload performed.
+- [ ] B2 spending caps/alerts and key scope cannot be inspected through available tools; no source upload performed.
+- [ ] Cloudflare saved integrations still report no zones visible. Owner dashboard confirmation of Worker plan/billing and deployment inventory remains required.
+- [ ] Full authenticated session-expiry/CSRF tests remain pending; live owner cookies were not collected.
+- [ ] Dashboard remains in preparation mode. Source connection, Build Center, Code Studio, AI, operational APIs, and production gates remain inactive.
+- [ ] Temporary restore/test folders will be removed after the final canonical backup and records are verified; the canonical `CURRENT-20261214` backup remains in place.
+- [ ] No source transfer to GitHub/Cloudflare/B2/Dropbox, no AsetTrack production changes, no billing activation, and no production deployment were performed.
+
 ## Current blockers and next independent work
-1. Continue read-only live Worker security checks and verify anonymous/unauthorized route behavior without changing production data.
-2. Build a source snapshot/restore test only in a separate empty test location after the paired source manifest is defined; do not use the dirty Website tree as a clean source baseline.
-3. Keep Dropbox/B2 source upload blocked until quota/spending controls are verified.
-4. Keep operational API, build, and editor activation blocked until the authorization, immutable revision, and audit gates pass.
-5. Use the now-online SentinelX host for future approved local backup inspection; never let it overwrite authoritative local source.
+1. Keep source uploads blocked until Dropbox free quota and B2 spending controls/key scope are confirmed.
+2. Resolve the plaintext Dropbox password-file exposure safely; do not delete or rotate the signing keystore without a migration/rollback plan.
+3. Verify Cloudflare Workers Free/no-payment status and current deployment details in the owner dashboard because saved tokens expose no zones.
+4. Complete authenticated session expiry, CSRF/logout, and signed-cookie tests with synthetic test fixtures.
+5. Complete staging tests for release signing/install/update and broader AsetTrack sync/notification workflows before enabling Build Center or Code Studio.

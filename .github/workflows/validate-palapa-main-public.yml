@@ -199,7 +199,7 @@ jobs:
         env:
           WEBSITE_SHA: ${{ needs.website-worker.outputs.source_sha }}
           ANDROID_SHA: ${{ needs.android-release.outputs.source_sha }}
-          WORKFLOW_SHA: ${{ needs.workflow-lint.outputs.sha }}
+          WORKFLOW_SHA: ${{ needs.workflow-lint.outputs.source_sha }}
         run: |
           set -euo pipefail
           CURRENT_SHA="$(git rev-parse HEAD)"

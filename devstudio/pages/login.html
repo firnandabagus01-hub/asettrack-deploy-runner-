@@ -29,12 +29,17 @@ small{display:block;margin-top:24px;color:#7a887f;font-size:11px;line-height:1.6
 <button id="login" type="submit">Masuk</button>
 </form>
 <button id="resend-verification" class="secondary" type="button" hidden>Kirim Ulang Email Verifikasi</button>
+<section id="change-email-panel" hidden>
+<label for="new-email">Ganti ke alamat Gmail aktif</label>
+<input id="new-email" type="email" autocomplete="email" maxlength="320" placeholder="nama@gmail.com">
+<button id="change-email" class="secondary" type="button">Kirim Verifikasi ke Email Baru</button>
+</section>
 <div class="status" id="status" role="status" aria-live="polite"></div>
 <small>Akses privat · Firebase Authentication · Firestore allow-list<br>Jika akun belum terdaftar, hubungi administrator.</small>
 </main>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
-import { getAuth, signInWithEmailAndPassword, sendEmailVerification, getIdToken, signOut } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+import { getAuth, signInWithEmailAndPassword, sendEmailVerification, verifyBeforeUpdateEmail, getIdToken, signOut } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 
 const firebaseConfig = {
   apiKey: "__FIREBASE_API_KEY__",
@@ -48,6 +53,9 @@ const form = document.getElementById("login-form");
 const button = document.getElementById("login");
 const status = document.getElementById("status");
 const resendButton = document.getElementById("resend-verification");
+const changeEmailPanel = document.getElementById("change-email-panel");
+const changeEmailButton = document.getElementById("change-email");
+const newEmailInput = document.getElementById("new-email");
 let unverifiedUser = null;
 
 resendButton.addEventListener("click", async () => {
@@ -67,6 +75,31 @@ resendButton.addEventListener("click", async () => {
       : "Gagal mengirim email verifikasi (" + (code || "unknown") + "). Coba lagi nanti.";
   } finally {
     resendButton.disabled = false;
+  }
+});
+
+// Change the email on the existing Firebase identity; verification completes the change.
+changeEmailButton.addEventListener("click", async () => {
+  if (!unverifiedUser) return;
+  const nextEmail = newEmailInput.value.trim().toLowerCase();
+  if (!/^[^\\s@]+@gmail\\.com$/i.test(nextEmail)) {
+    status.textContent = "Masukkan alamat Gmail aktif yang valid.";
+    return;
+  }
+  changeEmailButton.disabled = true;
+  status.textContent = "Mengirim tautan verifikasi ke Gmail baru…";
+  try {
+    await verifyBeforeUpdateEmail(unverifiedUser, nextEmail);
+    status.textContent = "Tautan verifikasi perubahan email dikirim ke " + nextEmail + ". Buka Gmail dan klik tautannya. UID akun tetap sama.";
+    unverifiedUser = null;
+    await signOut(auth);
+    resendButton.hidden = true;
+    changeEmailPanel.hidden = true;
+  } catch (error) {
+    const code = String(error?.code || "");
+    status.textContent = code === "auth/email-already-in-use" ? "Alamat Gmail tersebut sudah digunakan akun Firebase lain." : code === "auth/too-many-requests" ? "Terlalu banyak permintaan. Tunggu beberapa saat." : "Gagal mengirim verifikasi perubahan email (" + (code || "unknown") + ").";
+  } finally {
+    changeEmailButton.disabled = false;
   }
 });
 
@@ -108,6 +141,7 @@ form.addEventListener("submit", async event => {
       unverifiedUser = result.user;
       status.textContent = "Login Firebase berhasil, tetapi email belum diverifikasi. Tekan tombol di bawah untuk mengirim tautan verifikasi ke email akun DevStudio.";
       resendButton.hidden = false;
+      changeEmailPanel.hidden = false;
       button.disabled = false;
       return;
     }

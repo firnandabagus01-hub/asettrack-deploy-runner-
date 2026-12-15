@@ -19,6 +19,35 @@ function reject(reason) {
   return { ok: false, reason };
 }
 
+async function readBoundedText(response, maximum) {
+  const declared = Number(response.headers?.get?.("content-length"));
+  if (Number.isFinite(declared) && declared > maximum) throw new Error("jwks_too_large");
+  if (!response.body?.getReader) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maximum) throw new Error("jwks_too_large");
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maximum) {
+        await reader.cancel();
+        throw new Error("jwks_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally { try { reader.releaseLock(); } catch {} }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
 function validClaims(claims, expected, nowSeconds) {
   if (!claims || typeof claims !== "object" || Array.isArray(claims)) return false;
   if (claims.iss !== "https://token.actions.githubusercontent.com") return false;
@@ -88,11 +117,7 @@ export async function verifyGitHubActionsOidcToken({
       signal: AbortSignal.timeout(timeoutMs)
     });
     if (!response?.ok) return reject("github_oidc_jwks_unavailable");
-    const declared = Number(response.headers?.get?.("content-length"));
-    if (Number.isFinite(declared) && declared > MAX_JWKS_BYTES)
-      return reject("github_oidc_jwks_too_large");
-    const body = await response.text();
-    if (body.length > MAX_JWKS_BYTES) return reject("github_oidc_jwks_too_large");
+    const body = await readBoundedText(response, MAX_JWKS_BYTES);
     const jwks = JSON.parse(body);
     if (!Array.isArray(jwks?.keys) || jwks.keys.length < 1 || jwks.keys.length > 16)
       return reject("github_oidc_jwks_invalid");

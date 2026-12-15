@@ -39,8 +39,10 @@ jobs:
           persist-credentials: false
       - name: Validate schema, dashboard, Worker, and source boundary
         run: python3 devstudio/scripts/validate_foundation.py
-      - name: Test D1 migration approval, restore, and immutability guards
+      - name: Test ordered D1 migration chain and immutable build target allow-list
         run: python3 devstudio/scripts/test_schema_migrations.py
+      - name: Test native Workers rate limiter bindings
+        run: python3 devstudio/scripts/test_rate_limiter_config.py
       - name: Test atomic vault quota ledger candidate migration
         run: python3 devstudio/scripts/test_vault_quota_ledger.py
       - name: Test vault reconciliation lease candidate migration

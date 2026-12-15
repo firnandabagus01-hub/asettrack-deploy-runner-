@@ -4,9 +4,7 @@ from pathlib import Path
 import sqlite3
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA = ROOT / "schema" / "0001_devstudio_metadata.sql"
-MIGRATION = ROOT / "schema" / "0002_operational_guards.sql"
-VERIFICATION_MIGRATION = ROOT / "schema" / "0004_verified_revision_attestations.sql"
+SCHEMA_DIR = ROOT / "schema"
 
 
 def rejected(db, statement, params=(), label="operation"):
@@ -20,9 +18,11 @@ def rejected(db, statement, params=(), label="operation"):
 def main():
     db = sqlite3.connect(":memory:")
     db.execute("PRAGMA foreign_keys = ON")
-    db.executescript(SCHEMA.read_text(encoding="utf-8"))
-    db.executescript(MIGRATION.read_text(encoding="utf-8"))
-    db.executescript(VERIFICATION_MIGRATION.read_text(encoding="utf-8"))
+    migrations = sorted(SCHEMA_DIR.glob("*.sql"))
+    if not migrations:
+        raise AssertionError("No D1 migrations found")
+    for migration in migrations:
+        db.executescript(migration.read_text(encoding="utf-8"))
 
     for project_id in ("p1", "p2"):
         db.execute(
@@ -243,6 +243,27 @@ def main():
         "UPDATE jobs SET status='succeeded',finished_at='2026-12-15T00:00:00Z' WHERE job_id='prod-job'"
     )
 
+    # Build targets are fixed to Website and Android Group at the database layer.
+    db.execute(
+        """INSERT INTO jobs
+           (job_id,project_id,revision_id,environment_id,target,requested_by)
+           VALUES(?,?,?,?,?,?)""",
+        ("android-group-job", "p1", "r1", "stage", "android-group", "operator-1"),
+    )
+    rejected(
+        db,
+        """INSERT INTO jobs
+           (job_id,project_id,revision_id,environment_id,target,requested_by)
+           VALUES(?,?,?,?,?,?)""",
+        ("infra-build-job", "p1", "r1", "stage", "infrastructure-check", "operator-1"),
+        "infrastructure-check as an application build target",
+    )
+    rejected(
+        db,
+        "UPDATE jobs SET target='infrastructure-check' WHERE job_id='android-group-job'",
+        label="mutation to an unapproved build target",
+    )
+
     # Audit events can be scoped to a project but remain append-only.
     db.execute(
         """INSERT INTO audit_events
@@ -268,6 +289,7 @@ def main():
     print("PASS: production jobs require an approved matching request")
     print("PASS: restore destination immutability and independent review")
     print("PASS: immutable revisions/jobs and legal job transitions")
+    print("PASS: fixed Website and Android Group build target allow-list")
     print("PASS: project-scoped append-only audit events")
     print("DEVSTUDIO_D1_MIGRATION_ACCEPTANCE=PASS")
 

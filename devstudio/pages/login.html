@@ -23,7 +23,7 @@ small{display:block;margin-top:24px;color:#7a887f;font-size:11px;line-height:1.6
 <p>Masukkan username dan password akun DevStudio yang telah didaftarkan.</p>
 <form id="login-form">
 <label for="username">Username</label>
-<input id="username" name="username" autocomplete="username" required maxlength="320" autocapitalize="none" placeholder="Palapa atau palapa@palapadevstudio.com">
+<input id="username" name="username" autocomplete="username" required maxlength="320" autocapitalize="none" placeholder="Palapa atau firnanda.bagus01@gmail.com">
 <label for="password">Password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256">
 <button id="login" type="submit">Masuk</button>
@@ -104,7 +104,7 @@ changeEmailButton.addEventListener("click", async () => {
 });
 
 // The visible username maps to the dedicated DevStudio Firebase Auth identity.
-const USER_EMAIL = "palapa@palapadevstudio.com";
+const USER_EMAIL = "firnanda.bagus01@gmail.com";
 const USER_EMAILS = Object.freeze({ palapa: USER_EMAIL, [USER_EMAIL]: USER_EMAIL });
 
 form.addEventListener("submit", async event => {
@@ -126,7 +126,7 @@ form.addEventListener("submit", async event => {
     } catch (error) {
       const code = String(error?.code || "");
       if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found", "auth/invalid-email"].includes(code)) {
-        status.textContent = "Firebase menolak kredensial. Periksa password akun palapa@palapadevstudio.com dan pastikan akun memiliki metode Email/Password.";
+        status.textContent = "Firebase menolak kredensial. Periksa password akun DevStudio dan pastikan akun memiliki metode Email/Password.";
       } else if (code === "auth/too-many-requests") {
         status.textContent = "Percobaan login terlalu banyak. Tunggu beberapa saat lalu coba kembali.";
       } else if (code === "auth/network-request-failed") {

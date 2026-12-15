@@ -353,6 +353,67 @@ async function listProjectJobs(request, session, env, slug) {
 }
 
 
+async function createProjectJob(request, session, env, config, slug) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
+  if (!sameOrigin(request, config.origin) || request.headers.get("x-csrf-token") !== session.csrf)
+    return forbidden();
+  if (!["operator", "admin"].includes(session.role)) return forbidden();
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER ||
+      typeof env.DB.batch !== "function") return unavailable();
+  if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json"))
+    return json({ error: "invalid_content_type" }, 415);
+  const raw = await request.text();
+  if (raw.length > 2048) return json({ error: "request_too_large" }, 413);
+  let body;
+  try { body = JSON.parse(raw); } catch { return json({ error: "invalid_request" }, 400); }
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).sort().join(",") !== "environment,revision_id,target" ||
+      typeof body.revision_id !== "string" || !body.revision_id ||
+      body.revision_id.length > 128 ||
+      !["website", "android-group", "infrastructure-check"].includes(body.target) ||
+      !["development", "staging"].includes(body.environment))
+    return json({ error: "invalid_build_request" }, 400);
+  try {
+    const ip = request.headers.get("cf-connecting-ip");
+    if (!ip || ip.length > 64) return unavailable();
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "build-request:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "build-request:ip:" + ip })
+    ]);
+    if (!uidLimit?.success || !ipLimit?.success) {
+      if (uidLimit?.success === false || ipLimit?.success === false)
+        return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return unavailable();
+    }
+    const jobId = crypto.randomUUID();
+    const insertJob = env.DB.prepare(
+      `INSERT INTO jobs (job_id, project_id, revision_id, environment_id, target, status, requested_by)
+       SELECT ?, p.project_id, r.revision_id, e.environment_id, ?, 'queued', ?
+       FROM projects p
+       INNER JOIN project_memberships m ON m.project_id = p.project_id AND m.user_id = ?
+       INNER JOIN revisions r ON r.project_id = p.project_id AND r.revision_id = ?
+       INNER JOIN environments e ON e.project_id = p.project_id AND e.name = ?
+       WHERE p.slug = ? AND p.status = 'active' AND m.role IN ('operator','admin')`
+    ).bind(jobId, body.target, session.uid, session.uid, body.revision_id, body.environment, slug);
+    const audit = env.DB.prepare(
+      `INSERT INTO audit_events (event_id, project_id, actor_id, action, resource_type, resource_id, details_json)
+       SELECT ?, j.project_id, ?, 'build.requested', 'job', j.job_id, ?
+       FROM jobs j WHERE j.job_id = ? AND j.requested_by = ?`
+    ).bind(crypto.randomUUID(), session.uid,
+      JSON.stringify({ target: body.target, environment: body.environment, revision_id: body.revision_id }),
+      jobId, session.uid);
+    const results = await env.DB.batch([insertJob, audit]);
+    const inserted = Number(results?.[0]?.meta?.changes ?? 0);
+    const audited = Number(results?.[1]?.meta?.changes ?? 0);
+    if (inserted !== 1 || audited !== 1) return json({ error: "project_revision_not_found" }, 404);
+    return json({ job: { job_id: jobId, revision_id: body.revision_id, target: body.target,
+      environment: body.environment, status: "queued" }, dispatch: "disabled_pending_private_source_vault" }, 202);
+  } catch {
+    return unavailable();
+  }
+}
+
+
 async function listProjectAuditEvents(request, session, env, slug) {
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
   if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
@@ -427,7 +488,9 @@ export default {
     }
     const jobsMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/jobs$/);
     if (jobsMatch) {
-      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      if (request.method === "POST")
+        return createProjectJob(request, session, env, config, jobsMatch[1]);
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET, POST" });
       return listProjectJobs(request, session, env, jobsMatch[1]);
     }
     const revisionsMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/revisions$/);

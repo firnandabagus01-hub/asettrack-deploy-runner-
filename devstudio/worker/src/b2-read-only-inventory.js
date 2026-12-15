@@ -1,5 +1,5 @@
 const DEFAULT_LIMITS = Object.freeze({
-  maxPages: 1000,
+  maxPages: 100,
   maxItems: 100000,
   maxPageSize: 1000,
   maxUnfinishedPageSize: 100

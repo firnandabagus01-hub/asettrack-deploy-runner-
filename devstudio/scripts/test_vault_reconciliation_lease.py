@@ -120,9 +120,43 @@ def main():
     ).fetchone()
     assert clock_row[0] and clock_row[1] and clock_row[1] > clock_row[0], clock_row
 
+    # Execute the exact acquisition SQL used by the Worker helper with SQLite's clock.
+    worker_run = "worker-sql-run"
+    ttl_ms = 30 * 60 * 1000
+    worker_acquire = db.execute(
+        """UPDATE vault_reconciliation_control
+           SET generation_counter=generation_counter+1,
+               active_run_id=?,active_generation=generation_counter+1,lease_owner=?,
+               lease_acquired_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+               lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+' || (? / 1000.0) || ' seconds'),
+               updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE singleton_id=1
+             AND (active_run_id IS NULL OR lease_expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+             AND EXISTS (SELECT 1 FROM vault_quota_state WHERE singleton_id=1)""",
+        (worker_run, owner, ttl_ms),
+    )
+    assert worker_acquire.rowcount == 1
+    worker_quota = db.execute(
+        """UPDATE vault_quota_state SET inventory_status='degraded',
+           updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE singleton_id=1 AND EXISTS (
+             SELECT 1 FROM vault_reconciliation_control
+             WHERE singleton_id=1 AND active_run_id=? AND lease_owner=?)""",
+        (worker_run, owner),
+    )
+    assert worker_quota.rowcount == 1
+    worker_lease = db.execute(
+        """SELECT active_generation,lease_acquired_at,lease_expires_at
+           FROM vault_reconciliation_control WHERE singleton_id=1
+             AND active_run_id=? AND lease_owner=?""",
+        (worker_run, owner),
+    ).fetchone()
+    assert worker_lease and worker_lease[2] > worker_lease[1], worker_lease
+
     db.close()
     print("PASS: lease acquisition allocates generation before scanning")
     print("PASS: Worker lease TTL uses a valid SQLite database-clock expression")
+    print("PASS: exact Worker lease acquisition and quota invalidation SQL executes against SQLite")
     print("PASS: acquisition atomically marks quota inventory degraded")
     print("PASS: active lease excludes concurrent reconciler")
     print("PASS: expired lease recovery advances generation and is audited")

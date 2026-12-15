@@ -4,6 +4,8 @@ from pathlib import Path
 import sqlite3
 
 ROOT = Path(__file__).resolve().parents[1]
+BASE_SCHEMA = ROOT / "schema" / "0001_devstudio_metadata.sql"
+GUARDS = ROOT / "schema" / "0002_operational_guards.sql"
 MIGRATION = ROOT / "schema" / "0005_atomic_vault_quota_ledger.sql"
 GIB = 1024 ** 3
 CAP = 8 * GIB
@@ -45,9 +47,9 @@ def add_inventory(db, generation, objects, digest=None, expires=FUTURE):
 def reserve(db, rid, object_hash, size, generation=1):
     db.execute(
         """INSERT INTO vault_upload_reservations
-           (reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,
+           (reservation_id,project_id,idempotency_key,object_ref_sha256,reserved_bytes,
             reserved_inventory_generation,created_by)
-           VALUES(?,?,?,?,?,'operator-test')""",
+           VALUES(?,'p1',?,?,?,?, 'operator-test')""",
         (rid, "idem-" + rid, object_hash, size, generation),
     )
 
@@ -55,6 +57,9 @@ def reserve(db, rid, object_hash, size, generation=1):
 def main():
     db = sqlite3.connect(":memory:")
     db.execute("PRAGMA foreign_keys=ON")
+    db.executescript(BASE_SCHEMA.read_text(encoding="utf-8"))
+    db.executescript(GUARDS.read_text(encoding="utf-8"))
+    db.execute("INSERT INTO projects(project_id,slug,display_name) VALUES('p1','p1','Test Project')")
     db.executescript(MIGRATION.read_text(encoding="utf-8"))
 
     # Unknown, missing, stale, or degraded inventory must fail closed.
@@ -63,6 +68,7 @@ def main():
     add_inventory(db, 1, [])
     reserve(db, "r1", "a" * 64, 3 * GIB)
     assert db.execute("SELECT reserved_bytes FROM vault_quota_state").fetchone()[0] == 3 * GIB
+    assert db.execute("SELECT COUNT(*) FROM audit_events WHERE action='storage.reservation.created'").fetchone()[0] == 1
     rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r2','idem-r2',?,6*?,1,'test')", ("b" * 64, GIB), "concurrent reservations exceeding cap")
     assert db.execute("SELECT reserved_bytes FROM vault_quota_state").fetchone()[0] == 3 * GIB
 
@@ -89,6 +95,8 @@ def main():
            WHERE reservation_id='r2'"""
     )
     assert db.execute("SELECT reserved_bytes FROM vault_quota_state").fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM audit_events WHERE action='storage.reservation.committed'").fetchone()[0] == 1
+    assert db.execute("SELECT COUNT(*) FROM audit_events WHERE action='storage.reservation.released'").fetchone()[0] == 1
 
     # Inventory snapshots and reservation history are immutable/retained.
     rejected(db, "UPDATE vault_inventory_snapshots SET observed_bytes=0 WHERE generation=3", label="inventory mutation")

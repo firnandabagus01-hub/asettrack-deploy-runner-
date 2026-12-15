@@ -25,6 +25,15 @@ function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], p
       } } });
     if (String(url) === apiUrl + "/b2api/v4/b2_get_upload_url")
       return Response.json({ uploadUrl, authorizationToken: "upload-token" });
+    if (String(url) === apiUrl + "/b2api/v4/b2_list_file_names") {
+      const body = JSON.parse(init.body);
+      assert.equal(body.bucketId, "0123456789abcdef01234567");
+      assert.equal(body.prefix, "devstudio/source/rev/source.zip");
+      return Response.json({ files: [{
+        fileId: "4_zSyntheticFileId", fileName: "devstudio/source/rev/source.zip",
+        size: archive.byteLength, action: "upload"
+      }] });
+    }
     if (String(url) === uploadUrl) {
       assert.equal(init.method, "POST");
       assert.equal(init.headers["x-bz-file-name"], "devstudio%2Fsource%2Frev%2Fsource.zip");
@@ -86,4 +95,31 @@ test("B2 private source adapter rejects wrong digest and unsafe object paths bef
     bytes: provider.archive, expectedSha256: "0".repeat(64)
   }), /b2_source_payload_digest_or_size_rejected/);
   assert.equal(provider.calls.some(call => call.method === "POST"), false);
+});
+
+
+test("B2 private source adapter retrieves only the exact immutable object and verifies its digest", async () => {
+  const provider = fakeProvider();
+  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
+  const result = await vault.getImmutable({
+    objectName: "devstudio/source/rev/source.zip",
+    expectedSha256: await digest(provider.archive),
+    maximumBytes: 1024
+  });
+  assert.equal(result.readbackVerified, true);
+  assert.equal(result.fileId, "4_zSyntheticFileId");
+  assert.deepEqual(result.bytes, provider.archive);
+  assert.equal(provider.calls.filter(call => call.url.includes("b2_list_file_names")).length, 1);
+});
+
+test("B2 private source adapter rejects missing, duplicate, oversized, and corrupt source objects", async () => {
+  const provider = fakeProvider();
+  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: async (url, init) => {
+    if (String(url) === "https://api004.backblazeb2.com/b2api/v4/b2_list_file_names")
+      return Response.json({ files: [] });
+    return provider.fetchImpl(url, init);
+  }});
+  await assert.rejects(() => vault.getImmutable({
+    objectName: "devstudio/source/rev/source.zip", expectedSha256: await digest(provider.archive)
+  }), /b2_source_object_not_unique_or_size_rejected/);
 });

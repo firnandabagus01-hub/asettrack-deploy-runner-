@@ -61,6 +61,8 @@ function renderBuildRequestForm(panel){
   for(const [value,label] of [["development","Development"],["staging","Staging"]]){
     const option=element("option","",label);option.value=value;environment.append(option);
   }
+  const submit=element("button","button-primary","Masukkan ke antrean");
+  submit.type="submit";
   const refreshRevisions=()=>{
     revision.replaceChildren();
     const rows=workspaceState.revisions.get(project.value)||[];
@@ -72,13 +74,11 @@ function renderBuildRequestForm(panel){
       revision.append(option);
     }
     revision.disabled=verifiedRows.length===0;
-    submit.disabled=verifiedRows.length===0;
+    submit.disabled=eligible.length===0||verifiedRows.length===0;
   };
   project.addEventListener("change",refreshRevisions);
   refreshRevisions();
-  const submit=element("button","button-primary","Masukkan ke antrean");
-  submit.type="submit";
-  submit.disabled=eligible.length===0||revision.options.length===0;
+
   if(!canRequest)note.textContent="Akun ini belum memiliki peran operator/admin DevStudio.";
   else if(!eligible.length)note.textContent="Belum ada proyek dengan peran operator/admin yang dapat membuat build.";
   else if(!(workspaceState.revisions.get(project.value)||[]).some(item=>item.verified===true))note.textContent="Belum ada snapshot dengan attestation SHA-256 yang cocok. Revisi yang belum diverifikasi tidak dapat dibuild.";

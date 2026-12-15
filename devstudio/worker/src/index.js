@@ -424,6 +424,57 @@ async function createProjectJob(request, session, env, config, slug) {
 }
 
 
+async function listProjectReleaseCandidates(request, session, env, slug) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  try {
+    const ip = request.headers.get("cf-connecting-ip");
+    if (!ip || ip.length > 64) return unavailable();
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "release-candidates:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "release-candidates:ip:" + ip })
+    ]);
+    if (!uidLimit?.success || !ipLimit?.success) {
+      if (uidLimit?.success === false || ipLimit?.success === false)
+        return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return unavailable();
+    }
+    // A candidate must be a successful staging job with a recorded artifact
+    // hash and a matching immutable revision attestation. Never expose object keys.
+    const result = await env.DB.prepare(
+      "SELECT j.job_id, j.revision_id, j.target, j.artifact_sha256, j.finished_at, " +
+      "r.source_sha256, r.manifest_sha256, v.verified_at " +
+      "FROM projects p " +
+      "INNER JOIN project_memberships m ON m.project_id = p.project_id " +
+      "INNER JOIN jobs j ON j.project_id = p.project_id " +
+      "INNER JOIN environments e ON e.project_id = j.project_id AND e.environment_id = j.environment_id " +
+      "INNER JOIN revisions r ON r.project_id = j.project_id AND r.revision_id = j.revision_id " +
+      "INNER JOIN revision_verifications v ON v.project_id = r.project_id AND v.revision_id = r.revision_id " +
+      "AND v.source_sha256 = r.source_sha256 AND v.manifest_sha256 = r.manifest_sha256 " +
+      "WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active' " +
+      "AND e.name = 'staging' AND j.status = 'succeeded' AND j.artifact_sha256 IS NOT NULL " +
+      "ORDER BY j.finished_at DESC, j.job_id DESC LIMIT 50"
+    ).bind(slug, session.uid).all();
+    if (!result || !Array.isArray(result.results)) return unavailable();
+    return json({ candidates: result.results.map(row => ({
+      job_id: row.job_id,
+      revision_id: row.revision_id,
+      target: row.target,
+      environment: "staging",
+      status: "verified_staging_candidate",
+      source_sha256: row.source_sha256,
+      manifest_sha256: row.manifest_sha256,
+      artifact_sha256: row.artifact_sha256,
+      verified_at: row.verified_at,
+      finished_at: row.finished_at,
+      publication: "locked_pending_separate_approval"
+    })) });
+  } catch {
+    return unavailable();
+  }
+}
+
+
 async function listProjectAuditEvents(request, session, env, slug) {
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
   let cursor = null;

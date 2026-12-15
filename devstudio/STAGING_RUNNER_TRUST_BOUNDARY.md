@@ -1,6 +1,6 @@
 # PALAPA DevStudio — isolated staging runner trust boundary
 
-Status: design locked; a strict Worker-compatible GitHub OIDC verifier, candidate D1 one-time ticket ledger, and source-locked ticket issue/source retrieval routes are prepared. The routes retain OWNER_ACTIVATION_REQUIRED=true; no staging workflow is enabled and no source has been fetched by GitHub Actions.
+Status: design locked; a strict Worker-compatible GitHub OIDC verifier, candidate D1 one-time ticket ledger, and source-locked ticket issue/source retrieval routes are prepared. The ticket/source routes and immutable verification-report route retain OWNER_ACTIVATION_REQUIRED=true; no staging workflow is enabled and no source has been fetched by GitHub Actions. The verification-report handler can create a D1 attestation only after a consumed verification ticket, exact OIDC run binding, exact source hashes, and a matching bounded report.
 
 ## Non-negotiable source boundary
 

@@ -207,6 +207,32 @@ test("unfinished-upload pages use their own 100-item provider maximum", async ()
   assert.equal(invalidClient.calls.length, 0);
 });
 
+
+test("default scan page budget caps a single inventory pass at 100 version pages", async () => {
+  let versionCalls = 0;
+  let unfinishedCalls = 0;
+  const client = {
+    capabilities: ["listFiles"],
+    async listUnfinishedLargeFiles() {
+      unfinishedCalls += 1;
+      return { files: [], nextFileId: null };
+    },
+    async listFileVersions() {
+      versionCalls += 1;
+      return {
+        files: [],
+        nextFileName: "next-" + versionCalls,
+        nextFileId: "id-" + versionCalls
+      };
+    }
+  };
+  const result = await buildReadOnlyB2Inventory({ client, bucketId: "bucket" });
+  assert.equal(result.complete, false);
+  assert.equal(result.reason, "page_limit_exceeded");
+  assert.equal(versionCalls, 100);
+  assert.equal(unfinishedCalls, 1);
+});
+
 test("digest is deterministic across page boundaries and ordering", async () => {
   const rows = [
     { fileId: "a", fileName: "a", action: "upload", contentLength: 3 },

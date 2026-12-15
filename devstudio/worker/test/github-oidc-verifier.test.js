@@ -116,7 +116,7 @@ test("rejects unknown JWKS keys and invalid signatures", async () => {
   const f = await fixture();
   const noKey = await verifyGitHubActionsOidcToken({
     token: f.token, expected, nowSeconds: now,
-    fetchImpl: async () => new Response(JSON.stringify({ keys: [] }), { status: 200 })
+    fetchImpl: async () => new Response(JSON.stringify({ keys: [{ kty: "RSA", kid: "rotated-key", use: "sig", alg: "RS256", n: "AQ", e: "AQAB" }] }), { status: 200 })
   });
   assert.equal(noKey.reason, "github_oidc_signing_key_unknown");
   const changed = f.token.slice(0, -1) + (f.token.endsWith("A") ? "B" : "A");

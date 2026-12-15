@@ -29,7 +29,10 @@ function fakeDb({ failBatchAt = -1, superseded = false } = {}) {
       batchNumber += 1;
       calls.push({ type: "batch", statements: statements.map(s => ({ sql: s.sql, values: s.values })) });
       if (batchNumber === failBatchAt) return [{ success: false }];
-      return statements.map(statement => ({\n        success: true,\n        meta: { changes: superseded && /UPDATE vault_quota_state/.test(statement.sql) ? 0 : 1 }\n      }));
+      return statements.map(statement => ({
+        success: true,
+        meta: { changes: superseded && /UPDATE vault_quota_state/.test(statement.sql) ? 0 : 1 }
+      }));
     }
   };
 }
@@ -54,7 +57,8 @@ test("stages objects in bounded batches and publishes only in final batch", asyn
   const batches = db.calls.filter(call => call.type === "batch");
   assert.equal(batches.length, 4); // 50 objects + snapshot, 50, 21, finalization
   assert.equal(batches[0].statements[0].sql.startsWith("INSERT INTO vault_inventory_snapshots"), true);
-  assert.match(batches[0].statements[0].sql, /VALUES\\(\\?,\\?,\\?,\\?,0,\\?\\)/);\n  assert.equal(batches[0].statements[0].values[4], "trusted-reconciler");
+  assert.match(batches[0].statements[0].sql, /VALUES\(\?,\?,\?,\?,0,\?\)/);
+  assert.equal(batches[0].statements[0].values[4], "trusted-reconciler");
   assert.equal(batches[0].statements.length, 51);
   assert.equal(batches[1].statements.length, 50);
   assert.equal(batches[2].statements.length, 21);
@@ -106,5 +110,5 @@ test("does not report success when a newer inventory generation already won", as
   }), /inventory_generation_superseded/);
   const batches = db.calls.filter(call => call.type === "batch");
   const finalBatch = batches.at(-1);
-  assert.match(finalBatch.statements[1].sql, /inventory_generation IS NULL OR inventory_generation < \\?/);
+  assert.match(finalBatch.statements[1].sql, /inventory_generation IS NULL OR inventory_generation < \?/);
 });

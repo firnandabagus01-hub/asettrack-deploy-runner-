@@ -47,9 +47,9 @@ test("Build Center includes a read-only Release Center for verified staging arti
   assert.match(app,/release-candidates/);
   assert.match(app,/releaseCandidates/);
   assert.match(app,/Release Center/);
-  assert.match(app,/item\\.status/);
-  assert.match(app,/item\\.publication/);
-  assert.match(app,/item\\.artifact_sha256/);
+  assert.ok(app.includes("item.status"));
+  assert.ok(app.includes("item.publication"));
+  assert.ok(app.includes("item.artifact_sha256"));
   assert.match(app,/Tidak ada rilis yang dipublikasikan/);
   assert.ok(!app.includes("/api/v1/release-publish"));
 });

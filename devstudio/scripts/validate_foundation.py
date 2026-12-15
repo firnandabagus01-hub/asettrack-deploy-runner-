@@ -75,7 +75,7 @@ def validate_page():
 def validate_login():
     html = LOGIN.read_text(encoding="utf-8")
     for marker in ("firebase-app.js", "firebase-auth.js", "signInWithEmailAndPassword",
-                   "palapa@palapadevstudio.com", 'id="username"', 'id="password"', "/session", "__FIREBASE_API_KEY__",
+                   "firnanda.bagus01@gmail.com", 'id="username"', 'id="password"', "/session", "__FIREBASE_API_KEY__",
                    "__FIREBASE_PROJECT_ID__", "__FIREBASE_APP_ID__"):
         require(marker in html, f"Firebase login page marker missing: {marker}")
     require("client_secret" not in html.lower() and "SESSION_SECRET" not in html,

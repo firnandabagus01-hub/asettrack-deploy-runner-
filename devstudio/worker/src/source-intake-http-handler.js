@@ -155,7 +155,7 @@ export async function handleSourceIntakeRequest({ request, env, session }) {
         "INSERT INTO source_intake_nonces(nonce_sha256,principal,created_at,expires_at) " +
         "SELECT ?,'devstudio-source-intake',strftime('%Y-%m-%dT%H:%M:%fZ','now')," +
         "strftime('%Y-%m-%dT%H:%M:%fZ','now','+600 seconds') WHERE EXISTS " +
-        "(SELECT 1 FROM source_intake_claims WHERE claim_id=? AND status='reserved') " +
+        "(SELECT 1 FROM source_intake_claims WHERE claim_id=? AND storage_status='reserved') " +
         "ON CONFLICT DO NOTHING"
       ).bind(nonceHash, claimId)
     ]);

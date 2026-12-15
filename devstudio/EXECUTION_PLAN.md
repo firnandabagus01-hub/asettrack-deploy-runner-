@@ -196,3 +196,12 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] No deployment has been performed. Cloudflare integration palapa-devstudio-cloudflare-20261215 currently exposes zero DNS zones; this alone does not prove Worker account access or Workers Free status.
 - [ ] Confirm Workers Free/no-payment and existing SESSION_SECRET readiness using owner-controlled account settings without disclosing secret values.
 - [ ] Actual deployed visual/browser acceptance and owner login remain pending until a separately authorized deployment can safely occur.
+
+
+## PALAPA DevStudio login finishing pass — 2026-12-15
+- [x] PR #71 merged to main as 7f7f29e0a44fd4d76588972768224082b420972d.
+- [x] Login now includes accessible show/hide password and Firebase password-reset email request using the existing PALAPA owner identity mapping.
+- [x] Password-reset feedback is generic and does not reveal whether a submitted identity exists.
+- [x] PR #71 CI run #49495748419 passed dashboard/login UI regression tests, foundation validation, Worker authentication tests, pinned Wrangler dry-run, and actionlint.
+- [ ] New login UI remains not deployed. Live login/password-reset acceptance cannot be completed until Workers Free/no-payment status and Worker deployment readiness are confirmed.
+- [ ] The dashboard is a tested authenticated UI foundation. Build Center, Code Studio source editor, AI provider, backup operations, and persistent Activity Log still need backend resources and implementation before being called complete.

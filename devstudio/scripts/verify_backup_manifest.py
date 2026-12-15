@@ -103,8 +103,10 @@ def verify(manifest_path, root_path):
             key = rel.casefold()
             if key not in expected:
                 fail("unlisted_file")
+            expected_path, expected_size, expected_hash = expected[key]
+            if rel != expected_path.as_posix():
+                fail("case_mismatch")
             actual.add(key)
-            _, expected_size, expected_hash = expected[key]
             if item.stat().st_size != expected_size:
                 fail("file_size_mismatch")
             digest = hashlib.sha256()

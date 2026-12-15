@@ -21,6 +21,8 @@
 - AI cannot access tools, credentials, GitHub, B2, Firebase, or production systems through this endpoint.
 
 ## Current capability
-- Explain code, debug selected snippets/logs, suggest patches, prepare test plans, and review selected code.
+- General conversation: discussion, Q&A, brainstorming, explanations, reasoned opinions, planning, writing, translation, productivity, and software engineering.
+- Code and engineering support remain available as one capability among many.
 - Conversation state exists only in the current browser page and is cleared when the page is refreshed or the user clears it.
+- The model is not GPT-6 and does not have general web search, persistent memory, filesystem, repository, or external-action access in this phase.
 - Audit metadata is emitted to Worker logs; no prompt or code content is logged.

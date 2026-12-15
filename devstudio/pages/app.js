@@ -222,7 +222,7 @@ $("ai-form").addEventListener("submit",async event=>{
   if(!$("ai-conversation").querySelector(".ai-message"))$("ai-conversation").replaceChildren();
   renderAiMessage("user",question+(code?"\\n\\n[Kode/log terpilih dikirim]":""));
   try{
-    const result=await apiPost("/api/v1/ai/chat",{task:$("ai-task").value,question,code,history:aiHistory.slice(-6)});
+    const result=await apiPost("/api/v1/ai/chat",{task:"general",question,code,history:aiHistory.slice(-6)});
     const answer=String(result.answer||"Model tidak mengembalikan jawaban.");
     aiHistory.push({role:"user",content:question+(code?"\\n\\nKode/log terpilih:\\n"+code:"")},{role:"assistant",content:answer});
     renderAiMessage("assistant",answer);
@@ -230,7 +230,7 @@ $("ai-form").addEventListener("submit",async event=>{
   }catch(error){
     const message=error.status===503?"AI belum aktif atau kuota gratis harian telah habis. Tidak ada biaya yang dialihkan.":error.status===429?"Batas penggunaan sementara tercapai. Tunggu sebentar lalu coba lagi.":error.status===403?"Sesi atau izin tidak memenuhi syarat.":error.status===413?"Permintaan terlalu besar. Kurangi panjang kode/log.":"AI tidak dapat memproses permintaan saat ini.";
     renderAiMessage("assistant",message);
-  }finally{send.disabled=false;send.textContent="Kirim ke AI"}
+  }finally{send.disabled=false;send.textContent="Kirim pesan"}
 });
 $("ai-clear").addEventListener("click",()=>{aiHistory.length=0;$("ai-conversation").replaceChildren(element("p","live-empty","Percakapan dibersihkan. Tidak ada riwayat percakapan yang disimpan."))});
 

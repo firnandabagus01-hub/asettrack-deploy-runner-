@@ -37,7 +37,7 @@ test("dashboard bounds per-project API fan-out and labels source metadata accura
 test("Activity Log UI supports bounded cursor pagination without injecting API content",()=>{
   assert.match(app,/eventCursors/);
   assert.match(app,/next_cursor/);
-  assert.match(app,/audit-events\\?cursor=/);
+  assert.ok(app.includes("audit-events?cursor="));
   assert.match(app,/Muat aktivitas sebelumnya/);
   assert.match(app,/node\\.textContent=String\\(text\\)/);
 });

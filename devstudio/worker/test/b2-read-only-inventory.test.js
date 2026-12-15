@@ -165,6 +165,31 @@ test("malformed provider response and invalid byte sizes fail closed", async () 
   assert.equal(badSizeResult.complete, false);
 });
 
+
+test("unfinished upload appearing after the second version scan fails closed", async () => {
+  const client = makeClient({
+    versionPages: [versionPage([])],
+    unfinishedPages: [
+      { files: [], nextFileId: null },
+      { files: [], nextFileId: null },
+      { files: [{ fileId: "late-upload", fileName: "pending" }], nextFileId: null }
+    ]
+  });
+  const result = await buildReadOnlyB2Inventory({ client, bucketId: "bucket" });
+  assert.equal(result.complete, false);
+  assert.equal(result.reason, "unfinished_large_upload_present");
+  assert.equal(client.calls.filter(call => call.method === "listUnfinishedLargeFiles").length, 3);
+});
+
+test("B2 page size above provider maximum is rejected before provider calls", async () => {
+  const client = makeClient({ versionPages: [versionPage([])] });
+  await assert.rejects(
+    buildReadOnlyB2Inventory({ client, bucketId: "bucket", limits: { maxPageSize: 1001 } }),
+    /cannot exceed 1000/
+  );
+  assert.equal(client.calls.length, 0);
+});
+
 test("digest is deterministic across page boundaries and ordering", async () => {
   const rows = [
     { fileId: "a", fileName: "a", action: "upload", contentLength: 3 },

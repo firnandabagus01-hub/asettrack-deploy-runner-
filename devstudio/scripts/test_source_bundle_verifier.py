@@ -1,0 +1,143 @@
+import hashlib
+import importlib.util
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+SCRIPT = Path(__file__).with_name("verify_source_bundle.py")
+SPEC = importlib.util.spec_from_file_location("verify_source_bundle", SCRIPT)
+VERIFY = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(VERIFY)
+
+COLUMNS = (
+    "Nama Aset", "Kode Aset", "Kategori", "Lantai", "Area / Ruangan",
+    "Merek/Tipe", "Kondisi", "Interval Hari", "Catatan",
+)
+
+
+def make_website_zip(path: Path, extra=None, compression=zipfile.ZIP_STORED):
+    with zipfile.ZipFile(path, "w", compression=compression) as archive:
+        archive.writestr("package.json", json.dumps({"scripts": {"build": "vite build"}}))
+        archive.writestr("src/App.jsx", "\n".join(COLUMNS))
+        for name, value in (extra or {}).items():
+            info = value if isinstance(value, zipfile.ZipInfo) else name
+            if isinstance(value, zipfile.ZipInfo):
+                archive.writestr(value, "synthetic")
+            else:
+                archive.writestr(info, value)
+
+
+def write_manifest(archive_path: Path, manifest_path: Path, target="website"):
+    source_sha = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    manifest = {
+        "manifest_version": 1,
+        "project_slug": "asettrack",
+        "revision_id": "synthetic-revision-001",
+        "target": target,
+        "archive_size": archive_path.stat().st_size,
+        "source_sha256": source_sha,
+    }
+    raw = json.dumps(manifest, separators=(",", ":")).encode()
+    manifest_path.write_bytes(raw)
+    return source_sha, hashlib.sha256(raw).hexdigest()
+
+
+class SourceBundleVerifierTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.archive = self.root / "source.zip"
+        self.manifest = self.root / "manifest.json"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def verify(self, workspace=None):
+        source_sha, manifest_sha = write_manifest(self.archive, self.manifest)
+        return VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha, workspace)
+
+    def test_valid_website_bundle_verifies_and_extracts_only_to_empty_workspace(self):
+        make_website_zip(self.archive)
+        workspace = self.root / "runner-temp" / "source"
+        report = self.verify(workspace)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["target"], "website")
+        self.assertTrue((workspace / "src" / "App.jsx").is_file())
+        self.assertFalse((self.root / "source" / "src" / "App.jsx").exists())
+
+    def test_manifest_digest_mismatch_is_rejected(self):
+        make_website_zip(self.archive)
+        source_sha, manifest_sha = write_manifest(self.archive, self.manifest)
+        with self.assertRaisesRegex(VERIFY.VerificationError, "manifest_sha256_mismatch"):
+            VERIFY.verify_bundle(self.archive, self.manifest, source_sha, "0" * 64)
+
+    def test_path_traversal_is_rejected_before_extraction(self):
+        make_website_zip(self.archive, {"../escape.txt": "no"})
+        with self.assertRaisesRegex(VERIFY.VerificationError, "archive_path_rejected"):
+            self.verify()
+        self.assertFalse((self.root.parent / "escape.txt").exists())
+
+    def test_windows_paths_and_reserved_names_are_rejected(self):
+        for name in ("C:/escape.txt", "folder\\escape.txt", "CON.txt", "folder/trailing."):
+            with self.subTest(name=name):
+                make_website_zip(self.archive, {name: "no"})
+                with self.assertRaises(VERIFY.VerificationError):
+                    self.verify()
+
+    def test_casefold_duplicate_and_file_directory_collision_are_rejected(self):
+        make_website_zip(self.archive, {"SRC/app.jsx": "duplicate"})
+        with self.assertRaisesRegex(VERIFY.VerificationError, "archive_duplicate_path"):
+            self.verify()
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr("package.json", "{}")
+            archive.writestr("src", "file")
+            archive.writestr("src/App.jsx", "child")
+        with self.assertRaisesRegex(VERIFY.VerificationError, "archive_path_collision"):
+            self.verify()
+
+    def test_symlink_and_secret_files_are_rejected(self):
+        link = zipfile.ZipInfo("src/link")
+        link.create_system = 3
+        link.external_attr = (0o120777 << 16)
+        make_website_zip(self.archive, {"link": link})
+        with self.assertRaisesRegex(VERIFY.VerificationError, "archive_special_file_rejected"):
+            self.verify()
+        make_website_zip(self.archive, {".env.production": "secret"})
+        with self.assertRaisesRegex(VERIFY.VerificationError, "archive_secret_file_rejected"):
+            self.verify()
+
+    def test_decompression_bomb_ratio_is_rejected(self):
+        with zipfile.ZipFile(self.archive, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("large.txt", "A" * 10000)
+        with self.assertRaisesRegex(VERIFY.VerificationError, "archive_compression_ratio_rejected"):
+            self.verify()
+
+    def test_bad_crc_is_rejected(self):
+        make_website_zip(self.archive)
+        raw = bytearray(self.archive.read_bytes())
+        raw[40] ^= 0x01
+        self.archive.write_bytes(raw)
+        with self.assertRaises(VERIFY.VerificationError):
+            self.verify()
+
+    def test_workspace_must_be_empty(self):
+        make_website_zip(self.archive)
+        workspace = self.root / "occupied"
+        workspace.mkdir()
+        (workspace / "keep.txt").write_text("keep")
+        with self.assertRaisesRegex(VERIFY.VerificationError, "workspace_must_be_empty"):
+            self.verify(workspace)
+        self.assertEqual((workspace / "keep.txt").read_text(), "keep")
+
+    def test_website_requires_all_nine_import_columns(self):
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr("package.json", json.dumps({"scripts": {"build": "vite build"}}))
+            archive.writestr("src/App.jsx", "Nama Aset;Kode Aset")
+        with self.assertRaisesRegex(VERIFY.VerificationError, "website_import_template_columns_missing"):
+            self.verify()
+
+
+if __name__ == "__main__":
+    unittest.main()

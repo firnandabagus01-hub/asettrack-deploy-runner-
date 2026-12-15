@@ -139,25 +139,23 @@ export async function handleSourceIntakeRequest({ request, env, session }) {
 
     const claims = await env.DB.batch([
       env.DB.prepare(
+        "INSERT INTO source_intake_nonces(nonce_sha256,principal,claim_id,created_at,expires_at) " +
+        "VALUES(?,'devstudio-source-intake',?,strftime('%Y-%m-%dT%H:%M:%fZ','now')," +
+        "strftime('%Y-%m-%dT%H:%M:%fZ','now','+600 seconds')) ON CONFLICT DO NOTHING"
+      ).bind(nonceHash, claimId),
+      env.DB.prepare(
         "INSERT INTO source_intake_claims (claim_id,project_id,revision_id,target,source_sha256," +
         "manifest_sha256,archive_size,manifest_size,source_object_key,manifest_object_key," +
         "reserved_inventory_generation,created_by) " +
         "SELECT ?,?,?,?,?,?,?,?,?,?,q.inventory_generation,? FROM vault_quota_state q " +
         "WHERE q.singleton_id=1 AND q.inventory_status='complete' " +
         "AND q.inventory_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
-        "AND NOT EXISTS (SELECT 1 FROM source_intake_nonces WHERE nonce_sha256=?) " +
+        "AND EXISTS (SELECT 1 FROM source_intake_nonces WHERE nonce_sha256=? AND claim_id=?) " +
         "ON CONFLICT DO NOTHING"
       ).bind(claimId, project.project_id, verified.value.manifest.revision_id,
         verified.value.manifest.target, verified.value.sourceSha256,
         verified.value.manifestSha256, archiveBytes.byteLength, manifestBytes.byteLength,
-        sourceObjectKey, manifestObjectKey, session.uid, nonceHash),
-      env.DB.prepare(
-        "INSERT INTO source_intake_nonces(nonce_sha256,principal,created_at,expires_at) " +
-        "SELECT ?,'devstudio-source-intake',strftime('%Y-%m-%dT%H:%M:%fZ','now')," +
-        "strftime('%Y-%m-%dT%H:%M:%fZ','now','+600 seconds') WHERE EXISTS " +
-        "(SELECT 1 FROM source_intake_claims WHERE claim_id=? AND storage_status='reserved') " +
-        "ON CONFLICT DO NOTHING"
-      ).bind(nonceHash, claimId)
+        sourceObjectKey, manifestObjectKey, session.uid, nonceHash, claimId)
     ]);
     if (claims?.[0]?.meta?.changes !== 1 || claims?.[1]?.meta?.changes !== 1)
       return json(409, { error: "revision_or_nonce_already_claimed" });

@@ -52,6 +52,7 @@ All endpoints below are **planned**. They must remain denied until their impleme
 | Method and path | Minimum role | Behavior |
 |---|---|---|
 | GET `/api/v1/health` | viewer | Return binding readiness booleans only; never return secret values, account identifiers, or raw provider details. |
+| GET `/api/v1/security/status` | viewer | Return coarse authenticated security posture labels only; require per-UID/per-IP rate limiting and never expose secret values. |
 | GET `/api/v1/projects` | viewer | List only projects the session is authorized to see. |
 | GET `/api/v1/projects/{projectId}` | viewer | Return project metadata and environment labels. |
 | GET `/api/v1/projects/{projectId}/revisions` | viewer | Return immutable revision IDs, source/manifest hashes, creator, and timestamp; never return source contents. |

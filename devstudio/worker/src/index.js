@@ -601,6 +601,10 @@ export default {
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });
+    if (url.pathname === "/api/v1/security/status") {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return getSecurityPosture(request, session, env);
+    }
     const releaseCandidatesMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/release-candidates$/);
     if (releaseCandidatesMatch) {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });

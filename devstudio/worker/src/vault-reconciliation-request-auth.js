@@ -18,6 +18,31 @@ function isD1(db) {
   return db && typeof db.prepare === "function" && typeof db.batch === "function";
 }
 
+async function readExactEmptyJsonBody(request) {
+  if (!request.body || typeof request.body.getReader !== "function") return false;
+  const reader = request.body.getReader();
+  const bytes = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!(value instanceof Uint8Array)) return false;
+      total += value.byteLength;
+      if (total > 2) {
+        await reader.cancel();
+        return false;
+      }
+      for (const byte of value) bytes.push(byte);
+    }
+  } catch {
+    return false;
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  return total === 2 && bytes[0] === 0x7b && bytes[1] === 0x7d;
+}
+
 /**
  * Authenticate a narrowly scoped service-to-service request and claim its nonce.
  * This helper does not expose a route. A future route must still be feature-flagged,
@@ -39,8 +64,10 @@ export async function authenticateVaultReconciliationRequest({ request, secret, 
   if (!/^\d{10}$/.test(timestamp) || !HEX_256.test(nonce) || !HEX_256.test(signature))
     return { authenticated: false };
 
-  const body = await request.text();
-  if (body !== "{}") return { authenticated: false };
+  // The body is fixed to two bytes. Read it with a hard bound so a signed
+  // oversized request cannot consume unbounded Worker memory before rejection.
+  if (!(await readExactEmptyJsonBody(request))) return { authenticated: false };
+  const body = "{}";
 
   const clock = await db.prepare(
     "SELECT CAST(strftime('%s','now') AS INTEGER) AS now_seconds"

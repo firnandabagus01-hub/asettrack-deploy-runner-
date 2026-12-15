@@ -151,12 +151,16 @@ export async function buildReadOnlyB2Inventory({ client, bucketId, limits: suppl
   for (const key of Object.keys(DEFAULT_LIMITS)) {
     if (!Number.isSafeInteger(limits[key]) || limits[key] <= 0) throw new TypeError("Invalid scan limits");
   }
-
+  if (limits.maxPageSize > 1000) throw new TypeError("B2 page size cannot exceed 1000");
   try {
     const first = await scanOnce(client, bucketId, limits);
     if (first.unfinishedCount > 0) return fail("unfinished_large_upload_present");
     const second = await scanOnce(client, bucketId, limits);
     if (second.unfinishedCount > 0) return fail("unfinished_large_upload_present");
+    // Bracket the two version scans with a final unfinished-upload listing.
+    // This narrows, but cannot eliminate, races because B2 offers no atomic cross-endpoint snapshot.
+    const finalUnfinishedCount = await scanUnfinished(client, bucketId, limits);
+    if (finalUnfinishedCount > 0) return fail("unfinished_large_upload_present");
 
     const canonicalize = rows => rows
       .map(row => ({ ...row }))

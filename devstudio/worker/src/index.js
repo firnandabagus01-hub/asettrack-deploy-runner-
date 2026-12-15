@@ -235,6 +235,165 @@ async function handleLogout(request, config, session) {
   return json({ logged_out: true }, 200, { "set-cookie": clearCookie() });
 }
 
+async function listAuthorizedProjects(request, session, env) {
+  // The feature flag, D1 binding, and two-dimension rate limiter are all opt-in.
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  try {
+    const ip = request.headers.get("cf-connecting-ip");
+    if (!ip || ip.length > 64) return unavailable();
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "projects:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "projects:ip:" + ip })
+    ]);
+    if (!uidLimit?.success || !ipLimit?.success) {
+      if (uidLimit?.success === false || ipLimit?.success === false)
+        return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return unavailable();
+    }
+    const result = await env.DB.prepare(
+      `SELECT p.project_id, p.slug, p.display_name, p.status, m.role
+       FROM projects p
+       INNER JOIN project_memberships m ON m.project_id = p.project_id
+       WHERE m.user_id = ? AND p.status = 'active'
+       ORDER BY p.display_name
+       LIMIT 100`
+    ).bind(session.uid).all();
+    if (!result || !Array.isArray(result.results)) return unavailable();
+    return json({ projects: result.results.map(row => ({
+      project_id: row.project_id,
+      slug: row.slug,
+      display_name: row.display_name,
+      role: row.role
+    })) });
+  } catch {
+    return unavailable();
+  }
+}
+
+
+async function listProjectRevisions(request, session, env, slug) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  try {
+    const ip = request.headers.get("cf-connecting-ip");
+    if (!ip || ip.length > 64) return unavailable();
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "project-revisions:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "project-revisions:ip:" + ip })
+    ]);
+    if (!uidLimit?.success || !ipLimit?.success) {
+      if (uidLimit?.success === false || ipLimit?.success === false)
+        return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return unavailable();
+    }
+    // Membership is part of the query: an unknown project and a project the
+    // caller cannot access both return an empty list without revealing existence.
+    const result = await env.DB.prepare(
+      `SELECT r.revision_id, r.source_sha256, r.manifest_sha256, r.created_at
+       FROM projects p
+       INNER JOIN project_memberships m ON m.project_id = p.project_id
+       INNER JOIN revisions r ON r.project_id = p.project_id
+       WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active'
+       ORDER BY r.created_at DESC, r.revision_id DESC
+       LIMIT 50`
+    ).bind(slug, session.uid).all();
+    if (!result || !Array.isArray(result.results)) return unavailable();
+    return json({ revisions: result.results.map(row => ({
+      revision_id: row.revision_id,
+      source_sha256: row.source_sha256,
+      manifest_sha256: row.manifest_sha256,
+      created_at: row.created_at
+    })) });
+  } catch {
+    return unavailable();
+  }
+}
+
+
+async function listProjectJobs(request, session, env, slug) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  try {
+    const ip = request.headers.get("cf-connecting-ip");
+    if (!ip || ip.length > 64) return unavailable();
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "project-jobs:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "project-jobs:ip:" + ip })
+    ]);
+    if (!uidLimit?.success || !ipLimit?.success) {
+      if (uidLimit?.success === false || ipLimit?.success === false)
+        return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return unavailable();
+    }
+    // Membership is checked in SQL; unauthorized and unknown projects are indistinguishable.
+    const result = await env.DB.prepare(
+      `SELECT j.job_id, j.revision_id, j.target, j.status, j.created_at, j.finished_at,
+              e.name AS environment
+       FROM projects p
+       INNER JOIN project_memberships m ON m.project_id = p.project_id
+       INNER JOIN jobs j ON j.project_id = p.project_id
+       INNER JOIN environments e ON e.project_id = j.project_id AND e.environment_id = j.environment_id
+       WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active'
+       ORDER BY j.created_at DESC, j.job_id DESC
+       LIMIT 50`
+    ).bind(slug, session.uid).all();
+    if (!result || !Array.isArray(result.results)) return unavailable();
+    return json({ jobs: result.results.map(row => ({
+      job_id: row.job_id,
+      revision_id: row.revision_id,
+      target: row.target,
+      status: row.status,
+      environment: row.environment,
+      created_at: row.created_at,
+      finished_at: row.finished_at
+    })) });
+  } catch {
+    return unavailable();
+  }
+}
+
+
+async function listProjectAuditEvents(request, session, env, slug) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  try {
+    const ip = request.headers.get("cf-connecting-ip");
+    if (!ip || ip.length > 64) return unavailable();
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "project-audit:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "project-audit:ip:" + ip })
+    ]);
+    if (!uidLimit?.success || !ipLimit?.success) {
+      if (uidLimit?.success === false || ipLimit?.success === false)
+        return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return unavailable();
+    }
+    // Membership is part of the query; hidden and unknown projects are indistinguishable.
+    // details_json is intentionally excluded because it may contain secrets or personal data.
+    const result = await env.DB.prepare(
+      "SELECT a.event_id, a.actor_id, a.action, a.resource_type, a.resource_id, a.created_at\n" +
+      "FROM projects p\n" +
+      "INNER JOIN project_memberships m ON m.project_id = p.project_id\n" +
+      "INNER JOIN audit_events a ON a.project_id = p.project_id\n" +
+      "WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active'\n" +
+      "ORDER BY a.created_at DESC, a.event_id DESC\n" +
+      "LIMIT 50"
+    ).bind(slug, session.uid).all();
+    if (!result || !Array.isArray(result.results)) return unavailable();
+    return json({ events: result.results.map(row => ({
+      event_id: row.event_id,
+      actor_id: row.actor_id,
+      action: row.action,
+      resource_type: row.resource_type,
+      resource_id: row.resource_id,
+      created_at: row.created_at
+    })) });
+  } catch {
+    return unavailable();
+  }
+}
+
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -261,6 +420,25 @@ export default {
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });
+    const auditMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/audit-events$/);
+    if (auditMatch) {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return listProjectAuditEvents(request, session, env, auditMatch[1]);
+    }
+    const jobsMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/jobs$/);
+    if (jobsMatch) {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return listProjectJobs(request, session, env, jobsMatch[1]);
+    }
+    const revisionsMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/revisions$/);
+    if (revisionsMatch) {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return listProjectRevisions(request, session, env, revisionsMatch[1]);
+    }
+    if (url.pathname === "/api/v1/projects") {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return listAuthorizedProjects(request, session, env);
+    }
     // Never let SPA asset fallback turn an unimplemented API or reserved auth route into a 200 HTML response.
     if (url.pathname === "/api" || url.pathname.startsWith("/api/") ||
         ["/session", "/logout", "/whoami", "/health", "/login"].includes(url.pathname))

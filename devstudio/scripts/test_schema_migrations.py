@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Runtime acceptance tests for DevStudio D1 metadata migrations (SQLite-compatible)."""
+from pathlib import Path
+import sqlite3
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = ROOT / "schema" / "0001_devstudio_metadata.sql"
+MIGRATION = ROOT / "schema" / "0002_operational_guards.sql"
+
+
+def rejected(db, statement, params=(), label="operation"):
+    try:
+        db.execute(statement, params)
+    except sqlite3.IntegrityError:
+        return
+    raise AssertionError(f"Database accepted forbidden {label}")
+
+
+def main():
+    db = sqlite3.connect(":memory:")
+    db.execute("PRAGMA foreign_keys = ON")
+    db.executescript(SCHEMA.read_text(encoding="utf-8"))
+    db.executescript(MIGRATION.read_text(encoding="utf-8"))
+
+    for project_id in ("p1", "p2"):
+        db.execute(
+            "INSERT INTO projects(project_id,slug,display_name) VALUES(?,?,?)",
+            (project_id, project_id, project_id),
+        )
+    environments = (
+        ("dev", "p1", "development"),
+        ("stage", "p1", "staging"),
+        ("prod", "p1", "production"),
+        ("other-stage", "p2", "staging"),
+        ("other-prod", "p2", "production"),
+    )
+    for environment_id, project_id, name in environments:
+        db.execute(
+            "INSERT INTO environments(environment_id,project_id,name) VALUES(?,?,?)",
+            (environment_id, project_id, name),
+        )
+    for revision_id, project_id in (("r1", "p1"), ("r2", "p2")):
+        db.execute(
+            """INSERT INTO revisions
+               (revision_id,project_id,source_object_key,manifest_object_key,
+                source_sha256,manifest_sha256,created_by)
+               VALUES(?,?,?,?,?,?,?)""",
+            (revision_id, project_id, project_id + "/source", project_id + "/manifest",
+             "a" * 64, "b" * 64, "validator"),
+        )
+
+    # Membership role values are constrained and scoped to a project.
+    db.execute(
+        "INSERT INTO project_memberships(project_id,user_id,role,granted_by) VALUES(?,?,?,?)",
+        ("p1", "operator-1", "operator", "admin-1"),
+    )
+    rejected(
+        db,
+        "INSERT INTO project_memberships(project_id,user_id,role,granted_by) VALUES(?,?,?,?)",
+        ("p1", "bad-user", "root", "admin-1"),
+        "unsupported project role",
+    )
+    rejected(
+        db,
+        "INSERT INTO jobs(job_id,project_id,revision_id,environment_id,target,requested_by) VALUES(?,?,?,?,?,?)",
+        ("cross-project", "p1", "r2", "dev", "website", "operator-1"),
+        "cross-project job reference",
+    )
+
+    # A production request is anchored to a successful staging run for the exact revision/hash.
+    for job_id, environment_id in (("stage-job", "stage"), ("dev-job", "dev")):
+        db.execute(
+            """INSERT INTO jobs
+               (job_id,project_id,revision_id,environment_id,target,status,requested_by)
+               VALUES(?,?,?,?,?,?,?)""",
+            (job_id, "p1", "r1", environment_id, "website", "succeeded", "operator-1"),
+        )
+    db.execute(
+        """INSERT INTO production_requests
+           (production_request_id,project_id,environment_id,revision_id,staging_job_id,
+            manifest_sha256,requested_by)
+           VALUES(?,?,?,?,?,?,?)""",
+        ("prod-request", "p1", "prod", "r1", "stage-job", "b" * 64, "requester"),
+    )
+    rejected(
+        db,
+        """UPDATE production_requests
+           SET status='approved',approved_by='requester',approved_at='now'
+           WHERE production_request_id='prod-request'""",
+        label="self-approved production request",
+    )
+    db.execute(
+        """UPDATE production_requests
+           SET status='approved',approved_by='independent-reviewer',approved_at='now'
+           WHERE production_request_id='prod-request'"""
+    )
+    rejected(
+        db,
+        """UPDATE production_requests SET approved_by='different-user'
+           WHERE production_request_id='prod-request'""",
+        label="mutation of recorded production approval",
+    )
+    db.execute(
+        """INSERT INTO jobs
+           (job_id,project_id,revision_id,environment_id,target,requested_by,production_request_id)
+           VALUES(?,?,?,?,?,?,?)""",
+        ("prod-job", "p1", "r1", "prod", "website", "operator-1", "prod-request"),
+    )
+    rejected(
+        db,
+        """INSERT INTO jobs
+           (job_id,project_id,revision_id,environment_id,target,requested_by)
+           VALUES(?,?,?,?,?,?)""",
+        ("unapproved-prod-job", "p1", "r1", "prod", "website", "operator-1"),
+        "production job without approval",
+    )
+    rejected(
+        db,
+        """INSERT INTO production_requests
+           (production_request_id,project_id,environment_id,revision_id,staging_job_id,
+            manifest_sha256,requested_by)
+           VALUES(?,?,?,?,?,?,?)""",
+        ("bad-stage", "p1", "prod", "r1", "dev-job", "b" * 64, "requester"),
+        "production request without staging run",
+    )
+    rejected(
+        db,
+        """INSERT INTO production_requests
+           (production_request_id,project_id,environment_id,revision_id,staging_job_id,
+            manifest_sha256,requested_by)
+           VALUES(?,?,?,?,?,?,?)""",
+        ("bad-hash", "p1", "prod", "r1", "stage-job", "c" * 64, "requester"),
+        "production request with mismatched manifest",
+    )
+    rejected(
+        db,
+        """INSERT INTO production_requests
+           (production_request_id,project_id,environment_id,revision_id,staging_job_id,
+            manifest_sha256,requested_by)
+           VALUES(?,?,?,?,?,?,?)""",
+        ("cross-project-prod", "p2", "other-prod", "r2", "stage-job", "b" * 64, "requester"),
+        "cross-project staging reference",
+    )
+
+    # Restore requests use an immutable new destination and independent reviewer.
+    db.execute(
+        """INSERT INTO restore_requests
+           (restore_request_id,project_id,revision_id,manifest_sha256,destination_id,requested_by)
+           VALUES(?,?,?,?,?,?)""",
+        ("restore-1", "p1", "r1", "b" * 64, "new-empty-destination", "requester"),
+    )
+    rejected(
+        db,
+        """UPDATE restore_requests
+           SET status='approved',reviewed_by='requester',reviewed_at='now'
+           WHERE restore_request_id='restore-1'""",
+        label="self-reviewed restore",
+    )
+    db.execute(
+        """UPDATE restore_requests
+           SET status='approved',reviewed_by='independent-reviewer',
+               review_reason='manifest verified',reviewed_at='now'
+           WHERE restore_request_id='restore-1'"""
+    )
+    rejected(
+        db,
+        "UPDATE restore_requests SET destination_id='existing-source' WHERE restore_request_id='restore-1'",
+        label="restore destination mutation",
+    )
+    rejected(
+        db,
+        """UPDATE restore_requests SET status='completed'
+           WHERE restore_request_id='restore-1'""",
+        label="restore completion without timestamp",
+    )
+    db.execute(
+        """UPDATE restore_requests SET status='completed',finished_at='2026-12-15T00:00:00Z'
+           WHERE restore_request_id='restore-1'"""
+    )
+
+    # Revisions and job identity are immutable; job states follow the allowed transition graph.
+    rejected(
+        db,
+        "UPDATE revisions SET manifest_sha256=? WHERE revision_id='r1'",
+        ("c" * 64,),
+        "revision mutation",
+    )
+    rejected(
+        db,
+        "UPDATE jobs SET revision_id='r2' WHERE job_id='prod-job'",
+        label="job revision mutation",
+    )
+    rejected(
+        db,
+        "UPDATE jobs SET status='succeeded' WHERE job_id='prod-job'",
+        label="queued-to-succeeded transition",
+    )
+    db.execute("UPDATE jobs SET status='running' WHERE job_id='prod-job'")
+    db.execute(
+        "UPDATE jobs SET status='succeeded',finished_at='2026-12-15T00:00:00Z' WHERE job_id='prod-job'"
+    )
+
+    # Audit events can be scoped to a project but remain append-only.
+    db.execute(
+        """INSERT INTO audit_events
+           (event_id,actor_id,action,resource_type,resource_id,project_id)
+           VALUES(?,?,?,?,?,?)""",
+        ("event-1", "operator-1", "job.created", "job", "prod-job", "p1"),
+    )
+    rejected(
+        db,
+        "DELETE FROM audit_events WHERE event_id='event-1'",
+        label="audit deletion",
+    )
+    rejected(
+        db,
+        "UPDATE audit_events SET action='tampered' WHERE event_id='event-1'",
+        label="audit mutation",
+    )
+    db.close()
+    print("PASS: migration applies to SQLite-compatible D1 schema")
+    print("PASS: project role and cross-project integrity guards")
+    print("PASS: independent production approval and staging/hash gates")
+    print("PASS: production jobs require an approved matching request")
+    print("PASS: restore destination immutability and independent review")
+    print("PASS: immutable revisions/jobs and legal job transitions")
+    print("PASS: project-scoped append-only audit events")
+    print("DEVSTUDIO_D1_MIGRATION_ACCEPTANCE=PASS")
+
+
+if __name__ == "__main__":
+    main()

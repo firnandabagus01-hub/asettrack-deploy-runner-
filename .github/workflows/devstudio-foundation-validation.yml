@@ -37,6 +37,8 @@ jobs:
           persist-credentials: false
       - name: Validate schema, dashboard, Worker, and source boundary
         run: python3 devstudio/scripts/validate_foundation.py
+      - name: Test D1 migration approval, restore, and immutability guards
+        run: python3 devstudio/scripts/test_schema_migrations.py
       - name: Test Firebase authentication and Firestore allow-list
         working-directory: devstudio/worker
         run: npm test

@@ -69,7 +69,7 @@ test("Build Center creates a queued job only for a member, fixed target and non-
   assert.match(calls[0].sql, /INNER JOIN project_memberships/);
   assert.match(calls[0].sql, /INNER JOIN revisions/);
   assert.match(calls[0].sql, /INNER JOIN revision_verifications v/);
-  assert.match(calls[0].sql, /v\\.source_sha256 = r\\.source_sha256 AND v\\.manifest_sha256 = r\\.manifest_sha256/);
+  assert.match(calls[0].sql, /v\.source_sha256 = r\.source_sha256 AND v\.manifest_sha256 = r\.manifest_sha256/);
   assert.match(calls[0].sql, /INNER JOIN environments/);
   assert.match(calls[0].sql, /m\.role IN \('operator','admin'\)/);
   assert.match(calls[1].sql, /build\.requested/);

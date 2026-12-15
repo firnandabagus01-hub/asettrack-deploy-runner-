@@ -191,7 +191,7 @@ def validate_android_group(root: Path) -> None:
         fail("android_group_application_id_mismatch")
     build_files = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in {".gradle", ".kts", ".toml"}]
     dependency_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in build_files)
-    if re.search(r":(?:latest\.release|latest\.integration|[0-9][^:\s]*\+|[^:\s]*-SNAPSHOT)(?:[\s"'])", dependency_text, re.IGNORECASE):
+    if re.search(r""":(?:latest\.release|latest\.integration|[0-9][^:\s]*\+|[^:\s]*-SNAPSHOT)(?:[\s"'])""", dependency_text, re.IGNORECASE):
         fail("android_dynamic_dependency_version_rejected")
     source_files = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in
                     {".kt", ".java", ".xml", ".gradle", ".kts"}]

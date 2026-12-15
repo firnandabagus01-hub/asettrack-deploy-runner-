@@ -54,7 +54,7 @@ def validate_page():
     required = ("name=\"robots\" content=\"noindex,nofollow\"", "DEVELOPMENT",
         "AsetTrack Android", "AsetTrack Website", "Build Center", "Backup &amp; Restore",
         "Security", "Activity Log", "Code Studio", "AI Assistant",
-        "Editor belum terhubung ke source", "AI Assistant belum tersambung",
+        "Editor belum terhubung ke source", "Cloudflare Workers AI", 'id="ai-form"', 'id="ai-consent"',
         'href=\"/app.css\"', 'src=\"/app.js\"')
     for item in required:
         require(item in html, f"Dashboard content marker missing: {item}")
@@ -102,7 +102,7 @@ def validate_worker():
         "https://securetoken.google.com/", "email_verified !== true",
         "checkFirestoreAllowlist", "devstudio_users/", 'crypto.subtle.sign("HMAC"',
         'crypto.subtle.verify("HMAC"', "env.ASSETS.fetch(request)", "return unauthorized()",
-        "return forbidden()"):
+        "return forbidden()", '/api/v1/ai/chat', "handleAiChat"):
         require(marker in source, f"Worker Firebase/session control missing: {marker}")
     require('status: "locked"' in source, "Health endpoint must reveal no infrastructure details")
     handler = (ROOT / "worker" / "src" / "vault-reconciliation-http-handler.js").read_text(encoding="utf-8")

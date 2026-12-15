@@ -28,6 +28,70 @@ function apiFailureMessage(error){
   if(error.status===401)return "Sesi tidak valid. Silakan masuk kembali.";
   return "Data belum dapat dimuat. Tidak ada status yang diasumsikan berhasil.";
 }
+async function apiPost(path,payload){
+  const response=await fetch(path,{method:"POST",credentials:"same-origin",cache:"no-store",
+    headers:{"content-type":"application/json","accept":"application/json","x-csrf-token":session?.csrf_token||""},
+    body:JSON.stringify(payload)});
+  if(response.status===401){location.replace("/login");throw Object.assign(Error("unauthorized"),{status:401})}
+  let data={};try{data=await response.json()}catch{}
+  if(!response.ok)throw Object.assign(Error(data.error||"request_failed"),{status:response.status});
+  return data;
+}
+function renderBuildRequestForm(panel){
+  if(!panel)return;
+  const form=element("form","build-request");
+  const heading=element("h3","","Buat permintaan build");
+  const note=element("p","live-empty","Permintaan hanya masuk antrean metadata. Runner belum dijalankan sampai private source vault dan verifikasi snapshot tersedia.");
+  form.append(heading,note);
+  const canRequest=["operator","admin"].includes(session?.role);
+  const eligible=workspaceState.projects.filter(project=>canRequest&&["operator","admin"].includes(project.role));
+  const field=(labelText,control)=>{
+    const wrap=element("label","build-field");
+    wrap.append(element("span","",labelText),control);
+    return wrap;
+  };
+  const project=element("select","build-control");
+  for(const item of eligible){const option=element("option","",projectLabel(item));option.value=item.slug;project.append(option)}
+  const revision=element("select","build-control");
+  const target=element("select","build-control");
+  for(const [value,label] of [["website","Website"],["android-group","Android Group"],["infrastructure-check","Infrastructure check"]]){
+    const option=element("option","",label);option.value=value;target.append(option);
+  }
+  const environment=element("select","build-control");
+  for(const [value,label] of [["development","Development"],["staging","Staging"]]){
+    const option=element("option","",label);option.value=value;environment.append(option);
+  }
+  const refreshRevisions=()=>{
+    revision.replaceChildren();
+    const rows=workspaceState.revisions.get(project.value)||[];
+    for(const item of rows){const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12));option.value=item.revision_id;revision.append(option)}
+    revision.disabled=rows.length===0;
+  };
+  project.addEventListener("change",refreshRevisions);
+  refreshRevisions();
+  const submit=element("button","button-primary","Masukkan ke antrean");
+  submit.type="submit";
+  submit.disabled=eligible.length===0||revision.options.length===0;
+  if(!canRequest)note.textContent="Akun ini belum memiliki peran operator/admin DevStudio.";
+  else if(!eligible.length)note.textContent="Belum ada proyek dengan peran operator/admin yang dapat membuat build.";
+  else if(!revision.options.length)note.textContent="Belum ada revisi immutable terdaftar untuk proyek yang dipilih.";
+  form.append(field("Proyek",project),field("Revisi immutable",revision),field("Target",target),field("Lingkungan",environment),submit);
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    if(submit.disabled||!project.value||!revision.value)return;
+    submit.disabled=true;submit.textContent="Mengirim…";
+    try{
+      const result=await apiPost("/api/v1/projects/"+encodeURIComponent(project.value)+"/jobs",{
+        revision_id:revision.value,target:target.value,environment:environment.value
+      });
+      toast("Permintaan build tercatat: "+result.job.job_id);
+      await loadWorkspaceData();
+    }catch(error){toast(apiFailureMessage(error))}
+    finally{submit.disabled=false;submit.textContent="Masukkan ke antrean"}
+  });
+  panel.append(form);
+}
+
 async function apiGet(path){
   const response=await fetch(path,{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
   if(response.status===401){location.replace("/login");throw Object.assign(Error("unauthorized"),{status:401})}
@@ -81,7 +145,8 @@ function renderWorkspaceData(){
   }
   const jobRows=allJobs.map(job=>({title:job.target+" ? "+job.status,detail:job.environment+" ? "+dateLabel(job.created_at)+" ? "+job.job_id}));
   const buildPanel=workspacePanel("build","Riwayat build","Hanya metadata job yang dikembalikan API; belum ada tombol eksekusi build.");
-  appendRows(buildPanel,jobRows,"Belum ada riwayat build. Build tetap nonaktif sampai sumber, runner, dan gate Staging terverifikasi.");
+  appendRows(buildPanel,jobRows,"Belum ada riwayat build.");
+  renderBuildRequestForm(buildPanel);
   const revisionRows=allRevisions.map(revision=>({title:"Revisi "+revision.revision_id,detail:"Source SHA-256: "+revision.source_sha256+" ? Manifest: "+revision.manifest_sha256+" ? "+dateLabel(revision.created_at)}));
   const codePanel=workspacePanel("code","Revisi source terdaftar","Mode hanya-baca. Tidak ada editor yang menulis ke source lokal atau membuat patch otomatis.");
   appendRows(codePanel,revisionRows,"Belum ada revisi source terdaftar. Editor dan penyimpanan patch masih terkunci.");

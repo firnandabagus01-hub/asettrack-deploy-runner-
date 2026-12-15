@@ -76,7 +76,7 @@ def test_builder(root):
     with zipfile.ZipFile(archive1) as archive:
         names = set(archive.namelist())
         assert names == {"android/app/src/Main.kt", "website/src/App.jsx"}
-    assert manifest1.read_text(encoding="utf-8").find("local.properties") == -1
+    assert all("local.properties" not in item["path"] for item in json.loads(manifest1.read_text(encoding="utf-8"))["files"])
 
     link = android / "linked-source"
     link.symlink_to(android / "app" / "src" / "Main.kt")

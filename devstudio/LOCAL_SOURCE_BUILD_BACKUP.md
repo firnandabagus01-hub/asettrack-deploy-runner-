@@ -24,3 +24,10 @@
 
 ## No production side effects
 No source is committed to GitHub. No production keystore is transferred. No production APK is published. No website or Worker deployment occurs. No AsetTrack Firebase data is accessed or modified.
+
+
+## Local Code Studio editor
+- The editor runs only on the Windows PC at 127.0.0.1:8765; it binds to loopback and is not exposed to the LAN or Cloudflare.
+- It can browse workspace copies, save a separate draft, preview a unified patch, and apply that patch only to the selected private workspace Git copy.
+- Host/origin/CSRF checks, path traversal and symlink rejection, file-size limits, and secret-file exclusions protect the local service.
+- The source-of-truth Android and Website folders are not writable through this editor. A patch must be reviewed and manually exported before any separately approved change to the source-of-truth folder.

@@ -49,6 +49,8 @@ jobs:
         run: python3 devstudio/scripts/test_source_intake_ledger.py
       - name: Test offline source bundle verifier and bounded extraction
         run: python3 -m unittest devstudio/scripts/test_source_bundle_verifier.py
+      - name: Test one-time OIDC-bound source access ticket ledger
+        run: python3 devstudio/scripts/test_source_access_tickets.py
       - name: Test vault reconciliation lease candidate migration
         run: python3 devstudio/scripts/test_vault_reconciliation_lease.py
       - name: Test vault reconciliation request nonce candidate migration

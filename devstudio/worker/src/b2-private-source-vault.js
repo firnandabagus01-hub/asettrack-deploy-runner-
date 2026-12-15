@@ -139,7 +139,6 @@ export async function createB2PrivateSourceVault({
           authorization: upload.authorizationToken,
           "x-bz-file-name": encodeURIComponent(name),
           "content-type": contentType,
-          "content-length": String(bytes.byteLength),
           "x-bz-content-sha1": await digestHex("SHA-1", bytes),
           "x-bz-info-src-sha256": expectedSha256
         },

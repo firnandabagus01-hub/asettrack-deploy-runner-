@@ -60,21 +60,37 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4.173.1 deploy --keep-vars --config wrangler.toml
 
-      - name: Verify deployed login and protected routes
+      - name: Verify deployed login, CSP, and protected routes
         shell: bash
         run: |
           set -euo pipefail
           base="https://palapa-devstudio.firnanda-bagus01.workers.dev"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+
           login_status="000"
           for _ in {1..10}; do
-            login_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$base/login" || true)"
+            login_status="$(curl --silent --show-error --output "$tmp/login.html" --dump-header "$tmp/login.headers" --write-out '%{http_code}' "$base/login" || true)"
             if [ "$login_status" = "200" ]; then
               break
             fi
             sleep 3
           done
           if [ "$login_status" != "200" ]; then
-            echo "::error::DevStudio /login is not ready (HTTP $login_status). Check Worker bindings and SESSION_SECRET without printing secret values."
+            echo "::error::DevStudio /login is not ready (HTTP $login_status). Check Worker bindings without printing secret values."
+            exit 1
+          fi
+          if grep -q '__FIREBASE_API_KEY__\\|__FIREBASE_AUTH_DOMAIN__\\|__FIREBASE_PROJECT_ID__\\|__FIREBASE_APP_ID__' "$tmp/login.html"; then
+            echo "::error::Firebase public configuration placeholders were not injected."
+            exit 1
+          fi
+          nonce="$(grep -oE '<script type="module" nonce="[^"]+"' "$tmp/login.html" | head -n1 | sed -E 's/.*nonce="([^"]+)".*/\1/')"
+          if [ -z "$nonce" ] || ! grep -Fq "script-src 'nonce-$nonce'" "$tmp/login.headers"; then
+            echo "::error::Login page CSP nonce is missing or mismatched."
+            exit 1
+          fi
+          if grep -Eiq 'script-src.*unsafe-inline' "$tmp/login.headers"; then
+            echo "::error::Login CSP must not allow unsafe-inline scripts."
             exit 1
           fi
 
@@ -84,9 +100,17 @@ jobs:
             exit 1
           fi
 
-          whoami_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$base/whoami" || true)"
-          if [ "$whoami_status" != "401" ]; then
-            echo "::error::Unauthenticated /whoami must return HTTP 401."
+          for path in /whoami /index.html /app.js /app.css /api /api/build; do
+            status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$base$path" || true)"
+            if [ "$status" != "401" ]; then
+              echo "::error::Anonymous private route $path returned HTTP $status (expected 401)."
+              exit 1
+            fi
+          done
+
+          health="$(curl --silent --show-error "$base/health")"
+          if [ "$health" != '{"service":"palapa-devstudio-api","status":"locked"}' ]; then
+            echo "::error::Health endpoint did not return the expected generic locked status."
             exit 1
           fi
-          echo "PASS: login runtime config is present, anonymous dashboard is gated, and whoami rejects unauthenticated requests."
+          echo "PASS: login config/CSP is valid, dashboard and static/API paths are private, and health remains generic/locked."

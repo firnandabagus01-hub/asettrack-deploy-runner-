@@ -68,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           encrypted="$RUNNER_TEMP/asettrack-local-source.enc"
-          if ! curl --fail --silent --show-error --location "$SOURCE_BUNDLE_URL" --output "$encrypted" 2>"$RUNNER_TEMP/source-transfer.err"; then
+          if ! curl --fail --silent --show-error --location --request POST "$SOURCE_BUNDLE_URL" --output "$encrypted" 2>"$RUNNER_TEMP/source-transfer.err"; then
             echo "::error::The one-time source transfer link could not be downloaded or has expired."
             exit 1
           fi

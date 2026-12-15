@@ -118,7 +118,7 @@ export async function createB2PrivateSourceVault({
 
   return Object.freeze({
     capabilities: Object.freeze(["listFiles", "readFiles", "writeFiles"]),
-    async putImmutable({ objectName, bytes, expectedSha256, contentType = "application/octet-stream" }) {
+    async putImmutable({ objectName, bytes, expectedSha256, contentType = "application/zip" }) {
       const name = safeObjectName(objectName, requiredNamePrefix);
       if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > MAX_ARCHIVE_BYTES ||
           !SHA256.test(expectedSha256 || "") || await digestHex("SHA-256", bytes) !== expectedSha256 ||

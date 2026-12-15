@@ -82,7 +82,7 @@ resendButton.addEventListener("click", async () => {
 changeEmailButton.addEventListener("click", async () => {
   if (!unverifiedUser) return;
   const nextEmail = newEmailInput.value.trim().toLowerCase();
-  if (!/^[^\\s@]+@gmail\\.com$/i.test(nextEmail)) {
+  if (!/^[^\s@]+@gmail\.com$/i.test(nextEmail)) {
     status.textContent = "Masukkan alamat Gmail aktif yang valid.";
     return;
   }

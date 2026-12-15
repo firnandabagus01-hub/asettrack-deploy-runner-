@@ -29,7 +29,8 @@ export async function acquireVaultReconciliationLease({
       "lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+' || (? / 1000.0) || ' seconds')," +
       "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
       "WHERE singleton_id=1 AND (active_run_id IS NULL OR " +
-      "lease_expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
+      "lease_expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')) " +
+      "AND EXISTS (SELECT 1 FROM vault_quota_state WHERE singleton_id=1)"
     ).bind(runId, owner, ttlMs),
     db.prepare(
       "UPDATE vault_quota_state SET inventory_status='degraded'," +
@@ -46,7 +47,8 @@ export async function acquireVaultReconciliationLease({
   const row = await db.prepare(
     "SELECT active_generation,lease_acquired_at,lease_expires_at " +
     "FROM vault_reconciliation_control " +
-    "WHERE singleton_id=1 AND active_run_id=? AND lease_owner=?"
+    "WHERE singleton_id=1 AND active_run_id=? AND lease_owner=? " +
+    "AND lease_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
   ).bind(runId, owner).first();
 
   if (!Number.isSafeInteger(row?.active_generation) || row.active_generation <= 0 ||

@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS vault_quota_state (
   inventory_status TEXT NOT NULL DEFAULT 'unknown'
     CHECK (inventory_status IN ('unknown','complete','degraded')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  FOREIGN KEY(inventory_generation) REFERENCES vault_inventory_snapshots(generation),
+  FOREIGN KEY(inventory_generation) REFERENCES vault_inventory_snapshots(generation)
 );
 INSERT OR IGNORE INTO vault_quota_state(singleton_id) VALUES (1);
 

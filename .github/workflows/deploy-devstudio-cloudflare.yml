@@ -80,7 +80,7 @@ jobs:
             echo "::error::DevStudio /login is not ready (HTTP $login_status). Check Worker bindings without printing secret values."
             exit 1
           fi
-          if grep -q '__FIREBASE_API_KEY__\|__FIREBASE_PROJECT_ID__\|__FIREBASE_APP_ID__' "$tmp/login.html"; then
+          if grep -q '__FIREBASE_API_KEY__\\|__FIREBASE_AUTH_DOMAIN__\\|__FIREBASE_PROJECT_ID__\\|__FIREBASE_APP_ID__' "$tmp/login.html"; then
             echo "::error::Firebase public configuration placeholders were not injected."
             exit 1
           fi
@@ -89,7 +89,7 @@ jobs:
             echo "::error::Login page CSP nonce is missing or mismatched."
             exit 1
           fi
-          if grep -Eiq 'script-src[^\r\n]*unsafe-inline' "$tmp/login.headers"; then
+          if grep -Eiq 'script-src.*unsafe-inline' "$tmp/login.headers"; then
             echo "::error::Login CSP must not allow unsafe-inline scripts."
             exit 1
           fi

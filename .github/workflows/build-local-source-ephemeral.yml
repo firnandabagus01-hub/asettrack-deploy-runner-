@@ -105,16 +105,27 @@ jobs:
           allowed = info.get_allowed()
           bucket = api.get_bucket_by_name(bucket_name)
 
-          bucket_id = getattr(allowed, "bucket_id", None)
-          capabilities = set(getattr(allowed, "capabilities", []) or [])
-          name_prefix = getattr(allowed, "name_prefix", None)
-          if isinstance(allowed, dict):
-              bucket_id = allowed.get("bucketId", allowed.get("bucket_id", bucket_id))
-              capabilities = set(allowed.get("capabilities", capabilities))
-              name_prefix = allowed.get("namePrefix", allowed.get("name_prefix", name_prefix))
+          # b2sdk 2.13+ returns the v3/v4 allowed.buckets array;
+          # older SDK responses used the single-bucket bucketId alias.
+          if not isinstance(allowed, dict):
+              raise SystemExit("B2 authorization scope response is not a dictionary; backup upload refused.")
+          capabilities = set(allowed.get("capabilities") or [])
+          name_prefix = allowed.get("namePrefix", allowed.get("name_prefix"))
+          scoped_buckets = allowed.get("buckets")
+          if scoped_buckets is not None:
+              if not isinstance(scoped_buckets, list) or len(scoped_buckets) != 1:
+                  raise SystemExit("B2 key must be restricted to exactly one bucket; backup upload refused.")
+              scope = scoped_buckets[0]
+              bucket_id = scope.get("id")
+              bucket_name_from_scope = scope.get("name")
+          else:
+              bucket_id = allowed.get("bucketId", allowed.get("bucket_id"))
+              bucket_name_from_scope = allowed.get("bucketName", allowed.get("bucket_name"))
 
           if not bucket_id or bucket_id != bucket.id_:
               raise SystemExit("B2 key is not restricted to the exact target bucket; backup upload refused.")
+          if bucket_name_from_scope and bucket_name_from_scope != bucket_name:
+              raise SystemExit("B2 key bucket name does not match the exact target bucket; backup upload refused.")
           required = {"listBuckets", "readFiles", "writeFiles"}
           missing = sorted(required - capabilities)
           if missing:

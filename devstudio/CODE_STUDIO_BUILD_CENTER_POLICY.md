@@ -13,6 +13,7 @@ The planned editor must support:
 The generator may scaffold files, components, tests, and documentation from approved templates. Generated output is a draft until reviewed and tested. No arbitrary command execution is exposed to browser clients.
 
 ## Build Center
+- Build targets are restricted to `website` and `android-group`; infrastructure checks are validation steps, not build targets.
 Fixed build targets:
 - Android: com.palapa.toserba.group only; reject debug/other flavors and wrong package IDs.
 - Website: production-compatible build and the exact existing import contract (9 columns).

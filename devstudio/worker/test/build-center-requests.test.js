@@ -93,6 +93,7 @@ test("Build Center rejects arbitrary targets, extra fields, malformed JSON and o
   const e = enabled(DB);
   for (const invalid of [
     { ...body, target: "arbitrary-shell" },
+    { ...body, target: "infrastructure-check" },
     { ...body, workflow: "user-supplied.yml" },
     { ...body, environment: "production" },
     { ...body, revision_id: "" }

@@ -380,7 +380,7 @@ async function createProjectJob(request, session, env, config, slug) {
       Object.keys(body).sort().join(",") !== "environment,revision_id,target" ||
       typeof body.revision_id !== "string" || !body.revision_id ||
       body.revision_id.length > 128 ||
-      !["website", "android-group", "infrastructure-check"].includes(body.target) ||
+      !["website", "android-group"].includes(body.target) ||
       !["development", "staging"].includes(body.environment))
     return json({ error: "invalid_build_request" }, 400);
   try {

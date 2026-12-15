@@ -47,7 +47,6 @@ def main():
         assert result["verified"] and result["files_verified"] == 2
         assert result["provenance"] == "integrity_only_not_attested"
 
-        rejected(archive, sidecar, manifest, "unused") if False else None
         bad = dict(manifest, project_id="other-project")
         rejected(archive, sidecar, bad, "project_identity_mismatch")
         bad = dict(manifest, revision_id="other-revision")

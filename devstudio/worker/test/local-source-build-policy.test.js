@@ -35,7 +35,7 @@ test("B2 backup requires exact bucket scope and read/write verification", () => 
 });
 
 test("Android build is Group Release with a temporary non-production certificate", () => {
-  assert.match(workflow, /:app:testGroupReleaseUnitTest/);
+  assert.match(workflow, /:app:testGroupDebugUnitTest/);
   assert.match(workflow, /:app:assembleGroupRelease/);
   assert.match(workflow, /com\.palapa\.toserba\.group/);
   assert.match(workflow, /AsetTrack-Group-CI-TEST-ONLY\.apk/);

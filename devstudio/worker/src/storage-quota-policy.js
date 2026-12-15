@@ -15,7 +15,8 @@ export function evaluateStorageAdmission(currentBytes, incomingBytes) {
       incomingBytes > STORAGE_QUOTA.hardLimitBytes - currentBytes) {
     return {
       allowed: false,
-      level: currentBytes >= STORAGE_QUOTA.criticalBytes ? "critical" :
+      level: currentBytes >= STORAGE_QUOTA.hardLimitBytes ? "full" :
+        currentBytes >= STORAGE_QUOTA.criticalBytes ? "critical" :
         currentBytes >= STORAGE_QUOTA.warningBytes ? "warning" : "normal",
       reason: "storage_limit_exceeded",
       currentBytes,
@@ -25,7 +26,8 @@ export function evaluateStorageAdmission(currentBytes, incomingBytes) {
     };
   }
   const projectedBytes = currentBytes + incomingBytes;
-  const level = projectedBytes >= STORAGE_QUOTA.criticalBytes ? "critical" :
+  const level = projectedBytes >= STORAGE_QUOTA.hardLimitBytes ? "full" :
+    projectedBytes >= STORAGE_QUOTA.criticalBytes ? "critical" :
     projectedBytes >= STORAGE_QUOTA.warningBytes ? "warning" : "normal";
   return {
     allowed: true,

@@ -108,6 +108,9 @@ jobs:
           migrations_dir = "../schema"
           EOF
           npx --yes wrangler@4.173.1 d1 migrations apply palapa-devstudio-meta --remote --config "$config"
+          migration_check="$(npx --yes wrangler@4.173.1 d1 execute palapa-devstudio-meta --remote --config "$config" --command "SELECT COUNT(*) AS applied_count FROM d1_migrations" --json)"
+          applied_count="$(jq -r '.. | objects | .applied_count? // empty' <<< "$migration_check" | tail -n1)"
+          test "$applied_count" = "10" || { echo "::error::Expected 10 applied D1 migrations; found ${applied_count:-unknown}."; exit 1; }
           npx --yes wrangler@4.173.1 d1 migrations list palapa-devstudio-meta --remote --config "$config"
 
       - name: Persist the non-secret D1 ID in the dedicated Worker config

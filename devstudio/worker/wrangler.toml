@@ -21,6 +21,10 @@ FIREBASE_APP_ID = "1:308895353174:web:93ef650dbafec6c8466ef7"
 AI_ENABLED = "true"
 AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 
+# D1_BINDING_PLACEHOLDER_BEGIN
+# The guarded provisioning workflow inserts the real D1 database ID after creation.
+# D1_BINDING_PLACEHOLDER_END
+
 # SESSION_SECRET must be configured separately as a Cloudflare Worker secret.
 # Never commit secrets, OAuth client secrets, or service-account credentials.
 
@@ -30,4 +34,13 @@ AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 # Workers AI binding; usage is capped by Cloudflare Workers Free daily allocation.
 [ai]
 binding = "AI"
+
+# Cloudflare Workers native rate limiter; approximate per Cloudflare location.
+[[ratelimits]]
+name = "API_RATE_LIMITER"
+namespace_id = "20261216011601"
+
+[ratelimits.simple]
+limit = 60
+period = 60
 

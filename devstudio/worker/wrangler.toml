@@ -21,9 +21,11 @@ FIREBASE_APP_ID = "1:308895353174:web:93ef650dbafec6c8466ef7"
 AI_ENABLED = "true"
 AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 
-# D1_BINDING_PLACEHOLDER_BEGIN
-# The guarded provisioning workflow inserts the real D1 database ID after creation.
-# D1_BINDING_PLACEHOLDER_END
+[[d1_databases]]
+binding = "DB"
+database_name = "palapa-devstudio-meta"
+database_id = "c906dd7a-8758-4f41-b894-f64138e02fc4"
+migrations_dir = "../schema"
 
 # SESSION_SECRET must be configured separately as a Cloudflare Worker secret.
 # Never commit secrets, OAuth client secrets, or service-account credentials.

@@ -1,0 +1,54 @@
+# PALAPA DevStudio — isolated staging runner trust boundary
+
+Status: design locked; no staging workflow is enabled and no source has been fetched by GitHub Actions.
+
+## Non-negotiable source boundary
+
+- The local PC remains the only source of truth for AsetTrack Website and Android Group.
+- The public GitHub repository contains automation and validation only. It must never receive source ZIPs, source manifests, source folders, or source artifacts.
+- Only public GitHub-hosted ephemeral runners are allowed (ubuntu-24.04); never use self-hosted/private runners or paid runner services.
+- No static B2 credential, Cloudflare API token, signing key, or reusable source-vault credential may be stored in GitHub.
+- Source bundles and staging outputs stay in the private vault. GitHub Actions artifacts are not used for source or permanent build outputs.
+
+## Intended request flow
+
+1. An authenticated DevStudio operator creates a Development/Staging job for an existing project, immutable revision, and fixed target (website or android-group). The API rechecks project membership, target, environment, immutable source hashes, and a matching verifier attestation.
+2. A manually dispatched, pinned workflow starts on a fresh public GitHub-hosted runner. It checks out only this automation repository at the exact trusted workflow revision; it does not check out AsetTrack source.
+3. The runner requests a GitHub OIDC token with a dedicated audience. The Worker verifies the token signature against GitHub's published JWKS and validates iss, aud, repository and owner IDs, event_name, ref, workflow_ref, workflow_sha, run_id, run_attempt, and the configured staging environment. Repository name alone is not sufficient identity.
+4. The Worker issues a single-use, five-minute download ticket bound to one job, one project, one revision, one target, and the exact source/manifest SHA-256 pair. The ticket can read only those two immutable B2 objects. The runner never receives a B2 application key.
+5. The runner downloads the exact bytes into the runner temporary directory, verifies hashes and manifest, runs verify_source_bundle.py, and records a deterministic report. It does not execute source files, Gradle scripts, npm scripts, or archive-supplied workflow files during this verification phase.
+6. Only after static verification does the workflow enter the build phase. Build commands are fixed in the trusted workflow, not supplied by the archive. Source-controlled build scripts execute only inside a disposable, unprivileged container with no secrets, no OIDC environment, no host Docker socket, and only explicit source/output mounts. The container must not receive the runner's host environment.
+7. The host hashes the resulting staging output and submits the report through a separate one-time, job-bound write ticket. The Worker independently checks the job/revision/target and immutable source hashes before recording a staging result.
+8. The runner deletes its temporary source, output, and ticket material on completion. The GitHub runner VM is ephemeral. Failed or interrupted jobs remain failed/expired and never become release candidates automatically.
+
+## Required workflow controls
+
+- Trigger: workflow_dispatch only, after a DevStudio job is queued. No push, pull_request, tag, schedule, or release trigger may start a source build.
+- Permissions: contents: read, id-token: write; no repository write, packages write, deployments write, or Actions artifact upload.
+- Runner: ubuntu-24.04, one job per project/revision, concurrency cap 1 per project, timeout 30 minutes.
+- Actions pinned to reviewed full commit SHAs. No secrets: inherit.
+- Never print tokens, signed tickets, source paths, source contents, environment variables, or provider responses to logs.
+- Do not cache source trees, node_modules, Gradle user homes, signing material, or build outputs between jobs.
+- Use npm ci only from a verified package-lock.json; Android uses a pinned Gradle distribution with verified SHA-256 and exact application ID com.palapa.toserba.group.
+- Build-time network access must be restricted to required package registries where technically enforceable. No signing secrets are present in the staging build.
+- Staging output is private and short-lived. A staging pass is not a production deployment.
+
+## Attestation trust
+
+- The report is accepted only from the exact allow-listed workflow identity and immutable workflow SHA configured in the Worker.
+- The report binds project_id, revision_id, target, source_sha256, manifest_sha256, verifier_version, report_sha256, and the GitHub run identity.
+- The Worker creates revision_verifications only after verifying the report identity and matching the immutable revisions row. A client-supplied verified: true value is never trusted.
+- Build job creation stays disabled until the attestation and download-ticket APIs are deployed, tested, and explicitly activated.
+- Production remains a separate approval workflow requiring successful staging for the exact same revision and hashes, an independent approver, and a final manual confirmation.
+
+## Activation blockers
+
+1. Verify the actual B2 source bucket is private and available within the existing free allowance; verify that no billing or payment method is required. Stop if either is uncertain.
+2. Create a dedicated bucket/prefix-scoped B2 source key with list/read/write only; never reuse the inventory key.
+3. Reconcile the live D1 migration history and backup/rollback plan for 0004, 0005, 0011, and 0012. Candidate migrations remain offline until separately approved.
+4. Implement and test the OIDC verifier, one-time read/write tickets, immutable attestation writer, and job completion handler.
+5. Add the staging workflow only after the Worker API and ticket lifecycle pass synthetic tests. Keep workflow_dispatch disabled until owner approval.
+6. Perform a synthetic canary using generated non-project bytes. Confirm exact read-back, one-time ticket use, report binding, quota accounting, cleanup, and no billing change.
+7. Only then may the owner separately approve source intake and staging activation.
+
+This design does not authorize production deployment, billing changes, source upload, or migration execution.

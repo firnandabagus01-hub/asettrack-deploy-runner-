@@ -108,9 +108,10 @@ def verify_snapshot(archive_path, manifest_path, expected_project=None, expected
             if len(infos) > MAX_FILES:
                 fail("archive_file_count_invalid")
             for info in infos:
+                raw_name = info.filename[:-1] if info.is_dir() and info.filename.endswith("/") else info.filename
+                rel = safe_path(raw_name)
                 if info.is_dir():
                     continue
-                rel = safe_path(info.filename)
                 key = rel.as_posix().casefold()
                 if key in actual:
                     fail("archive_duplicate_or_case_collision")

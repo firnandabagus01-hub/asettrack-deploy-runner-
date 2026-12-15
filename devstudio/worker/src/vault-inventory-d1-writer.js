@@ -1,6 +1,4 @@
 const DEFAULT_BATCH_SIZE = 50;
-const DEFAULT_TTL_MS = 5 * 60 * 1000;
-const MAX_TTL_MS = 60 * 60 * 1000;
 const HEX_256 = /^[0-9a-f]{64}$/;
 
 function assertRecord(value) {
@@ -49,68 +47,87 @@ function assertBatchSuccess(results) {
 }
 
 /**
- * Stage and finalize a previously scanned read-only B2 inventory.
- *
- * This is a candidate-only D1 writer: callers must supply an authenticated,
- * trusted reconciliation context. It performs no B2 calls and exposes no HTTP
- * route. Each object chunk is committed while the generation remains incomplete;
- * only the final D1 batch makes it authoritative and updates quota state.
+ * Stage and finalize an inventory using a lease allocated before provider scanning.
+ * Every write is conditioned on the exact active run, generation, owner, and lease expiry.
+ * The finalization and quota publication share one atomic D1 batch.
  */
 export async function recordVaultInventoryToD1({
-  db, inventory, recordedBy, nowMs = Date.now(),
-  ttlMs = DEFAULT_TTL_MS, batchSize = DEFAULT_BATCH_SIZE
+  db, inventory, lease, recordedBy, nowMs = Date.now(),
+  ttlMs = 30 * 60 * 1000, batchSize = DEFAULT_BATCH_SIZE
 }) {
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function")
     throw new TypeError("d1_binding_required");
-  if (typeof recordedBy !== "string" || !recordedBy || recordedBy.length > 128)
-    throw new TypeError("valid_recorder_required");
+  if (!lease || typeof lease.run_id !== "string" || !lease.run_id || lease.run_id.length > 128 ||
+      !Number.isSafeInteger(lease.generation) || lease.generation <= 0 ||
+      typeof lease.owner !== "string" || !lease.owner || lease.owner.length > 128 ||
+      typeof lease.expires_at !== "string" || !Number.isFinite(Date.parse(lease.expires_at)))
+    throw new TypeError("valid_reconciliation_lease_required");
+  if (typeof recordedBy !== "string" || !recordedBy || recordedBy.length > 128 ||
+      recordedBy !== lease.owner)
+    throw new TypeError("recorder_must_match_lease_owner");
   if (!Number.isSafeInteger(nowMs) || nowMs < 0 ||
-      !Number.isSafeInteger(ttlMs) || ttlMs <= 0 || ttlMs > MAX_TTL_MS ||
-      !Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 50)
+      !Number.isSafeInteger(ttlMs) || ttlMs <= 0 || ttlMs > 60 * 60 * 1000 ||
+      !Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > DEFAULT_BATCH_SIZE)
     throw new TypeError("invalid_inventory_writer_limits");
+  if (Date.parse(lease.expires_at) <= nowMs)
+    throw new Error("vault_reconciliation_lease_expired");
 
   const objects = await validateInventory(inventory);
   const completedAt = new Date(nowMs).toISOString();
   const expiresAt = new Date(nowMs + ttlMs).toISOString();
   if (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= nowMs)
     throw new TypeError("invalid_inventory_expiry");
-
-  const current = await db.prepare(
-    "SELECT COALESCE(MAX(generation), 0) + 1 AS generation FROM vault_inventory_snapshots"
-  ).first();
-  const generation = current?.generation;
-  if (!Number.isSafeInteger(generation) || generation <= 0)
-    throw new Error("d1_inventory_generation_unavailable");
+  const generation = lease.generation;
+  const leasePredicate =
+    "EXISTS (SELECT 1 FROM vault_reconciliation_control WHERE singleton_id=1 " +
+    "AND active_run_id=? AND active_generation=? AND lease_owner=? AND lease_expires_at > ?)";
+  const leaseValues = [lease.run_id, generation, lease.owner, completedAt];
 
   const snapshot = db.prepare(
     "INSERT INTO vault_inventory_snapshots " +
     "(generation,observed_bytes,object_count,inventory_sha256,complete,recorded_by) " +
-    "VALUES(?,?,?,?,0,?)"
-  ).bind(generation, inventory.observed_bytes, inventory.object_count, inventory.inventory_sha256, recordedBy);
+    "SELECT ?,?,?,?,?,? WHERE " + leasePredicate
+  ).bind(generation, inventory.observed_bytes, inventory.object_count,
+    inventory.inventory_sha256, 0, recordedBy, ...leaseValues);
 
   const firstChunk = objects.slice(0, batchSize).map(object => db.prepare(
-    "INSERT INTO vault_inventory_objects(generation,object_ref_sha256,stored_bytes) VALUES(?,?,?)"
-  ).bind(generation, object.ref, object.bytes));
-  assertBatchSuccess(await db.batch([snapshot, ...firstChunk]));
+    "INSERT INTO vault_inventory_objects(generation,object_ref_sha256,stored_bytes) " +
+    "SELECT ?,?,? WHERE " + leasePredicate
+  ).bind(generation, object.ref, object.bytes, ...leaseValues));
+  const firstResults = await db.batch([snapshot, ...firstChunk]);
+  assertBatchSuccess(firstResults);
+  if (firstResults[0]?.meta?.changes !== 1 ||
+      firstResults.slice(1).some(result => result?.meta?.changes !== 1))
+    throw new Error("vault_reconciliation_lease_lost_during_staging");
 
   for (let offset = batchSize; offset < objects.length; offset += batchSize) {
     const chunk = objects.slice(offset, offset + batchSize).map(object => db.prepare(
-      "INSERT INTO vault_inventory_objects(generation,object_ref_sha256,stored_bytes) VALUES(?,?,?)"
-    ).bind(generation, object.ref, object.bytes));
-    assertBatchSuccess(await db.batch(chunk));
+      "INSERT INTO vault_inventory_objects(generation,object_ref_sha256,stored_bytes) " +
+      "SELECT ?,?,? WHERE " + leasePredicate
+    ).bind(generation, object.ref, object.bytes, ...leaseValues));
+    const chunkResults = await db.batch(chunk);
+    assertBatchSuccess(chunkResults);
+    if (chunkResults.some(result => result?.meta?.changes !== 1))
+      throw new Error("vault_reconciliation_lease_lost_during_staging");
   }
 
   const finalize = db.prepare(
-    "UPDATE vault_inventory_snapshots SET complete=1 WHERE generation=? AND complete=0"
-  ).bind(generation);
+    "UPDATE vault_inventory_snapshots SET complete=1 WHERE generation=? AND complete=0 AND " +
+    leasePredicate
+  ).bind(generation, ...leaseValues);
   const publishQuota = db.prepare(
     "UPDATE vault_quota_state SET observed_bytes=?,inventory_generation=?,inventory_sha256=?," +
     "inventory_completed_at=?,inventory_expires_at=?,inventory_status='complete' " +
-    "WHERE singleton_id=1 AND (inventory_generation IS NULL OR inventory_generation < ?)"
-  ).bind(inventory.observed_bytes, generation, inventory.inventory_sha256, completedAt, expiresAt, generation);
+    "WHERE singleton_id=1 AND (inventory_generation IS NULL OR inventory_generation < ?) AND " +
+    leasePredicate
+  ).bind(inventory.observed_bytes, generation, inventory.inventory_sha256,
+    completedAt, expiresAt, generation, ...leaseValues);
   const finalResults = await db.batch([finalize, publishQuota]);
   assertBatchSuccess(finalResults);
-  if (finalResults[1]?.meta?.changes !== 1) throw new Error("inventory_generation_superseded");
+  if (finalResults[0]?.meta?.changes !== 1)
+    throw new Error("vault_reconciliation_lease_lost_before_finalize");
+  if (finalResults[1]?.meta?.changes !== 1)
+    throw new Error("inventory_generation_superseded");
 
   return {
     generation,

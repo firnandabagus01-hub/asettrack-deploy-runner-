@@ -57,7 +57,7 @@ test("Build Center includes a read-only Release Center for verified staging arti
 
 test("Security Center renders only authenticated coarse readiness labels",()=>{
   assert.ok(app.includes("/api/v1/security/status"));
-  assert.match(app,/function loadSecurityStatus\\(/);
+  assert.ok(app.includes("async function loadSecurityStatus()"));
   assert.match(app,/Status keamanan live/);
   assert.match(app,/Status live belum tersedia/);
 });

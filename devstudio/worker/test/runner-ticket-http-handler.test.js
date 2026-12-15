@@ -156,7 +156,7 @@ test("rejects invalid ticket body shape and content type before D1 writes", asyn
   });
   assert.equal(bad.status, 400);
   const wrongType = new Request("https://palapa-devstudio.firnanda-bagus01.workers.dev/internal/runner/tickets", {
-    method: "POST", headers: { authorization: "Bearer " + "x".repeat(120), "content-type": "text/plain" },
+    method: "POST", headers: { authorization: "Bearer " + "x".repeat(120), "content-type": "text/plain", "cf-connecting-ip": "203.0.113.22" },
     body: "not-json"
   });
   const rejected = await handleRunnerTicketRequest({
@@ -229,7 +229,7 @@ test("does not consume a source ticket when provider read-back fails", async () 
 
 test("source ticket endpoint rejects malformed opaque ticket length", async () => {
   const response = await handleRunnerSourceBundleRequest({
-    request: bundleRequest("too-short"), env: envBase, ownerActivationRequired: false
+    request: bundleRequest("too-short"), env: { ...envBase, DB: mockDb() }, ownerActivationRequired: false
   });
   assert.equal(response.status, 401);
 });

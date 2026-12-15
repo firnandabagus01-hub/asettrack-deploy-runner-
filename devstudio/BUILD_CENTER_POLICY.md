@@ -59,3 +59,8 @@ No scheduled workflow may deploy to production merely because a new commit or ta
 - Do not trigger builds on every push or every pull request by default.
 - Keep artifacts short-lived; long-term private storage is handled by B2/Dropbox after quota verification.
 - If a provider requests billing activation or a payment method, stop and keep Build Center disabled.
+## Verified revision admission gate
+
+A revision is not buildable merely because a metadata row exists. Before a job can be inserted, the same project/revision must have an immutable `revision_verifications` attestation whose source and manifest SHA-256 values exactly match the immutable `revisions` row. The attestation also records the verifier version and SHA-256 of its verification report. Missing, mismatched, or mutable attestations must fail closed.
+
+Migration `0004_verified_revision_attestations.sql` is a candidate migration. It is tested offline only and must not be applied to live D1 until free-tier availability, rollback, and separate deployment approval are verified. The current verifier CLI is offline/read-only; no API endpoint currently creates an attestation, so Build Center dispatch remains disabled until the private vault ingestion path can produce and validate the report.

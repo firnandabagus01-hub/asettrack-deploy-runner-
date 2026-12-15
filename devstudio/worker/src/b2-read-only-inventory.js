@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 const DEFAULT_LIMITS = Object.freeze({
   maxPages: 1000,
   maxItems: 100000,
@@ -14,8 +12,12 @@ function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function sha256(value) {
-  return createHash("sha256").update(value, "utf8").digest("hex");
+async function sha256(value) {
+  const digest = await globalThis.crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value)
+  );
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function canonicalJson(value) {
@@ -169,11 +171,11 @@ export async function buildReadOnlyB2Inventory({ client, bucketId, limits: suppl
       if (!Number.isSafeInteger(sum + row.bytes)) throw new Error("byte_total_overflow");
       return sum + row.bytes;
     }, 0);
-    const objects = firstRows.map(row => ({
-      ref: sha256(canonicalJson([bucketId, row.fileId])),
+    const objects = (await Promise.all(firstRows.map(async row => ({
+      ref: await sha256(canonicalJson([bucketId, row.fileId])),
       bytes: row.bytes
-    })).sort((a, b) => a.ref.localeCompare(b.ref));
-    const inventorySha256 = sha256(canonicalJson(objects));
+    })))).sort((a, b) => a.ref.localeCompare(b.ref));
+    const inventorySha256 = await sha256(canonicalJson(objects));
 
     return {
       complete: true,

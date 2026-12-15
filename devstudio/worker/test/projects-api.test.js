@@ -109,3 +109,24 @@ test("project listing never leaks database errors or allows non-GET methods", as
   assert.equal(method.status, 405);
   assert.equal(method.headers.get("allow"), "GET");
 });
+
+test("project listing enforces per-UID and per-IP rate limits", async () => {
+  const cookie = await sessionCookie();
+  const keys = [];
+  const API_RATE_LIMITER = {
+    async limit({ key }) {
+      keys.push(key);
+      return { success: !key.startsWith("projects:ip:") };
+    }
+  };
+  const response = await worker.fetch(req("/api/v1/projects", {
+    headers: { cookie, "cf-connecting-ip": "192.0.2.11" }
+  }), env({
+    DEVSTUDIO_API_ENABLED: "true",
+    API_RATE_LIMITER,
+    DB: { prepare() { throw new Error("DB must not be queried after rate limit"); } }
+  }));
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get("retry-after"), "60");
+  assert.deepEqual(keys, ["projects:uid:" + UID, "projects:ip:192.0.2.11"]);
+});

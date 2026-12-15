@@ -4,7 +4,7 @@ This repository is an automation-only control plane. It contains no Android or w
 
 ## Separation of responsibilities
 - DevStudio UI/API: dedicated Cloudflare Worker with Worker-first Static Assets. A Worker deployment is recorded as active, but its health endpoint reports `status: locked`; deployment existence does not mean login/dashboard access is ready.
-- Identity: Firebase Authentication with GitHub provider.
+- Identity: Firebase Authentication email/password; the login page exposes the `Palapa` username and maps it to the dedicated `palapa@palapadevstudio.com` identity.
 - Authorization: Firestore `devstudio_users/{uid}` allow-list and role record; the Worker verifies Firebase ID tokens and reads the record under Firestore Security Rules.
 - Hosting: Cloudflare Workers Free only; no Cloudflare Zero Trust Access.
 - Firebase: separate `palapa-devstudio` project on Spark only. Never reuse AsetTrack production project `palapa-toserba`.
@@ -33,12 +33,12 @@ This repository is an automation-only control plane. It contains no Android or w
 - Production requires explicit separate approval.
 
 ## Authentication setup status
-- [x] Firebase GitHub sign-in page and Worker ID-token verification scaffold added to review branch.
+- [x] Firebase username/password sign-in page and Worker ID-token verification scaffold added.
 - [x] Firestore owner-read / client-write-deny rules added.
 - [x] Worker checks active UID, role, and optional email in Firestore before creating a 15-minute session.
 - [x] Worker-first static asset gate and deny-by-default routes retained.
 - [x] Dedicated Firebase project `palapa-devstudio` created and kept on Spark; no billing linked.
-- [x] GitHub provider enabled and Firebase callback configured in the GitHub OAuth App.
+- [x] Dedicated Firebase Authentication account uses the existing admin UID; username `Palapa` maps to its email identity. Email/Password provider must be enabled in Firebase Console.
 - [x] `devstudio/firestore.rules` published and owner admin allow-list record created (`active: true`, `role: admin`).
 - [ ] Confirm Cloudflare Workers Free/no-payment status before any Worker configuration or deployment.
 - [ ] Configure the dedicated Worker and set `SESSION_SECRET` as a Worker secret; never commit or share it.
@@ -54,7 +54,7 @@ This repository is an automation-only control plane. It contains no Android or w
 - [ ] Verify B2 spending controls before source use.
 - [x] Create separate Dropbox folder `/DevStudio-Backups`.
 - [ ] Verify Dropbox plan/free quota before source upload.
-- [x] Replace Cloudflare Access/GitHub custom session design with Firebase Auth + Firestore allow-list.
+- [x] Replace Cloudflare Access/custom session design with Firebase Auth + Firestore allow-list.
 - [x] Provision separate Firebase project, GitHub Authentication, Web App, Firestore rules, and owner allow-list on Spark.
 - [ ] Verify Cloudflare Workers Free/no-payment status and re-check the existing locked Worker deployment.
 - [ ] Verify `SESSION_SECRET` is configured without reading its value; run the full login/allow-list runtime acceptance tests before treating DevStudio as ready.

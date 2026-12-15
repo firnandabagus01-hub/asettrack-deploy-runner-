@@ -177,7 +177,7 @@ function renderWorkspaceData(){
   if([...workspaceState.eventCursors.values()].some(Boolean)){
     const more=element("button","button-secondary","Muat aktivitas sebelumnya");
     more.type="button";
-    more.addEventListener("click",async()=>{more.disabled=true;more.textContent="Memuat…";await loadMoreAuditEvents()});
+    more.addEventListener("click",async()=>{more.disabled=true;more.textContent="Memuat…";try{await loadMoreAuditEvents()}finally{more.disabled=false;more.textContent="Muat aktivitas sebelumnya"}});
     activityPanel.append(more);
   }
   const backup=workspacePanel("backup","Status kesiapan backup","Tidak ada operasi upload atau restore yang dijalankan dari dashboard.");

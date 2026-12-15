@@ -64,8 +64,15 @@ function renderBuildRequestForm(panel){
   const refreshRevisions=()=>{
     revision.replaceChildren();
     const rows=workspaceState.revisions.get(project.value)||[];
-    for(const item of rows){const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12));option.value=item.revision_id;revision.append(option)}
-    revision.disabled=rows.length===0;
+    const verifiedRows=rows.filter(item=>item.verified===true);
+    for(const item of rows){
+      const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12)+(item.verified===true?" · VERIFIED":" · BELUM DIVERIFIKASI"));
+      option.value=item.revision_id;
+      option.disabled=item.verified!==true;
+      revision.append(option);
+    }
+    revision.disabled=verifiedRows.length===0;
+    submit.disabled=verifiedRows.length===0;
   };
   project.addEventListener("change",refreshRevisions);
   refreshRevisions();
@@ -74,7 +81,7 @@ function renderBuildRequestForm(panel){
   submit.disabled=eligible.length===0||revision.options.length===0;
   if(!canRequest)note.textContent="Akun ini belum memiliki peran operator/admin DevStudio.";
   else if(!eligible.length)note.textContent="Belum ada proyek dengan peran operator/admin yang dapat membuat build.";
-  else if(!revision.options.length)note.textContent="Belum ada revisi immutable terdaftar untuk proyek yang dipilih.";
+  else if(!(workspaceState.revisions.get(project.value)||[]).some(item=>item.verified===true))note.textContent="Belum ada snapshot dengan attestation SHA-256 yang cocok. Revisi yang belum diverifikasi tidak dapat dibuild.";
   form.append(field("Proyek",project),field("Revisi immutable",revision),field("Target",target),field("Lingkungan",environment),submit);
   form.addEventListener("submit",async event=>{
     event.preventDefault();
@@ -147,7 +154,7 @@ function renderWorkspaceData(){
   const buildPanel=workspacePanel("build","Riwayat build","Hanya metadata job yang dikembalikan API; belum ada tombol eksekusi build.");
   appendRows(buildPanel,jobRows,"Belum ada riwayat build.");
   renderBuildRequestForm(buildPanel);
-  const revisionRows=allRevisions.map(revision=>({title:"Revisi "+revision.revision_id,detail:"Source SHA-256: "+revision.source_sha256+" ? Manifest: "+revision.manifest_sha256+" ? "+dateLabel(revision.created_at)}));
+  const revisionRows=allRevisions.map(revision=>({title:"Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" ? Source SHA-256: "+revision.source_sha256+" ? Manifest: "+revision.manifest_sha256+" ? "+dateLabel(revision.created_at)}));
   const codePanel=workspacePanel("code","Revisi source terdaftar","Mode hanya-baca. Tidak ada editor yang menulis ke source lokal atau membuat patch otomatis.");
   appendRows(codePanel,revisionRows,"Belum ada revisi source terdaftar. Editor dan penyimpanan patch masih terkunci.");
   const eventRows=allEvents.map(event=>({title:event.action+" ? "+event.resource_type,detail:event.actor_id+" ? "+event.resource_id+" ? "+dateLabel(event.created_at)}));

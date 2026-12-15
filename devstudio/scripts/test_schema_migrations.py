@@ -6,6 +6,7 @@ import sqlite3
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "schema" / "0001_devstudio_metadata.sql"
 MIGRATION = ROOT / "schema" / "0002_operational_guards.sql"
+VERIFICATION_MIGRATION = ROOT / "schema" / "0004_verified_revision_attestations.sql"
 
 
 def rejected(db, statement, params=(), label="operation"):
@@ -21,6 +22,7 @@ def main():
     db.execute("PRAGMA foreign_keys = ON")
     db.executescript(SCHEMA.read_text(encoding="utf-8"))
     db.executescript(MIGRATION.read_text(encoding="utf-8"))
+    db.executescript(VERIFICATION_MIGRATION.read_text(encoding="utf-8"))
 
     for project_id in ("p1", "p2"):
         db.execute(
@@ -48,6 +50,47 @@ def main():
             (revision_id, project_id, project_id + "/source", project_id + "/manifest",
              "a" * 64, "b" * 64, "validator"),
         )
+
+    # A revision is build-eligible only with an immutable attestation matching both hashes.
+    db.execute(
+        """INSERT INTO revision_verifications
+           (verification_id,project_id,revision_id,source_sha256,manifest_sha256,
+            report_sha256,verifier_version,verified_by)
+           VALUES(?,?,?,?,?,?,?,?)""",
+        ("verify-r1", "p1", "r1", "a" * 64, "b" * 64, "c" * 64, "manifest-verifier-1", "verifier"),
+    )
+    rejected(
+        db,
+        """INSERT INTO revision_verifications
+           (verification_id,project_id,revision_id,source_sha256,manifest_sha256,
+            report_sha256,verifier_version,verified_by)
+           VALUES(?,?,?,?,?,?,?,?)""",
+        ("verify-bad", "p1", "r1", "d" * 64, "b" * 64, "e" * 64, "manifest-verifier-1", "verifier"),
+        "verification attestation with mismatched source hash",
+    )
+    rejected(
+        db,
+        "UPDATE revision_verifications SET report_sha256=? WHERE verification_id='verify-r1'",
+        ("d" * 64,),
+        "verification attestation mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM revision_verifications WHERE verification_id='verify-r1'",
+        label="verification attestation deletion",
+    )
+    assert db.execute(
+        """SELECT COUNT(*) FROM revisions r JOIN revision_verifications v
+           ON v.project_id=r.project_id AND v.revision_id=r.revision_id
+           AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256
+           WHERE r.revision_id='r1'"""
+    ).fetchone()[0] == 1
+    assert db.execute(
+        """SELECT COUNT(*) FROM revisions r JOIN revision_verifications v
+           ON v.project_id=r.project_id AND v.revision_id=r.revision_id
+           AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256
+           WHERE r.revision_id='r2'"""
+    ).fetchone()[0] == 0
 
     # Membership role values are constrained and scoped to a project.
     db.execute(
@@ -219,6 +262,7 @@ def main():
     )
     db.close()
     print("PASS: migration applies to SQLite-compatible D1 schema")
+    print("PASS: immutable verified-revision attestation and exact source/manifest hash binding")
     print("PASS: project role and cross-project integrity guards")
     print("PASS: independent production approval and staging/hash gates")
     print("PASS: production jobs require an approved matching request")

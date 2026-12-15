@@ -47,7 +47,7 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] PR #58 added privacy-safe Firebase token and Firestore allow-list diagnostics; PR #59 normalized role strings and distinguished missing/non-string/unsupported role fields. Both PRs merged.
 - [x] Owner successfully logged in after adding the exact lowercase Firestore field `role: "admin"` (String) to `devstudio_users/{uid}`; `active: true` (Boolean) retained. No email field is required for the UID-based allow-list.
 - [x] Live anonymous route/static-asset probes: `/login` 200; browser navigation `/` 302 to login; `/whoami`, private assets, and build API 401; untrusted-origin `/session` 403; forged-cookie `/whoami` 401; forged-cookie `/logout` without CSRF 403.
-- [ ] Complete authenticated session expiry, signed-cookie tampering with a valid test fixture, authenticated CSRF/logout, and inactive/wrong-role live account tests. Do not collect or log the owner's live browser cookie.
+- [ ] Complete live authenticated CSRF/logout and session-expiry checks with a controlled synthetic session fixture. PR #62 now covers expired, future-issued, over-15-minute, and duplicate-cookie sessions in automated tests; CI passed. Do not collect or log the owner's live browser cookie.
 - [ ] Confirm no Firebase ID token, session cookie, OAuth secret, or session secret appears in logs, browser storage, repository, or artifacts.
 - [ ] Keep operational APIs disabled until each endpoint has resource-level authorization, input validation, rate limits, audit logs, and immutable revision checks.
 
@@ -118,9 +118,9 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] Dropbox free quota is not available through the connected Dropbox tools; no current source upload performed.
 - [ ] B2 spending caps/alerts and key scope cannot be inspected through available tools; no source upload performed.
 - [ ] Cloudflare saved integrations still report no zones visible. Owner dashboard confirmation of Worker plan/billing and deployment inventory remains required.
-- [ ] Full authenticated session-expiry/CSRF tests remain pending; live owner cookies were not collected.
+- [ ] Live authenticated session-expiry/CSRF tests remain pending; synthetic session boundary tests were added and passed in PR #62. Live owner cookies were not collected.
 - [ ] Dashboard remains in preparation mode. Source connection, Build Center, Code Studio, AI, operational APIs, and production gates remain inactive.
-- [ ] Temporary restore/test folders will be removed after the final canonical backup and records are verified; the canonical `CURRENT-20261214` backup remains in place.
+- [x] Temporary restore/test folders were removed after the final canonical backup and records were verified; the canonical `CURRENT-20261214` backup remains in place.
 - [ ] No source transfer to GitHub/Cloudflare/B2/Dropbox, no AsetTrack production changes, no billing activation, and no production deployment were performed.
 
 ## Current blockers and next independent work
@@ -129,3 +129,13 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 3. Verify Cloudflare Workers Free/no-payment status and current deployment details in the owner dashboard because saved tokens expose no zones.
 4. Complete authenticated session expiry, CSRF/logout, and signed-cookie tests with synthetic test fixtures.
 5. Complete staging tests for release signing/install/update and broader AsetTrack sync/notification workflows before enabling Build Center or Code Studio.
+
+
+## Security continuation — 2026-12-15 (after 13:55 WIB)
+- [x] Added synthetic HMAC-signed session tests in PR #62 for expired sessions, sessions issued more than 60 seconds in the future, sessions exceeding the 15-minute maximum, and duplicate session-cookie values.
+- [x] PR #62 merged to `main` as `43027292b84fc3bfda9cb6356a138722587e9791`. GitHub Actions run #49486450453 completed SUCCESS; the workflow's `npm test`, schema/source-boundary validation, pinned Wrangler dry-run, and actionlint all passed.
+- [x] Additional bounded live unauthenticated probes from SPVLT2: HEAD `/login` = 401; OPTIONS `/session` with untrusted Origin = 401; encoded path traversal to `/whoami` = 401; double-slash private route = 401. These requests exposed no private content and caused no state changes.
+- [ ] Live authenticated logout/CSRF and session-expiry behavior still needs a controlled synthetic live session. The owner's live cookie/token was not accessed or logged.
+- [x] No Worker runtime code or production configuration changed; no deployment, Firebase data change, AsetTrack source change, or billing action occurred.
+
+- [x] Failed-restore isolation simulation on both canonical archives: intentionally truncated copies of the Android and Website ZIPs were rejected by extraction in separate scratch targets; each target's protected sentinel file remained unchanged, zero partial files were written, and both canonical archive SHA-256 values remained unchanged. Scratch folders were removed after verification.

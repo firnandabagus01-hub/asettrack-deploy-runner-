@@ -41,6 +41,7 @@ INSERT OR IGNORE INTO vault_quota_state(singleton_id) VALUES (1);
 
 CREATE TABLE IF NOT EXISTS vault_upload_reservations (
   reservation_id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(project_id),
   idempotency_key TEXT NOT NULL UNIQUE,
   object_ref_sha256 TEXT NOT NULL UNIQUE CHECK (
     length(object_ref_sha256) = 64 AND object_ref_sha256 NOT GLOB '*[^0-9a-f]*'
@@ -91,6 +92,13 @@ BEGIN
   SET reserved_bytes = reserved_bytes + NEW.reserved_bytes,
       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
   WHERE singleton_id = 1;
+  INSERT INTO audit_events
+    (event_id,actor_id,action,resource_type,resource_id,project_id,details_json)
+  VALUES
+    ('vault-reservation-created:' || NEW.reservation_id,NEW.created_by,
+     'storage.reservation.created','vault_reservation',NEW.reservation_id,NEW.project_id,
+     '{"bytes":' || NEW.reserved_bytes || ',"inventory_generation":' ||
+       NEW.reserved_inventory_generation || '}');
 END;
 
 CREATE TRIGGER IF NOT EXISTS vault_reservation_identity_immutable
@@ -174,6 +182,14 @@ BEGIN
   SET reserved_bytes = reserved_bytes - OLD.reserved_bytes,
       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
   WHERE singleton_id = 1;
+  INSERT INTO audit_events
+    (event_id,actor_id,action,resource_type,resource_id,project_id,details_json)
+  VALUES
+    ('vault-reservation-terminal:' || OLD.reservation_id,NEW.created_by,
+     CASE NEW.status WHEN 'committed' THEN 'storage.reservation.committed'
+                     ELSE 'storage.reservation.released' END,
+     'vault_reservation',OLD.reservation_id,OLD.project_id,
+     '{"bytes":' || OLD.reserved_bytes || ',"status":"' || NEW.status || '"}');
 END;
 
 CREATE TRIGGER IF NOT EXISTS vault_reservation_no_delete

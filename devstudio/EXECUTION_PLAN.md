@@ -137,3 +137,5 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] Additional bounded live unauthenticated probes from SPVLT2: HEAD `/login` = 401; OPTIONS `/session` with untrusted Origin = 401; encoded path traversal to `/whoami` = 401; double-slash private route = 401. These requests exposed no private content and caused no state changes.
 - [ ] Live authenticated logout/CSRF and session-expiry behavior still needs a controlled synthetic live session. The owner's live cookie/token was not accessed or logged.
 - [x] No Worker runtime code or production configuration changed; no deployment, Firebase data change, AsetTrack source change, or billing action occurred.
+
+- [x] Failed-restore isolation simulation on both canonical archives: intentionally truncated copies of the Android and Website ZIPs were rejected by extraction in separate scratch targets; each target's protected sentinel file remained unchanged, zero partial files were written, and both canonical archive SHA-256 values remained unchanged. Scratch folders were removed after verification.

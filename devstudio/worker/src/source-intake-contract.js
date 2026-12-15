@@ -45,6 +45,12 @@ export async function verifySourceBundle({ headers, manifestBytes, archiveBytes,
 
   if (!(archiveBytes instanceof Uint8Array) || archiveBytes.byteLength !== meta.contentLength)
     return { ok: false, reason: "archive_size_mismatch" };
+  const zipSignature = archiveBytes.length >= 4 &&
+    archiveBytes[0] === 0x50 && archiveBytes[1] === 0x4b &&
+    ((archiveBytes[2] === 0x03 && archiveBytes[3] === 0x04) ||
+     (archiveBytes[2] === 0x05 && archiveBytes[3] === 0x06) ||
+     (archiveBytes[2] === 0x07 && archiveBytes[3] === 0x08));
+  if (!zipSignature) return { ok: false, reason: "archive_format_rejected" };
   if (!(manifestBytes instanceof Uint8Array) || manifestBytes.byteLength < 2 || manifestBytes.byteLength > 16 * 1024)
     return { ok: false, reason: "manifest_size_invalid" };
   if (Math.abs(nowSeconds - meta.timestamp) > 300)

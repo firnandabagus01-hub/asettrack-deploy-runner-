@@ -73,7 +73,8 @@ function validClaims(claims, expected, nowSeconds) {
   }
   if (!/^[0-9]+$/.test(String(claims.run_id || "")) ||
       !/^[0-9]+$/.test(String(claims.run_attempt || ""))) return false;
-  if (typeof claims.sub !== "string" || claims.sub.length < 1 || claims.sub.length > 255) return false;
+  const expectedSubject = "repo:" + expected.repository + ":environment:" + expected.environment;
+  if (claims.sub !== expectedSubject) return false;
   return true;
 }
 
@@ -104,7 +105,8 @@ export async function verifyGitHubActionsOidcToken({
     claims = decodeJsonPart(parts[1]);
     signature = decodeBase64Url(parts[2]);
   } catch { return reject("github_oidc_token_malformed"); }
-  if (!header || header.alg !== "RS256" || typeof header.kid !== "string" ||
+  if (!header || Object.keys(header).sort().join(",") !== "alg,kid,typ" ||
+      header.alg !== "RS256" || typeof header.kid !== "string" ||
       !/^[A-Za-z0-9_-]{1,128}$/.test(header.kid) || header.typ !== "JWT")
     return reject("github_oidc_algorithm_rejected");
   if (!validClaims(claims, expected, nowSeconds))

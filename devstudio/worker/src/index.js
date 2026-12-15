@@ -107,32 +107,47 @@ async function getFirebaseKeys() {
   return jwksCache;
 }
 
+function authDiagnostic(stage, reason) {
+  // Deliberately exclude tokens, cookies, UID, email, request bodies, and Firestore data.
+  console.warn("[DevStudio auth diagnostic]", JSON.stringify({ stage, reason }));
+}
+
 async function verifyFirebaseIdToken(token, projectId) {
-  if (typeof token !== "string" || token.length < 100 || token.length > 8192) return null;
+  if (typeof token !== "string" || token.length < 100 || token.length > 8192)
+    return { claims: null, reason: "token_missing_or_invalid_length" };
   try {
     const parts = token.split(".");
-    if (parts.length !== 3) return null;
+    if (parts.length !== 3) return { claims: null, reason: "token_malformed" };
     const header = decodeJsonPart(parts[0]);
     const claims = decodeJsonPart(parts[1]);
-    if (header.alg !== "RS256" || typeof header.kid !== "string" || header.typ !== "JWT") return null;
+    if (header.alg !== "RS256" || typeof header.kid !== "string" || header.typ !== "JWT")
+      return { claims: null, reason: "token_header_rejected" };
     const keys = await getFirebaseKeys();
     const jwk = keys.find(key => key.kid === header.kid && key.kty === "RSA" && key.use === "sig");
-    if (!jwk) return null;
+    if (!jwk) return { claims: null, reason: "signing_key_not_found" };
     const key = await crypto.subtle.importKey("jwk", jwk,
       { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key,
       decodeBase64url(parts[2]), encoder.encode(parts[0] + "." + parts[1]));
-    if (!valid) return null;
+    if (!valid) return { claims: null, reason: "token_signature_invalid" };
     const now = Math.floor(Date.now() / 1000);
-    if (claims.iss !== "https://securetoken.google.com/" + projectId ||
-        claims.aud !== projectId || typeof claims.sub !== "string" || !claims.sub ||
-        claims.sub.length > 128 || !Number.isFinite(claims.iat) || !Number.isFinite(claims.exp) ||
-        !Number.isFinite(claims.auth_time) || claims.iat > now + 60 || claims.exp <= now ||
-        claims.auth_time > now + 60 || claims.auth_time < now - 24 * 60 * 60 ||
-        claims.exp - claims.iat > 3600 || claims.email_verified !== true ||
-        typeof claims.email !== "string" || claims.email.length > 320) return null;
-    return claims;
-  } catch { return null; }
+    if (claims.iss !== "https://securetoken.google.com/" + projectId)
+      return { claims: null, reason: "issuer_mismatch" };
+    if (claims.aud !== projectId) return { claims: null, reason: "audience_mismatch" };
+    if (typeof claims.sub !== "string" || !claims.sub || claims.sub.length > 128)
+      return { claims: null, reason: "uid_claim_invalid" };
+    if (!Number.isFinite(claims.iat) || !Number.isFinite(claims.exp) ||
+        !Number.isFinite(claims.auth_time)) return { claims: null, reason: "token_time_claim_invalid" };
+    if (claims.iat > now + 60 || claims.exp <= now || claims.auth_time > now + 60 ||
+        claims.auth_time < now - 24 * 60 * 60 || claims.exp - claims.iat > 3600)
+      return { claims: null, reason: "token_expired_or_time_window_rejected" };
+    if (claims.email_verified !== true) return { claims: null, reason: "email_not_verified" };
+    if (typeof claims.email !== "string" || claims.email.length > 320)
+      return { claims: null, reason: "email_claim_invalid" };
+    return { claims, reason: null };
+  } catch {
+    return { claims: null, reason: "token_decode_or_signature_check_failed" };
+  }
 }
 
 async function checkFirestoreAllowlist(claims, projectId) {
@@ -142,15 +157,19 @@ async function checkFirestoreAllowlist(claims, projectId) {
     headers: { authorization: "Bearer " + claims.__token, accept: "application/json" },
     signal: AbortSignal.timeout(8000)
   });
-  if (response.status === 404 || response.status === 403) return null;
+  if (response.status === 404) return { access: null, reason: "allowlist_document_not_found" };
+  if (response.status === 403) return { access: null, reason: "firestore_permission_denied" };
   if (!response.ok) throw new Error("firestore_access_check_failed");
   const doc = await response.json();
   const fields = doc.fields || {};
   const active = fields.active?.booleanValue === true;
   const role = fields.role?.stringValue;
   const email = fields.email?.stringValue;
-  if (!active || !VALID_ROLES.has(role) || (email && email.toLowerCase() !== claims.email.toLowerCase())) return null;
-  return { role };
+  if (!active) return { access: null, reason: "allowlist_inactive_or_active_not_boolean_true" };
+  if (!VALID_ROLES.has(role)) return { access: null, reason: "allowlist_role_missing_or_unsupported" };
+  if (email && email.toLowerCase() !== claims.email.toLowerCase())
+    return { access: null, reason: "allowlist_email_mismatch" };
+  return { access: { role }, reason: null };
 }
 
 async function handleLogin(request, env, config) {
@@ -184,11 +203,19 @@ async function createSession(request, config) {
   if (raw.length > 12000) return json({ error: "request_too_large" }, 413);
   let body;
   try { body = JSON.parse(raw); } catch { return json({ error: "invalid_request" }, 400); }
-  const claims = await verifyFirebaseIdToken(body.idToken, config.projectId);
-  if (!claims) return unauthorized();
-  const claimsWithToken = { ...claims, __token: body.idToken };
-  const access = await checkFirestoreAllowlist(claimsWithToken, config.projectId);
-  if (!access) return unauthorized();
+  const verification = await verifyFirebaseIdToken(body.idToken, config.projectId);
+  if (!verification.claims) {
+    authDiagnostic("firebase_id_token", verification.reason);
+    return unauthorized();
+  }
+  const claimsWithToken = { ...verification.claims, __token: body.idToken };
+  const allowlist = await checkFirestoreAllowlist(claimsWithToken, config.projectId);
+  if (!allowlist.access) {
+    authDiagnostic("firestore_allowlist", allowlist.reason);
+    return unauthorized();
+  }
+  const claims = verification.claims;
+  const access = allowlist.access;
   const now = Math.floor(Date.now() / 1000);
   const session = { uid: claims.sub, email: claims.email, role: access.role, iat: now,
     exp: now + SESSION_SECONDS, csrf: base64url(crypto.getRandomValues(new Uint8Array(32))) };

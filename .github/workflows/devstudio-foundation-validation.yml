@@ -43,6 +43,8 @@ jobs:
         run: python3 devstudio/scripts/test_vault_quota_ledger.py
       - name: Test vault reconciliation lease candidate migration
         run: python3 devstudio/scripts/test_vault_reconciliation_lease.py
+      - name: Test lease-guarded inventory writer SQL against SQLite triggers
+        run: python3 devstudio/scripts/test_vault_inventory_writer_lease_sql.py
       - name: Test immutable Code Studio change review schema
         run: python3 devstudio/scripts/test_code_change_reviews.py
       - name: Test Backup and Restore manifest integrity

@@ -213,3 +213,92 @@ test("project revisions enforce rate limits and hide database errors", async () 
   assert.equal(failed.status, 503);
   assert.deepEqual(await failed.json(), { error: "service_unavailable" });
 });
+
+
+test("project jobs are scoped to active membership and expose only safe job metadata", async () => {
+  const cookie = await sessionCookie();
+  let statement = "";
+  let bound = [];
+  const DB = {
+    prepare(sql) {
+      statement = sql;
+      return { bind(...values) {
+        bound = values;
+        return { async all() { return { results: [
+          { job_id: "job-7", revision_id: "rev-2", target: "website", status: "succeeded",
+            environment: "staging", created_at: "2026-12-15T10:00:00.000Z",
+            finished_at: "2026-12-15T10:01:00.000Z", runner_run_id: "private-run",
+            artifact_object_key: "private/artifact.zip" }
+        ] }; } };
+      } };
+    }
+  };
+  const keys = [];
+  const API_RATE_LIMITER = { async limit({ key }) { keys.push(key); return { success: true }; } };
+  const response = await worker.fetch(req("/api/v1/projects/asettrack-dev/jobs", {
+    headers: { cookie, "cf-connecting-ip": "192.0.2.30" }
+  }), env({ DEVSTUDIO_API_ENABLED: "true", DB, API_RATE_LIMITER }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(bound, ["asettrack-dev", UID]);
+  assert.match(statement, /INNER JOIN project_memberships/);
+  assert.match(statement, /m\.user_id = \?/);
+  assert.match(statement, /p\.status = 'active'/);
+  assert.match(statement, /INNER JOIN environments/);
+  assert.match(statement, /LIMIT 50/);
+  assert.deepEqual(keys, ["project-jobs:uid:" + UID, "project-jobs:ip:192.0.2.30"]);
+  const body = await response.json();
+  assert.equal(body.jobs.length, 1);
+  assert.deepEqual(body.jobs[0], {
+    job_id: "job-7", revision_id: "rev-2", target: "website", status: "succeeded",
+    environment: "staging", created_at: "2026-12-15T10:00:00.000Z",
+    finished_at: "2026-12-15T10:01:00.000Z"
+  });
+  assert.equal("runner_run_id" in body.jobs[0], false);
+  assert.equal("artifact_object_key" in body.jobs[0], false);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("project jobs do not reveal projects without membership", async () => {
+  const cookie = await sessionCookie();
+  const DB = { prepare() { return { bind() { return { async all() { return { results: [] }; } }; } }; } };
+  const API_RATE_LIMITER = { async limit() { return { success: true }; } };
+  const response = await worker.fetch(req("/api/v1/projects/hidden-project/jobs", {
+    headers: { cookie, "cf-connecting-ip": "192.0.2.31" }
+  }), env({ DEVSTUDIO_API_ENABLED: "true", DB, API_RATE_LIMITER }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { jobs: [] });
+});
+
+test("project jobs fail closed and reject invalid slugs or non-GET methods", async () => {
+  const cookie = await sessionCookie();
+  const locked = await worker.fetch(req("/api/v1/projects/asettrack-dev/jobs", { headers: { cookie } }), env());
+  assert.equal(locked.status, 503);
+  const invalid = await worker.fetch(req("/api/v1/projects/Bad%20Slug/jobs", {
+    headers: { cookie, "cf-connecting-ip": "192.0.2.32" }
+  }), env({ DEVSTUDIO_API_ENABLED: "true", DB: {}, API_RATE_LIMITER: { async limit() { return { success: true }; } } }));
+  assert.equal(invalid.status, 400);
+  const method = await worker.fetch(req("/api/v1/projects/asettrack-dev/jobs", {
+    method: "POST", headers: { cookie, "content-type": "application/json" }, body: "{}"
+  }), env());
+  assert.equal(method.status, 405);
+  assert.equal(method.headers.get("allow"), "GET");
+});
+
+test("project jobs enforce rate limits and hide database failures", async () => {
+  const cookie = await sessionCookie();
+  const rateLimited = await worker.fetch(req("/api/v1/projects/asettrack-dev/jobs", {
+    headers: { cookie, "cf-connecting-ip": "192.0.2.33" }
+  }), env({ DEVSTUDIO_API_ENABLED: "true",
+    DB: { prepare() { throw new Error("DB must not run after rate limit"); } },
+    API_RATE_LIMITER: { async limit({ key }) { return { success: !key.startsWith("project-jobs:ip:") }; } }
+  }));
+  assert.equal(rateLimited.status, 429);
+  const failed = await worker.fetch(req("/api/v1/projects/asettrack-dev/jobs", {
+    headers: { cookie, "cf-connecting-ip": "192.0.2.34" }
+  }), env({ DEVSTUDIO_API_ENABLED: "true",
+    DB: { prepare() { throw new Error("private D1 failure"); } },
+    API_RATE_LIMITER: { async limit() { return { success: true }; } }
+  }));
+  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), { error: "service_unavailable" });
+});

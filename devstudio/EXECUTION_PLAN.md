@@ -291,3 +291,23 @@ This section supersedes earlier pending labels where newer evidence below is ava
 2. Continue implementation of Code Studio, Build Center, audit ingestion, and isolated restore APIs in a separate PR series, keeping all operational endpoints feature-gated and unavailable until required private storage/rate-limit bindings exist.
 3. Continue read-only Cloudflare resource/account inspection and identify whether the existing account provides the required Workers Free resources without billing. No resource creation, DNS mutation, or deployment without verified free-tier status and the relevant separate approval.
 4. Keep production source, production signing key, AsetTrack Firebase/data, production Worker, APK release publication, FCM, and authoritative local working folders unchanged.
+
+
+## Android-only ephemeral build verified — 2026-12-15
+
+- [x] Android-only workflow run #49552550737 completed SUCCESS on the public GitHub-hosted runner. Encrypted source bundle SHA-256 was verified before decryption; archive path validation, Java/Android SDK setup, one-run ephemeral test signing, Gradle tasks, artifact upload, and cleanup all passed.
+- [x] `:app:testGroupDebugUnitTest` and `:app:assembleGroupRelease` both completed successfully; Gradle reported BUILD SUCCESSFUL.
+- [x] Artifact `asettrack-local-source-build-49552550737` (artifact ID `16885818388`) was inspected. ZIP SHA-256: `fc0d40ccdfab74892617ef5d481c6c1a4614cf8ff69ffe73ef883d3e87b5a786`.
+- [x] APK identity verified: package `com.palapa.toserba.group`, versionName `2.1.1`, versionCode `39`; APK SHA-256 `3d5c51f27045b074e3a89c5af5e06cc9edb43ab3c57f100b1888887e6547c474`.
+- [x] APK certificate SHA-256 `5144adb4969c7dd846b34480e7a7a2e43c5dca42424bbc03d71aee8deeb2f5b4` is the one-run NONPRODUCTION-EPHEMERAL test certificate. This artifact is TEST-ONLY and cannot update a production-installed app. Do not publish it, distribute it to the team, or send FCM.
+- [x] Android-only mode correctly skipped Website and B2; no duplicate Website/B2 run was started. Temporary source and test-signing material cleanup passed.
+- [ ] Production-signed APK remains blocked pending a safe owner-controlled signing-key access/backup verification and a separate release approval. Production key stays on the PC.
+
+## Next safe DevStudio work — 2026-12-15
+
+- [x] Reconciled the open/closed PR inventory: PRs #75–#81 were closed as drafts and not merged; their API/schema/dashboard work must not be assumed present merely because the PRs exist. Current main includes the gated read-only API routes and dashboard metadata integration delivered through the merged implementation series and PR #82.
+- [x] Re-read current Worker source and tests. Project, revision, job, and audit reads require a valid signed session, explicit `DEVSTUDIO_API_ENABLED`, D1 binding, and API rate-limiter binding; handlers fail closed with 503 if infrastructure is missing. Membership scoping, UID/IP rate limits, safe response projection, no-store headers, method restrictions, and database-error concealment have regression coverage.
+- [ ] Online Code Studio write/review APIs, real Build Center dispatch/status, persistent append-only audit ingestion, and dashboard backup/restore remain unimplemented or inactive. Do not expose write endpoints until private source storage, revision immutability, resource-level authorization, audit durability, rate limiting, and restore isolation are implemented and tested.
+- [ ] D1 and rate-limiter bindings are not present in the checked-in Worker configuration. Keep operational API flag off. No resource provisioning, migration execution, Worker deployment, DNS change, or billing action was performed.
+- [ ] Dropbox quota and B2 spending controls/key scope remain unverified; source backup uploads remain blocked.
+- [ ] Continue with isolated, testable non-production code and documentation changes only. Production deployment, AsetTrack production changes, source migration, backup uploads, APK publication, FCM, and production signing remain behind their separate approval gates.

@@ -126,6 +126,21 @@ def build_snapshot(android_root, website_root, archive_path, manifest_path,
     for commit in (android_commit, website_commit):
         if commit is not None and not COMMIT.fullmatch(commit):
             fail("source_commit_invalid")
+    android_supplied = Path(android_root)
+    website_supplied = Path(website_root)
+    if android_supplied.is_symlink() or website_supplied.is_symlink():
+        fail("source_root_missing_or_symlink")
+    android_root = android_supplied.resolve(strict=True)
+    website_root = website_supplied.resolve(strict=True)
+    if android_root == website_root or android_root in website_root.parents or website_root in android_root.parents:
+        fail("source_roots_must_be_disjoint")
+    for output in (Path(archive_path).absolute(), Path(manifest_path).absolute()):
+        resolved_parent = output.parent.resolve(strict=False)
+        candidate = resolved_parent / output.name
+        if candidate == android_root or candidate in android_root.parents or android_root in candidate.parents:
+            fail("output_must_be_outside_source_roots")
+        if candidate == website_root or candidate in website_root.parents or website_root in candidate.parents:
+            fail("output_must_be_outside_source_roots")
     android = collect_tree(android_root, "android")
     website = collect_tree(website_root, "website")
     if not android or not website:
@@ -140,6 +155,8 @@ def build_snapshot(android_root, website_root, archive_path, manifest_path,
     manifest_files = []
     archive_path = Path(archive_path)
     manifest_path = Path(manifest_path)
+    if archive_path.is_symlink() or manifest_path.is_symlink():
+        fail("output_symlink_not_allowed")
     if archive_path.resolve() == manifest_path.resolve():
         fail("archive_manifest_path_collision")
     archive_path.parent.mkdir(parents=True, exist_ok=True)

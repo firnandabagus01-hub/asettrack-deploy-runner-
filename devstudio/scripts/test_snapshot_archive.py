@@ -78,6 +78,20 @@ def test_builder(root):
         assert names == {"android/app/src/Main.kt", "website/src/App.jsx"}
     assert all("local.properties" not in item["path"] for item in json.loads(manifest1.read_text(encoding="utf-8"))["files"])
 
+    try:
+        build_snapshot(android, website, android / "nested.zip", root / "nested.json", "asettrack-paired", "rev-003")
+    except SnapshotBuildError as exc:
+        assert str(exc) == "output_must_be_outside_source_roots"
+    else:
+        raise AssertionError("builder accepted an output archive inside a source tree")
+
+    try:
+        build_snapshot(android, android, root / "overlap.zip", root / "overlap.json", "asettrack-paired", "rev-004")
+    except SnapshotBuildError as exc:
+        assert str(exc) == "source_roots_must_be_disjoint"
+    else:
+        raise AssertionError("builder accepted overlapping paired source roots")
+
     link = android / "linked-source"
     link.symlink_to(android / "app" / "src" / "Main.kt")
     try:

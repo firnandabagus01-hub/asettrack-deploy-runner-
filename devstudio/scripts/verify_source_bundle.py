@@ -180,7 +180,7 @@ def validate_android_group(root: Path) -> None:
     if not (root / "gradlew").is_file() or not wrapper_properties.is_file() or not wrapper_jar.is_file():
         fail("android_gradle_wrapper_missing")
     wrapper_text = wrapper_properties.read_text(encoding="utf-8", errors="replace")
-    if not re.search(r"distributionUrl=.*https\\?://services\\.gradle\\.org/distributions/gradle-[0-9]+(?:\\.[0-9]+){1,2}-(?:bin|all)\\.zip", wrapper_text):
+    if not re.search(r"distributionUrl=.*https\\?://services\.gradle\.org/distributions/gradle-[0-9]+(?:\.[0-9]+){1,2}-(?:bin|all)\.zip", wrapper_text):
         fail("android_gradle_distribution_not_pinned")
     if not re.search(r"(?m)^distributionSha256Sum=[a-f0-9]{64}$", wrapper_text):
         fail("android_gradle_distribution_checksum_missing")
@@ -190,8 +190,8 @@ def validate_android_group(root: Path) -> None:
     if not app_ids or any(value != "com.palapa.toserba.group" for value in app_ids):
         fail("android_group_application_id_mismatch")
     build_files = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in {".gradle", ".kts", ".toml"}]
-    dependency_text = "\\n".join(p.read_text(encoding="utf-8", errors="replace") for p in build_files)
-    if re.search(r":(?:latest\\.release|latest\\.integration|[0-9][^:\\s]*\\+|[^:\\s]*-SNAPSHOT)(?:[\\s\"'])", dependency_text, re.IGNORECASE):
+    dependency_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in build_files)
+    if re.search(r":(?:latest\.release|latest\.integration|[0-9][^:\s]*\+|[^:\s]*-SNAPSHOT)(?:[\s"'])", dependency_text, re.IGNORECASE):
         fail("android_dynamic_dependency_version_rejected")
     source_files = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in
                     {".kt", ".java", ".xml", ".gradle", ".kts"}]

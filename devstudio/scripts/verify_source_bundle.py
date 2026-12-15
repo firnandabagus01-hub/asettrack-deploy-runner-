@@ -150,6 +150,19 @@ def validate_website(root: Path) -> None:
         fail("website_package_manifest_invalid")
     if not isinstance(package, dict) or not isinstance(package.get("scripts"), dict) or not package["scripts"].get("build"):
         fail("website_build_script_missing")
+    lock_path = root / "package-lock.json"
+    if not lock_path.is_file():
+        fail("website_npm_lockfile_missing")
+    try:
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        fail("website_npm_lockfile_invalid")
+    if not isinstance(lock, dict) or lock.get("lockfileVersion") not in (2, 3):
+        fail("website_npm_lockfile_version_unsupported")
+    lock_root = lock.get("packages", {}).get("", {})
+    for key in ("dependencies", "devDependencies"):
+        if package.get(key, {}) != lock_root.get(key, {}):
+            fail("website_npm_lockfile_manifest_mismatch")
     source_files = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in
                     {".js", ".jsx", ".ts", ".tsx", ".html"}]
     source_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in source_files)
@@ -162,13 +175,24 @@ def validate_android_group(root: Path) -> None:
     app_gradle = [root / "app" / "build.gradle", root / "app" / "build.gradle.kts"]
     if not any(p.is_file() for p in gradle_settings) or not any(p.is_file() for p in app_gradle):
         fail("android_gradle_project_files_missing")
-    if not (root / "gradlew").is_file() or not (root / "gradle" / "wrapper" / "gradle-wrapper.properties").is_file():
+    wrapper_properties = root / "gradle" / "wrapper" / "gradle-wrapper.properties"
+    wrapper_jar = root / "gradle" / "wrapper" / "gradle-wrapper.jar"
+    if not (root / "gradlew").is_file() or not wrapper_properties.is_file() or not wrapper_jar.is_file():
         fail("android_gradle_wrapper_missing")
+    wrapper_text = wrapper_properties.read_text(encoding="utf-8", errors="replace")
+    if not re.search(r"distributionUrl=.*https\\?://services\.gradle\.org/distributions/gradle-[0-9]+(?:\.[0-9]+){1,2}-(?:bin|all)\.zip", wrapper_text):
+        fail("android_gradle_distribution_not_pinned")
+    if not re.search(r"(?m)^distributionSha256Sum=[a-f0-9]{64}$", wrapper_text):
+        fail("android_gradle_distribution_checksum_missing")
     gradle_text = "\n".join(p.read_text(encoding="utf-8", errors="replace")
                               for p in app_gradle if p.is_file())
     app_ids = re.findall(r"""\bapplicationId\s*(?:=\s*)?["']([^"']+)["']""", gradle_text)
     if not app_ids or any(value != "com.palapa.toserba.group" for value in app_ids):
         fail("android_group_application_id_mismatch")
+    build_files = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in {".gradle", ".kts", ".toml"}]
+    dependency_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in build_files)
+    if re.search(r""":(?:latest\.release|latest\.integration|[0-9][^:\s]*\+|[^:\s]*-SNAPSHOT)(?:[\s"'])""", dependency_text, re.IGNORECASE):
+        fail("android_dynamic_dependency_version_rejected")
     source_files = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in
                     {".kt", ".java", ".xml", ".gradle", ".kts"}]
     source_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in source_files)

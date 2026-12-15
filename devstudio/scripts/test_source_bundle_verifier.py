@@ -19,7 +19,11 @@ COLUMNS = (
 
 def make_website_zip(path: Path, extra=None, compression=zipfile.ZIP_STORED):
     with zipfile.ZipFile(path, "w", compression=compression) as archive:
-        archive.writestr("package.json", json.dumps({"scripts": {"build": "vite build"}}))
+        package = {"scripts": {"build": "vite build"}}
+        archive.writestr("package.json", json.dumps(package))
+        archive.writestr("package-lock.json", json.dumps({
+            "name": "asettrack", "lockfileVersion": 3, "packages": {"": {}}
+        }))
         archive.writestr("src/App.jsx", "\n".join(COLUMNS))
         for name, value in (extra or {}).items():
             info = value if isinstance(value, zipfile.ZipInfo) else name
@@ -131,9 +135,70 @@ class SourceBundleVerifierTests(unittest.TestCase):
             self.verify(workspace)
         self.assertEqual((workspace / "keep.txt").read_text(), "keep")
 
+
+    def test_android_group_bundle_requires_exact_application_id_and_pinned_wrapper(self):
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr("settings.gradle.kts", "rootProject.name = \"AsetTrack\"")
+            archive.writestr("app/build.gradle.kts", 'android { defaultConfig { applicationId = "com.palapa.toserba.group" } }')
+            archive.writestr("gradlew", "#!/bin/sh\nexit 0\n")
+            archive.writestr("gradle/wrapper/gradle-wrapper.jar", b"synthetic wrapper placeholder")
+            archive.writestr("gradle/wrapper/gradle-wrapper.properties",
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n" +
+                "distributionSha256Sum=" + "a" * 64 + "\n")
+        source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="android-group")
+        report = VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["target"], "android-group")
+
+    def test_android_group_rejects_legacy_package_and_dynamic_dependency(self):
+        for gradle in (
+            'android { defaultConfig { applicationId = "com.palapa.toserba" } }',
+            'android { defaultConfig { applicationId = "com.palapa.toserba.group" } }\ndependencies { implementation("x:y:1.0+") }',
+        ):
+            with self.subTest(gradle=gradle):
+                with zipfile.ZipFile(self.archive, "w") as archive:
+                    archive.writestr("settings.gradle.kts", "rootProject.name = \"AsetTrack\"")
+                    archive.writestr("app/build.gradle.kts", gradle)
+                    archive.writestr("gradlew", "#!/bin/sh\nexit 0\n")
+                    archive.writestr("gradle/wrapper/gradle-wrapper.jar", b"synthetic")
+                    archive.writestr("gradle/wrapper/gradle-wrapper.properties",
+                        "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n" +
+                        "distributionSha256Sum=" + "a" * 64 + "\n")
+                source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="android-group")
+                with self.assertRaises(VERIFY.VerificationError):
+                    VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha)
+
+
+    def test_website_rejects_lockfile_manifest_mismatch(self):
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr("package.json", json.dumps({
+                "scripts": {"build": "vite build"}, "dependencies": {"react": "^18.0.0"}
+            }))
+            archive.writestr("package-lock.json", json.dumps({
+                "name": "asettrack", "lockfileVersion": 3, "packages": {"": {"dependencies": {}}}
+            }))
+            archive.writestr("src/App.jsx", "\n".join(COLUMNS))
+        with self.assertRaisesRegex(VERIFY.VerificationError, "website_npm_lockfile_manifest_mismatch"):
+            self.verify()
+
+    def test_android_group_rejects_missing_gradle_distribution_checksum(self):
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr("settings.gradle.kts", "rootProject.name = \"AsetTrack\"")
+            archive.writestr("app/build.gradle.kts", 'android { defaultConfig { applicationId = "com.palapa.toserba.group" } }')
+            archive.writestr("gradlew", "#!/bin/sh\nexit 0\n")
+            archive.writestr("gradle/wrapper/gradle-wrapper.jar", b"synthetic")
+            archive.writestr("gradle/wrapper/gradle-wrapper.properties",
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n")
+        source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="android-group")
+        with self.assertRaisesRegex(VERIFY.VerificationError, "android_gradle_distribution_checksum_missing"):
+            VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha)
+
     def test_website_requires_all_nine_import_columns(self):
         with zipfile.ZipFile(self.archive, "w") as archive:
             archive.writestr("package.json", json.dumps({"scripts": {"build": "vite build"}}))
+            archive.writestr("package-lock.json", json.dumps({
+                "name": "asettrack", "lockfileVersion": 3, "packages": {"": {}}
+            }))
             archive.writestr("src/App.jsx", "Nama Aset;Kode Aset")
         with self.assertRaisesRegex(VERIFY.VerificationError, "website_import_template_columns_missing"):
             self.verify()

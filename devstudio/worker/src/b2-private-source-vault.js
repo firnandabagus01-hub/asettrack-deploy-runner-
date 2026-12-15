@@ -118,6 +118,37 @@ export async function createB2PrivateSourceVault({
 
   return Object.freeze({
     capabilities: Object.freeze(["listFiles", "readFiles", "writeFiles"]),
+    async getImmutable({ objectName, expectedSha256, maximumBytes = MAX_ARCHIVE_BYTES }) {
+      const name = safeObjectName(objectName, requiredNamePrefix);
+      if (!SHA256.test(expectedSha256 || "") || !Number.isSafeInteger(maximumBytes) ||
+          maximumBytes < 1 || maximumBytes > MAX_ARCHIVE_BYTES)
+        throw new Error("b2_source_read_configuration_invalid");
+      const listing = await apiJson("b2_list_file_names", {
+        bucketId: expectedBucketId, startFileName: name, prefix: name, maxFileCount: 100
+      });
+      const matches = Array.isArray(listing.files)
+        ? listing.files.filter(file => file?.fileName === name && file.action !== "hide")
+        : [];
+      if (matches.length !== 1 || typeof matches[0].fileId !== "string" || !matches[0].fileId ||
+          !Number.isSafeInteger(Number(matches[0].size)) ||
+          Number(matches[0].size) < 0 || Number(matches[0].size) > maximumBytes)
+        throw new Error("b2_source_object_not_unique_or_size_rejected");
+      const readbackUrl = new URL(downloadBase + "/b2api/v2/b2_download_file_by_id");
+      readbackUrl.searchParams.set("fileId", matches[0].fileId);
+      const readback = await fetchImpl(readbackUrl.toString(), {
+        method: "GET", headers: { authorization: authToken },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      const readbackBytes = await boundedBytes(readback, maximumBytes);
+      if (readbackBytes.byteLength !== Number(matches[0].size) ||
+          await digestHex("SHA-256", readbackBytes) !== expectedSha256)
+        throw new Error("b2_source_readback_digest_mismatch");
+      return Object.freeze({
+        fileId: matches[0].fileId, objectName: name,
+        storedBytes: readbackBytes.byteLength, sha256: expectedSha256,
+        bytes: readbackBytes, readbackVerified: true
+      });
+    },
     async putImmutable({ objectName, bytes, expectedSha256, contentType = "application/zip" }) {
       const name = safeObjectName(objectName, requiredNamePrefix);
       if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > MAX_ARCHIVE_BYTES ||

@@ -112,14 +112,14 @@ test("B2 private source adapter retrieves only the exact immutable object and ve
   assert.equal(provider.calls.filter(call => call.url.includes("b2_list_file_names")).length, 1);
 });
 
-test("B2 private source adapter rejects missing, duplicate, oversized, and corrupt source objects", async () => {
+test("B2 private source adapter rejects missing source objects", async () => {
   const provider = fakeProvider();
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: async (url, init) => {
     if (String(url) === "https://api004.backblazeb2.com/b2api/v4/b2_list_file_names")
       return Response.json({ files: [] });
     return provider.fetchImpl(url, init);
   }});
-  await assert.rejects(() => vault.getImmutable({
+  await assert.rejects(async () => vault.getImmutable({
     objectName: "devstudio/source/rev/source.zip", expectedSha256: await digest(provider.archive)
   }), /b2_source_object_not_unique_or_size_rejected/);
 });

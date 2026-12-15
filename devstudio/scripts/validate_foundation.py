@@ -51,26 +51,31 @@ def validate_schema():
 
 def validate_page():
     html = PAGE.read_text(encoding="utf-8")
-    required = ('name="robots" content="noindex,nofollow"', "Content-Security-Policy",
-        "default-src 'none'", "script-src 'none'", "connect-src 'none'",
-        'name="referrer" content="no-referrer"', "DEVELOPMENT", "AsetTrack Android",
-        "AsetTrack Website", "Build Center", "Backup &amp; Restore", "Security",
-        "Activity Log", "Code Studio", "AI Assistant", "Editor belum diaktifkan",
-        "Mesin AI belum terhubung")
+    required = ("name=\"robots\" content=\"noindex,nofollow\"", "DEVELOPMENT",
+        "AsetTrack Android", "AsetTrack Website", "Build Center", "Backup &amp; Restore",
+        "Security", "Activity Log", "Code Studio", "AI Assistant",
+        "Editor belum terhubung ke source", "AI Assistant belum tersambung",
+        'href=\"/app.css\"', 'src=\"/app.js\"')
     for item in required:
-        require(item in html, f"Dashboard security/content marker missing: {item}")
-    require("<script" not in html.lower(), "Dashboard preview must not load scripts")
+        require(item in html, f"Dashboard content marker missing: {item}")
+    require("http://" not in html and "https://" not in html,
+            "Dashboard must not load external network resources")
     headers = HEADERS.read_text(encoding="utf-8")
     for item in ("X-Content-Type-Options: nosniff", "Referrer-Policy: no-referrer",
-                 "X-Frame-Options: DENY", "frame-ancestors 'none'", "script-src 'none'",
-                 "connect-src 'none'", "Cache-Control: no-store"):
+                 "X-Frame-Options: DENY", "frame-ancestors 'none'", "script-src 'self'",
+                 "connect-src 'self'", "Cache-Control: no-store"):
         require(item in headers, f"Static hosting security header missing: {item}")
-    require("http://" not in html and "https://" not in html,
-            "Dashboard preview must not make external network references")
+    require("unsafe-inline" not in headers.split("script-src", 1)[1].split(";", 1)[0],
+            "Dashboard scripts must not allow inline execution")
     import re
-    ids = set(re.findall(r'\bid="([^"]+)"', html))
+    ids = set(re.findall(r'\\bid="([^"]+)"', html))
     anchors = re.findall(r'href="#([^"]+)"', html)
     require(all(anchor in ids for anchor in anchors), "A dashboard navigation anchor has no matching section")
+    app_js = (ROOT / "pages" / "app.js").read_text(encoding="utf-8")
+    app_css = (ROOT / "pages" / "app.css").read_text(encoding="utf-8")
+    for marker in ('fetch("/whoami"', 'fetch("/logout"', "x-csrf-token", "data-page"):
+        require(marker in app_js, f"Dashboard session/navigation control missing: {marker}")
+    require("prefers-reduced-motion" in app_css, "Dashboard must respect reduced-motion preferences")
 
 def validate_login():
     html = LOGIN.read_text(encoding="utf-8")

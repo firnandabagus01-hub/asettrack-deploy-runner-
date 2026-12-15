@@ -281,6 +281,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Local Windows source archives may preserve CRLF; normalize the wrapper before execution.
+          sed -i 's/\r$//' ./gradlew
           chmod +x ./gradlew
           ./gradlew --no-daemon :app:testGroupReleaseUnitTest :app:assembleGroupRelease
           apk="$(find app/build/outputs/apk/group/release -maxdepth 1 -type f -name '*.apk' | head -n1)"

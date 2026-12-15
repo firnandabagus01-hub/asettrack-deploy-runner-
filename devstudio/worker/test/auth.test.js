@@ -53,12 +53,16 @@ test("health is generic and missing Firebase configuration fails closed", async 
 });
 
 test("login page is served with injected public Firebase config and restrictive CSP", async () => {
-  const bindings = env({ ASSETS: { fetch: async () => new Response('<!doctype html><script type="module">const cfg = { projectId: "__FIREBASE_PROJECT_ID__", apiKey: "__FIREBASE_API_KEY__" }; signInWithPopup();</script>') } });
+  const bindings = env({ ASSETS: { fetch: async () => new Response('<!doctype html><script type="module">const cfg = { projectId: "__FIREBASE_PROJECT_ID__", apiKey: "__FIREBASE_API_KEY__" }; signInWithEmailAndPassword();</script>') } });
   const response = await worker.fetch(req("/login"), bindings);
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.ok(html.includes('"palapa-devstudio-test"'));
-  assert.ok(html.includes("signInWithPopup"));
+  assert.ok(html.includes("signInWithEmailAndPassword"));
+  assert.ok(html.includes("palapa@palapadevstudio.com"));
+  assert.ok(html.includes('id="username"'));
+  assert.ok(html.includes('id="password"'));
+  assert.doesNotMatch(html, /GithubAuthProvider|signInWithPopup|github/i);
   const nonce = html.match(/<script type="module" nonce="([^"]+)">/)?.[1];
   assert.ok(nonce, "Firebase module must receive a per-response CSP nonce");
   assert.match(response.headers.get("content-security-policy"), new RegExp("script-src 'nonce-" + nonce + "'"));

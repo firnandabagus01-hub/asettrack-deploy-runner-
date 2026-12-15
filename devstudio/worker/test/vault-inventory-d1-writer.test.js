@@ -75,7 +75,7 @@ test("stages objects in bounded batches and publishes only with the preallocated
   assert.match(batches[0].statements[0].sql, /active_run_id=\?/);
   assert.match(batches[0].statements[0].sql, /active_generation=\?/);
   assert.match(batches[0].statements[0].sql, /lease_owner=\?/);
-  assert.match(batches[0].statements[0].sql, /lease_expires_at > \?/);
+  assert.match(batches[0].statements[0].sql, /lease_expires_at > strftime/);
   assert.equal(batches[0].statements[0].values[0], lease.generation);
   assert.equal(batches[0].statements[0].values[5], lease.owner);
   assert.equal(batches[0].statements[0].values[6], lease.run_id);

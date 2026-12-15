@@ -24,3 +24,11 @@ FIREBASE_APP_ID = "1:308895353174:web:93ef650dbafec6c8466ef7"
 
 # Required by Cloudflare's Git-build preview command (`wrangler preview`).
 [previews]
+
+# Workers AI binding; usage is capped by Cloudflare Workers Free daily allocation.
+[ai]
+binding = "AI"
+
+[vars]
+AI_ENABLED = "true"
+AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"

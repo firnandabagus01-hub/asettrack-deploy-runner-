@@ -1,4 +1,5 @@
 import { handleVaultReconciliationRequest } from "./vault-reconciliation-http-handler.js";
+import { handleAiChat } from "./ai-assistant.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
@@ -595,6 +596,12 @@ export default {
     }
     if (url.pathname === "/internal/vault/reconcile")
       return handleVaultReconciliationRequest({ request, env });
+    if (url.pathname === "/api/v1/ai/chat") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, { allow: "POST" });
+      const aiSession = await verifySession(request, config.sessionSecret);
+      if (!aiSession) return unauthorized();
+      return handleAiChat(request, aiSession, env, config.origin);
+    }
     const session = await verifySession(request, config.sessionSecret);
     if (!session) {
       if (request.method === "GET" && (request.headers.get("accept") || "").includes("text/html") &&

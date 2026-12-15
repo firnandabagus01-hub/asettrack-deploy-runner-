@@ -1,3 +1,5 @@
+import { inspectSourceZip } from "./source-zip-safety.js";
+
 const encoder = new TextEncoder();
 
 export const SOURCE_BUNDLE_MAX_BYTES = 50 * 1024 * 1024;
@@ -51,6 +53,8 @@ export async function verifySourceBundle({ headers, manifestBytes, archiveBytes,
      (archiveBytes[2] === 0x05 && archiveBytes[3] === 0x06) ||
      (archiveBytes[2] === 0x07 && archiveBytes[3] === 0x08));
   if (!zipSignature) return { ok: false, reason: "archive_format_rejected" };
+  const archiveInspection = inspectSourceZip(archiveBytes);
+  if (!archiveInspection.ok) return archiveInspection;
   if (!(manifestBytes instanceof Uint8Array) || manifestBytes.byteLength < 2 || manifestBytes.byteLength > 8 * 1024)
     return { ok: false, reason: "manifest_size_invalid" };
   if (Math.abs(nowSeconds - meta.timestamp) > 300)

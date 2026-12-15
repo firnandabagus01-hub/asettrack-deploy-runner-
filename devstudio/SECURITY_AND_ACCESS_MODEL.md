@@ -58,7 +58,7 @@ The current scaffold only establishes identity, role retrieval, and protected st
 - [x] Enable Authentication > GitHub and configure the GitHub OAuth app with the Firebase callback URI.
 - [x] Register the Firebase Web App and publish Firestore rules.
 - [x] Create the owner's `devstudio_users/{uid}` allow-list document with `active: true` and `role: admin`.
-- [ ] Verify Cloudflare Workers Free/no-payment status before creating or configuring the dedicated Worker; stop if billing or payment details are requested.
+- [ ] Verify Cloudflare Workers Free/no-payment status before any further Worker deployment; stop if billing or payment details are requested.
 - [ ] Copy the Firebase public API key, auth domain, project ID, and app ID into the dedicated Worker configuration. These are public client identifiers, not secrets.
 - [ ] Generate a random `SESSION_SECRET` locally and set it only as a Cloudflare Worker secret. Never commit or send it in chat. No Firebase service-account key is needed.
 - [ ] Run final CI/security checks and obtain separate explicit approval before any deployment.

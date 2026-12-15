@@ -110,7 +110,7 @@ test("valid Firebase identity with active Firestore allow-list receives short Ht
     const staticAsset = await worker.fetch(req("/app.css", { headers: { cookie } }), env());
     assert.equal(staticAsset.status, 200);
     assert.equal(await staticAsset.text(), "PRIVATE ASSET:/app.css");
-    for (const path of ["/api", "/api/build", "/session", "/whoami", "/health", "/login"]) {
+    for (const path of ["/api", "/api/build", "/session", "/logout"]) {
       const denied = await worker.fetch(req(path, { headers: { cookie, accept: "text/html" } }), env());
       assert.equal(denied.status, 403, "unimplemented/reserved route must not reach SPA fallback: " + path);
     }

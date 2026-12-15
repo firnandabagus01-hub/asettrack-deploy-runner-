@@ -18,6 +18,8 @@ FIREBASE_PROJECT_ID = "palapa-devstudio"
 FIREBASE_AUTH_DOMAIN = "palapa-devstudio.firebaseapp.com"
 FIREBASE_API_KEY = "AIzaSyABl831f_FdEm4d8GqlRx7N8i7_R94o3nc"
 FIREBASE_APP_ID = "1:308895353174:web:93ef650dbafec6c8466ef7"
+AI_ENABLED = "true"
+AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 
 # SESSION_SECRET must be configured separately as a Cloudflare Worker secret.
 # Never commit secrets, OAuth client secrets, or service-account credentials.
@@ -29,6 +31,3 @@ FIREBASE_APP_ID = "1:308895353174:web:93ef650dbafec6c8466ef7"
 [ai]
 binding = "AI"
 
-[vars]
-AI_ENABLED = "true"
-AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"

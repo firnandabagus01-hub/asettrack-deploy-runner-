@@ -139,3 +139,12 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] No Worker runtime code or production configuration changed; no deployment, Firebase data change, AsetTrack source change, or billing action occurred.
 
 - [x] Failed-restore isolation simulation on both canonical archives: intentionally truncated copies of the Android and Website ZIPs were rejected by extraction in separate scratch targets; each target's protected sentinel file remained unchanged, zero partial files were written, and both canonical archive SHA-256 values remained unchanged. Scratch folders were removed after verification.
+
+
+## AsetTrack reservation investigation — 2026-12-15
+- [x] Read-only review found that Android's `validateAndReserveAssetCode` and `syncAsset` reject a reservation whenever its referenced owner document exists and is not marked deleted, without checking whether that owner document still has the same `branchCloudId` and normalized `assetCode`.
+- [x] Website `reserveAndroidAssetCode` similarly treats any different `assetDocumentId` as a conflict without checking whether the previous document still owns the same branch/code.
+- [x] Firestore `firestore.rules` currently allows reservation-owner reassignment only when the previous asset document is missing or has `deleted == true`; this matches the conservative current behavior.
+- [x] A temporary emulator-only regression test seeded a reservation whose previous owner document still existed but belonged to a different branch and had a different asset code. The current Website helper rejected it with `AssetCodeConflictError`; 19 of 20 emulator tests passed, and the single new test failed as expected. The temporary test file was removed. No production data was touched.
+- [ ] This is a plausible explanation for an asset remaining pending if its reservation points to an existing document that no longer owns that code. It is not yet confirmed against the live reservation-owner document; that document was not read.
+- [ ] A safe fix must align Android transaction checks, Website reservation helper, Firestore rules, and emulator regression tests. Preserve the hard block when the previous document is active and still owns the same branch/code. Do not deploy or alter live rules until the exact patch passes tests and receives explicit production approval.

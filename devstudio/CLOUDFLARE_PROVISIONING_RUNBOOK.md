@@ -17,7 +17,7 @@ Status: a dedicated DevStudio Worker deployment is recorded as active but locked
 ## DevStudio resource names and verified status
 - Dedicated Worker: `palapa-devstudio` — deployment exists (last verified record: 2026-12-14), health status `locked`; do not replace or deploy again until current revision, secret configuration, and no-payment status are checked.
 - D1 database: `palapa-devstudio-meta` — planned; created only by the guarded workflow after explicit Workers Free/no-billing confirmation.
-- D1 migrations: `devstudio/schema/0001` through `0010`, validated as one ordered SQLite-compatible migration chain in CI.
+- D1 migrations: `devstudio/schema/0001` through `0010`; CI validates the full ordered SQLite-compatible chain, and the provisioning workflow verifies the remote migration ledger contains all 10.
 - Rate limiter: native Workers Rate Limiting binding `API_RATE_LIMITER`, namespace `20261216011601`, 60 calls per 60 seconds per key; no Durable Object or separately provisioned server.
 - Worker Static Assets bundle — configured in the deployment source; runtime access remains locked pending verified authentication readiness.
 - Cloudflare Pages and Zero Trust Access — not part of the selected design.

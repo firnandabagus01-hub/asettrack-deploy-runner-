@@ -10,7 +10,7 @@ function request(body, overrides = {}) {
     body: JSON.stringify(body)
   });
 }
-const payload = { task: "explain", question: "Jelaskan fungsi ini", code: "const x = 1;",
+const payload = { task: "general", question: "Jelaskan fungsi ini", code: "const x = 1;",
   history: [] };
 test("AI endpoint requires same-origin and CSRF", async () => {
   const response = await handleAiChat(request(payload, { origin: "https://evil.example" }),

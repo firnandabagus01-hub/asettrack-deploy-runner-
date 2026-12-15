@@ -112,7 +112,7 @@ export async function createReadOnlyB2NativeClient({
   }
 
   const apiBase = validateApiUrl(storage.apiUrl);
-  const authorization = "Bearer " + auth.authorizationToken;
+  const authorization = auth.authorizationToken;
 
   async function get(endpoint, params) {
     const response = await fetchImpl(queryUrl(apiBase, endpoint, params), {

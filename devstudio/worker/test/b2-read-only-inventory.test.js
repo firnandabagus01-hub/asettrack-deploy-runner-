@@ -190,6 +190,23 @@ test("B2 page size above provider maximum is rejected before provider calls", as
   assert.equal(client.calls.length, 0);
 });
 
+test("unfinished-upload pages use their own 100-item provider maximum", async () => {
+  const client = makeClient({ versionPages: [versionPage([])] });
+  await buildReadOnlyB2Inventory({ client, bucketId: "bucket" });
+  const unfinishedCalls = client.calls.filter(call => call.method === "listUnfinishedLargeFiles");
+  assert.equal(unfinishedCalls.length, 3);
+  assert.equal(unfinishedCalls.every(call => call.args.maxFileCount === 100), true);
+
+  const invalidClient = makeClient({ versionPages: [versionPage([])] });
+  await assert.rejects(
+    buildReadOnlyB2Inventory({
+      client: invalidClient, bucketId: "bucket", limits: { maxUnfinishedPageSize: 101 }
+    }),
+    /cannot exceed 100/
+  );
+  assert.equal(invalidClient.calls.length, 0);
+});
+
 test("digest is deterministic across page boundaries and ordering", async () => {
   const rows = [
     { fileId: "a", fileName: "a", action: "upload", contentLength: 3 },

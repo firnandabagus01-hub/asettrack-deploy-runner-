@@ -50,7 +50,8 @@ All gates below require separate review before implementation or activation:
 ## Current state
 
 - The B2 adapter is mock-tested and performs no network I/O itself.
-- The D1 writer is candidate code and is not connected to a route.
-- The writer currently allocates a generation after it receives a completed inventory. This must be changed to consume a generation acquired before scanning when the lease protocol is implemented.
-- The current writer's generation compare-and-swap prevents a lower generation from overwriting a higher published generation, but it does not by itself prevent scan-start ordering inversion.
+- The D1 writer and lease helpers are candidate code and are not connected to an HTTP route.
+- The writer now requires the preallocated run ID/generation/owner from the lease and conditions snapshot creation, every object insert, finalization, and quota publication on that exact unexpired lease.
+- Lease expiry is checked against the D1 clock for each write; inventory freshness begins at finalization.
+- A SQLite acceptance test executes the writer's lease-guarded SQL against candidate migrations and triggers. A production D1 integration test is still required before staging activation.
 - No live D1 migration, B2 credential, provider call, upload route, or Worker deployment is authorized by this contract.

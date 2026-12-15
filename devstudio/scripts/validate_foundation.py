@@ -105,6 +105,14 @@ def validate_worker():
         "return forbidden()"):
         require(marker in source, f"Worker Firebase/session control missing: {marker}")
     require('status: "locked"' in source, "Health endpoint must reveal no infrastructure details")
+    handler = (ROOT / "worker" / "src" / "vault-reconciliation-http-handler.js").read_text(encoding="utf-8")
+    require('url.pathname === "/internal/vault/reconcile"' in source,
+            "Internal reconciliation route must remain explicitly scoped")
+    require('handleVaultReconciliationRequest' in source,
+            "Internal route must use the tested gated handler")
+    require('env.VAULT_RECONCILIATION_ENABLED !== "true"' in handler and
+            'env.DEVSTUDIO_API_ENABLED !== "true"' in handler,
+            "Vault reconciliation must require both independent feature gates")
     for forbidden in ("GITHUB_CLIENT_SECRET", "GITHUB_ALLOWED_USER_IDS", "Cf-Access-Jwt-Assertion",
                       "ACCESS_TEAM_DOMAIN", "palapa-toserba"):
         require(forbidden not in source, f"Worker must not depend on production or old auth: {forbidden}")
@@ -116,6 +124,11 @@ def validate_worker_config():
                    "FIREBASE_API_KEY", "FIREBASE_APP_ID", "APP_ORIGIN"):
         require(marker in config, f"Worker config marker missing: {marker}")
     require("SESSION_SECRET" in config, "Worker session secret setup is missing")
+    require('VAULT_RECONCILIATION_ENABLED = "false"' in config,
+            "Worker example must keep vault reconciliation disabled")
+    production_config = (ROOT / "worker" / "wrangler.toml").read_text(encoding="utf-8")
+    require('VAULT_RECONCILIATION_ENABLED = "false"' in production_config,
+            "Tracked production Worker config must keep vault reconciliation disabled")
     require("palapa-toserba" not in config, "AsetTrack production Firebase project must not be reused")
 
 def validate_no_application_source():

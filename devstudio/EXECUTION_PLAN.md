@@ -185,3 +185,14 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] Actual deployed login and responsive browser acceptance remain pending because the UI has not been deployed.
 - [ ] Backend workflows for Build Center, Code Studio, AI Assistant, Backup & Restore, and Activity Log require their own implementation, no-cost resource validation, tests, and explicit activation gates.
 - [ ] AsetTrack is only a managed project area inside DevStudio; AsetTrack source/sync investigation is not the active website redesign task.
+
+
+## DevStudio routing and deployment acceptance hardening — 2026-12-15
+- [x] PR #67 merged Firebase Email/Password and Firestore allow-list documentation; merge commit 4c32d059cc1004edd00fe64f068762dac1a378c6.
+- [x] PR #68 merged authenticated API deny-by-default routing; merge commit a7e952eee0b2c055a8bb9d714534098163a48ff1. Authenticated requests to unimplemented /api paths and reserved auth routes with the wrong method now return 403 instead of reaching the SPA asset fallback.
+- [x] PR #68 CI run #49494630296 passed foundation validation, authentication/session tests including authenticated static-asset and unimplemented API route checks, pinned Wrangler dry-run, and actionlint.
+- [x] PR #69 merged stronger post-deployment acceptance checks; merge commit 23180e461a3e6ff28558c30b89fb9b1c8c61b8e5. The manual deployment workflow now verifies Firebase config placeholder injection, CSP nonce matching, absence of unsafe-inline scripts, anonymous root redirect, private static/API 401 responses, and generic locked health response.
+- [x] PR #69 CI run #49495201343 passed foundation validation, Worker tests, Wrangler dry-run, and actionlint.
+- [ ] No deployment has been performed. Cloudflare integration palapa-devstudio-cloudflare-20261215 currently exposes zero DNS zones; this alone does not prove Worker account access or Workers Free status.
+- [ ] Confirm Workers Free/no-payment and existing SESSION_SECRET readiness using owner-controlled account settings without disclosing secret values.
+- [ ] Actual deployed visual/browser acceptance and owner login remain pending until a separately authorized deployment can safely occur.

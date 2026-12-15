@@ -42,7 +42,7 @@ This repository is an automation-only control plane. It contains no Android or w
 - [x] `devstudio/firestore.rules` published and owner admin allow-list record created (`active: true`, `role: admin`).
 - [ ] Confirm Cloudflare Workers Free/no-payment status before any Worker configuration or deployment.
 - [ ] Configure the dedicated Worker and set `SESSION_SECRET` as a Worker secret; never commit or share it.
-- [ ] Deploy only after tests, security review, and separate explicit approval.
+- [ ] Deploy only after tests, security review, Workers Free/no-payment verification, and separate explicit approval.
 
 ## Current setup status
 - [x] Public automation repository identified.

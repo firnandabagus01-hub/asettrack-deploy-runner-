@@ -74,8 +74,6 @@ def main():
     canonical = json.dumps(sorted(objects, key=lambda x: x["ref"]), separators=(",", ":"))
     inventory_hash = hashlib.sha256(canonical.encode()).hexdigest()
     total = sum(item["bytes"] for item in objects)
-    now = iso_now()
-    expiry = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     predicate = writer_lease_predicate()
     lease_args = (lease["run_id"], lease["generation"], lease["owner"])
 
@@ -103,15 +101,18 @@ def main():
 
     published = db.execute(
         """UPDATE vault_quota_state SET observed_bytes=?,inventory_generation=?,inventory_sha256=?,
-           inventory_completed_at=?,inventory_expires_at=?,inventory_status='complete'
+           inventory_completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+           inventory_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+' || (? / 1000.0) || ' seconds'),
+           inventory_status='complete'
            WHERE singleton_id=1 AND (inventory_generation IS NULL OR inventory_generation < ?) AND """ + predicate,
-        (total, lease["generation"], inventory_hash, now, expiry, lease["generation"], *lease_args),
+        (total, lease["generation"], inventory_hash, 30 * 60 * 1000, lease["generation"], *lease_args),
     )
     assert published.rowcount == 1, "quota publication was not lease-authorized"
     state = db.execute(
-        "SELECT inventory_status,observed_bytes,inventory_generation FROM vault_quota_state"
+        "SELECT inventory_status,observed_bytes,inventory_generation,inventory_completed_at,inventory_expires_at FROM vault_quota_state"
     ).fetchone()
-    assert state == ("complete", total, lease["generation"]), state
+    assert state[:3] == ("complete", total, lease["generation"]), state
+    assert state[4] > state[3], state
 
     # Release exact lease, then acquire a newer generation.
     released = db.execute(

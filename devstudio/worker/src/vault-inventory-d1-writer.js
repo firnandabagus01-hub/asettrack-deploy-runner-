@@ -108,24 +108,21 @@ export async function recordVaultInventoryToD1({
       throw new Error("vault_reconciliation_lease_lost_during_staging");
   }
 
-  // Start the inventory freshness window at finalization, not before a potentially
-  // long sequence of bounded staging batches.
-  const completedAt = new Date().toISOString();
-  const expiresAt = new Date(Date.now() + ttlMs).toISOString();
-  if (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.parse(completedAt))
-    throw new TypeError("invalid_inventory_expiry");
-
+  // Start the freshness window from D1's clock inside the same atomic
+  // finalization/publication batch; Worker wall-clock skew must not extend validity.
   const finalize = db.prepare(
     "UPDATE vault_inventory_snapshots SET complete=1 WHERE generation=? AND complete=0 AND " +
     leasePredicate
   ).bind(generation, ...leaseValues);
   const publishQuota = db.prepare(
     "UPDATE vault_quota_state SET observed_bytes=?,inventory_generation=?,inventory_sha256=?," +
-    "inventory_completed_at=?,inventory_expires_at=?,inventory_status='complete' " +
+    "inventory_completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')," +
+    "inventory_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+' || (? / 1000.0) || ' seconds')," +
+    "inventory_status='complete' " +
     "WHERE singleton_id=1 AND (inventory_generation IS NULL OR inventory_generation < ?) AND " +
     leasePredicate
   ).bind(inventory.observed_bytes, generation, inventory.inventory_sha256,
-    completedAt, expiresAt, generation, ...leaseValues);
+    ttlMs, generation, ...leaseValues);
   const finalResults = await db.batch([finalize, publishQuota]);
   assertBatchSuccess(finalResults);
   if (finalResults[0]?.meta?.changes !== 1)
@@ -133,13 +130,25 @@ export async function recordVaultInventoryToD1({
   if (finalResults[1]?.meta?.changes !== 1)
     throw new Error("inventory_generation_superseded");
 
+  const published = await db.prepare(
+    "SELECT inventory_completed_at,inventory_expires_at FROM vault_quota_state " +
+    "WHERE singleton_id=1 AND inventory_generation=? AND inventory_sha256=? " +
+    "AND inventory_status='complete'"
+  ).bind(generation, inventory.inventory_sha256).first();
+  if (typeof published?.inventory_completed_at !== "string" ||
+      typeof published?.inventory_expires_at !== "string" ||
+      !Number.isFinite(Date.parse(published.inventory_completed_at)) ||
+      !Number.isFinite(Date.parse(published.inventory_expires_at)) ||
+      Date.parse(published.inventory_expires_at) <= Date.parse(published.inventory_completed_at))
+    throw new Error("vault_inventory_publication_unconfirmed");
+
   return {
     generation,
     status: "complete",
     observed_bytes: inventory.observed_bytes,
     object_count: inventory.object_count,
     inventory_sha256: inventory.inventory_sha256,
-    inventory_completed_at: completedAt,
-    inventory_expires_at: expiresAt
+    inventory_completed_at: published.inventory_completed_at,
+    inventory_expires_at: published.inventory_expires_at
   };
 }

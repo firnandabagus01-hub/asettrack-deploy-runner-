@@ -28,7 +28,14 @@ function fakeDb({ failBatchAt = -1, superseded = false, leaseLostAt = -1 } = {})
       return {
         sql,
         values: [],
-        bind(...values) { this.values = values; return this; }
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          calls.push({ type: "first", sql: this.sql, values: this.values });
+          return {
+            inventory_completed_at: "2026-12-16T12:00:00.000Z",
+            inventory_expires_at: "2026-12-16T12:30:00.000Z"
+          };
+        }
       };
     },
     async batch(statements) {
@@ -86,6 +93,15 @@ test("stages objects in bounded batches and publishes only with the preallocated
   assert.match(batches[3].statements[0].sql, /active_generation=\?/);
   assert.match(batches[3].statements[1].sql, /inventory_status='complete'/);
   assert.match(batches[3].statements[1].sql, /active_run_id=\?/);
+  assert.match(batches[3].statements[1].sql, /inventory_completed_at=strftime/);
+  assert.match(batches[3].statements[1].sql, /inventory_expires_at=strftime/);
+  assert.match(batches[3].statements[1].sql, /1000\.0/);
+  assert.equal(batches[3].statements[1].values.includes("2026-12-16T12:00:00.000Z"), false);
+  const publicationRead = db.calls.find(call => call.type === "first");
+  assert.match(publicationRead.sql, /inventory_status='complete'/);
+  assert.deepEqual(publicationRead.values, [lease.generation, inventory.inventory_sha256]);
+  assert.equal(result.inventory_completed_at, "2026-12-16T12:00:00.000Z");
+  assert.equal(result.inventory_expires_at, "2026-12-16T12:30:00.000Z");
 });
 
 test("rejects incomplete or digest-mismatched inventory before touching D1", async () => {

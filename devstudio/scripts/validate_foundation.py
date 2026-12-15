@@ -68,7 +68,7 @@ def validate_page():
     require("unsafe-inline" not in headers.split("script-src", 1)[1].split(";", 1)[0],
             "Dashboard scripts must not allow inline execution")
     import re
-    ids = set(re.findall(r'\\bid="([^"]+)"', html))
+    ids = set(re.findall(r'id="([^"]+)"', html))
     anchors = re.findall(r'href="#([^"]+)"', html)
     require(all(anchor in ids for anchor in anchors), "A dashboard navigation anchor has no matching section")
     app_js = (ROOT / "pages" / "app.js").read_text(encoding="utf-8")

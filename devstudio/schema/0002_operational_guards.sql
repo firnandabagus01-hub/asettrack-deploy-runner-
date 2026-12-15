@@ -246,3 +246,34 @@ BEFORE DELETE ON revisions
 BEGIN
   SELECT RAISE(ABORT, 'revisions are immutable');
 END;
+
+-- Review decisions are immutable once recorded. Restore completion is a separate terminal transition.
+CREATE TRIGGER IF NOT EXISTS restore_review_decision_immutable
+BEFORE UPDATE ON restore_requests
+WHEN OLD.status <> 'pending'
+ AND (
+   NEW.reviewed_by IS NOT OLD.reviewed_by
+   OR NEW.review_reason IS NOT OLD.review_reason
+   OR NEW.reviewed_at IS NOT OLD.reviewed_at
+ )
+BEGIN
+  SELECT RAISE(ABORT, 'restore review decision is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS restore_completion_requires_timestamp
+BEFORE UPDATE OF status ON restore_requests
+WHEN NEW.status IN ('completed','failed') AND NEW.finished_at IS NULL
+BEGIN
+  SELECT RAISE(ABORT, 'restore completion requires finished_at');
+END;
+
+CREATE TRIGGER IF NOT EXISTS production_decision_immutable
+BEFORE UPDATE ON production_requests
+WHEN OLD.status <> 'pending'
+ AND (
+   NEW.approved_by IS NOT OLD.approved_by
+   OR NEW.approved_at IS NOT OLD.approved_at
+ )
+BEGIN
+  SELECT RAISE(ABORT, 'production approval decision is immutable');
+END;

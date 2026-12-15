@@ -46,8 +46,12 @@ test("acquires one lease and degrades quota in the same D1 batch", async () => {
   const batch = db.calls.find(call => call.type === "batch");
   assert.equal(batch.statements.length, 2);
   assert.match(batch.statements[0].sql, /generation_counter=generation_counter\+1/);
-  assert.match(batch.statements[0].sql, /lease_expires_at <= \?/);
+  assert.match(batch.statements[0].sql, /lease_expires_at <= strftime/);
+  assert.match(batch.statements[0].sql, /lease_acquired_at=strftime/);
+  assert.match(batch.statements[0].sql, /lease_expires_at=strftime/);
   assert.match(batch.statements[1].sql, /inventory_status='degraded'/);
+  assert.equal(batch.statements[0].values.length, 3);
+  assert.equal(batch.statements[0].values[2], 30 * 60 * 1000);
   assert.deepEqual(batch.statements[0].values.slice(0, 2), ["run-8", "trusted-reconciler"]);
   assert.equal(db.calls.filter(call => call.type === "first").length, 1);
 });
@@ -56,7 +60,6 @@ test("does not return a lease when another run owns the active lease", async () 
   const db = fakeDb({ acquireChanges: [0, 0] });
   await assert.rejects(() => acquireVaultReconciliationLease({
     db, owner: "trusted-reconciler", runId: "run-contender",
-    nowMs: Date.parse("2026-12-16T12:00:00.000Z")
   }), /lease_unavailable/);
   assert.equal(db.calls.some(call => call.type === "first"), false);
 });

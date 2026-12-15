@@ -145,6 +145,31 @@ test("missing, inactive, or unlisted Firestore access is denied", async () => {
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test("session denial emits a privacy-safe Firestore diagnostic reason", async () => {
+  const { token, jwk } = await signedToken();
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  const diagnostics = [];
+  console.warn = (...args) => diagnostics.push(args.join(" "));
+  globalThis.fetch = async url => {
+    if (String(url).includes("service_accounts/v1/jwk/")) return Response.json({ keys: [jwk] });
+    if (String(url).includes("/documents/devstudio_users/")) return new Response("{}", { status: 404 });
+    throw new Error("unexpected upstream");
+  };
+  try {
+    const response = await worker.fetch(req("/session", { method: "POST", headers: {
+      origin: ORIGIN, "content-type": "application/json"
+    }, body: JSON.stringify({ idToken: token }) }), env());
+    assert.equal(response.status, 401);
+    assert.ok(diagnostics.some(line => line.includes("firestore_allowlist") &&
+      line.includes("allowlist_document_not_found")));
+    assert.doesNotMatch(diagnostics.join(" "), /token|cookie|firebase-owner-uid-123|owner@example\.test/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+  }
+});
+
 test("session endpoint rejects cross-origin and non-JSON requests", async () => {
   const cross = await worker.fetch(req("/session", { method: "POST", headers: {
     origin: "https://evil.example", "content-type": "application/json"

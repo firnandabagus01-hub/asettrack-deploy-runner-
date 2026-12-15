@@ -27,3 +27,8 @@ test("live workspace rendering uses textContent and does not inject API values a
 test("integrated dashboard JavaScript parses",()=>{assert.doesNotThrow(()=>new Script(app))});
 
 
+
+test("dashboard bounds per-project API fan-out and labels source metadata accurately",()=>{
+  assert.match(app,/workspaceState\.projects\.slice\(0,5\)/);
+  assert.match(app,/REGISTERED REVISIONS/);
+});

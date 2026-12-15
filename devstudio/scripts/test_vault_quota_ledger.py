@@ -105,8 +105,17 @@ def main():
     db.execute("UPDATE vault_quota_state SET inventory_status='degraded' WHERE singleton_id=1")
     rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r5','idem-r5',?,1,4,'test')", ("f" * 64,), "reservation with degraded inventory")
 
+    # Even a complete inventory is unusable after its expiry time.
+    db.execute(
+        """UPDATE vault_quota_state
+           SET inventory_status='complete',inventory_completed_at='2000-01-01T00:00:00.000Z',
+               inventory_expires_at='2000-01-02T00:00:00.000Z'
+           WHERE singleton_id=1"""
+    )
+    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r6','idem-r6',?,1,4,'test')", ("1" * 64,), "reservation with stale inventory")
+
     db.close()
-    print("PASS: unknown/degraded inventory fails closed")
+    print("PASS: unknown/degraded/stale inventory fails closed")
     print("PASS: atomic reservation counter blocks aggregate over-cap admission")
     print("PASS: idempotency and immutable reservation identity")
     print("PASS: commit requires later inventory proof and exact stored size")

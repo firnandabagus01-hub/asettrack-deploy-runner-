@@ -270,6 +270,45 @@ async function listAuthorizedProjects(request, session, env) {
   }
 }
 
+
+async function listProjectRevisions(request, session, env, slug) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  try {
+    const ip = request.headers.get("cf-connecting-ip");
+    if (!ip || ip.length > 64) return unavailable();
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "project-revisions:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "project-revisions:ip:" + ip })
+    ]);
+    if (!uidLimit?.success || !ipLimit?.success) {
+      if (uidLimit?.success === false || ipLimit?.success === false)
+        return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return unavailable();
+    }
+    // Membership is part of the query: an unknown project and a project the
+    // caller cannot access both return an empty list without revealing existence.
+    const result = await env.DB.prepare(
+      `SELECT r.revision_id, r.source_sha256, r.manifest_sha256, r.created_at
+       FROM projects p
+       INNER JOIN project_memberships m ON m.project_id = p.project_id
+       INNER JOIN revisions r ON r.project_id = p.project_id
+       WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active'
+       ORDER BY r.created_at DESC, r.revision_id DESC
+       LIMIT 50`
+    ).bind(slug, session.uid).all();
+    if (!result || !Array.isArray(result.results)) return unavailable();
+    return json({ revisions: result.results.map(row => ({
+      revision_id: row.revision_id,
+      source_sha256: row.source_sha256,
+      manifest_sha256: row.manifest_sha256,
+      created_at: row.created_at
+    })) });
+  } catch {
+    return unavailable();
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -296,6 +335,11 @@ export default {
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });
+    const revisionsMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/revisions$/);
+    if (revisionsMatch) {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return listProjectRevisions(request, session, env, revisionsMatch[1]);
+    }
     if (url.pathname === "/api/v1/projects") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
       return listAuthorizedProjects(request, session, env);

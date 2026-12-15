@@ -26,7 +26,7 @@ export async function acquireVaultReconciliationLease({
       "UPDATE vault_reconciliation_control SET generation_counter=generation_counter+1," +
       "active_run_id=?,active_generation=generation_counter+1,lease_owner=?," +
       "lease_acquired_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')," +
-      "lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+' || ? || ' milliseconds')," +
+      "lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+' || (? / 1000.0) || ' seconds')," +
       "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
       "WHERE singleton_id=1 AND (active_run_id IS NULL OR " +
       "lease_expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now'))"

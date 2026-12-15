@@ -16,7 +16,7 @@ function fakeDb({ acquireChanges = [1, 1], generation = 8, releaseChanges = 1 } 
         bind(...values) { this.values = values; return this; },
         async first() {
           calls.push({ type: "first", sql: this.sql, values: this.values });
-          return { active_generation: generation, lease_expires_at: this.values[0] };
+          return { active_generation: generation, lease_expires_at: "2026-12-16T12:30:00.000Z" };
         },
         async run() {
           calls.push({ type: "run", sql: this.sql, values: this.values });

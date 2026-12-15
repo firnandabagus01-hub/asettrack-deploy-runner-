@@ -12,7 +12,7 @@ async function digest(objects) {
   return Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, "0")).join("");
 }
 
-function fakeDb({ failBatchAt = -1 } = {}) {
+function fakeDb({ failBatchAt = -1, superseded = false } = {}) {
   const calls = [];
   let batchNumber = 0;
   return {
@@ -29,7 +29,7 @@ function fakeDb({ failBatchAt = -1 } = {}) {
       batchNumber += 1;
       calls.push({ type: "batch", statements: statements.map(s => ({ sql: s.sql, values: s.values })) });
       if (batchNumber === failBatchAt) return [{ success: false }];
-      return statements.map(() => ({ success: true }));
+      return statements.map(statement => ({\n        success: true,\n        meta: { changes: superseded && /UPDATE vault_quota_state/.test(statement.sql) ? 0 : 1 }\n      }));
     }
   };
 }
@@ -92,4 +92,19 @@ test("failed staging batch never attempts finalization or quota publication", as
   const batches = db.calls.filter(call => call.type === "batch");
   assert.equal(batches.length, 1);
   assert.equal(batches[0].statements.some(s => /SET complete=1/.test(s.sql)), false);
+});
+
+test("does not report success when a newer inventory generation already won", async () => {
+  const objects = [{ ref: "c".repeat(64), bytes: 11 }];
+  const inventory = {
+    complete: true, status: "complete", objects, object_count: 1,
+    observed_bytes: 11, inventory_sha256: await digest(objects)
+  };
+  const db = fakeDb({ superseded: true });
+  await assert.rejects(() => recordVaultInventoryToD1({
+    db, inventory, recordedBy: "trusted"
+  }), /inventory_generation_superseded/);
+  const batches = db.calls.filter(call => call.type === "batch");
+  const finalBatch = batches.at(-1);
+  assert.match(finalBatch.statements[1].sql, /inventory_generation IS NULL OR inventory_generation < \\?/);
 });

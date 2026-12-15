@@ -1,5 +1,6 @@
 import { handleVaultReconciliationRequest } from "./vault-reconciliation-http-handler.js";
 import { handleAiChat } from "./ai-assistant.js";
+import { handleSourceIntakeRequest } from "./source-intake-http-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
@@ -609,6 +610,8 @@ export default {
         return new Response(null, { status: 302, headers: { location: config.origin + "/login", "cache-control": "no-store" } });
       return unauthorized();
     }
+    if (url.pathname === "/api/v1/source-intake")
+      return handleSourceIntakeRequest({ request, env, session });
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });

@@ -2,6 +2,7 @@ import { createReadOnlyB2NativeClient } from "./b2-read-only-native-client.js";
 import { buildReadOnlyB2Inventory } from "./b2-read-only-inventory.js";
 import { acquireVaultReconciliationLease, releaseVaultReconciliationLease } from "./vault-reconciliation-lease.js";
 import { recordVaultInventoryToD1 } from "./vault-inventory-d1-writer.js";
+import { accountStoredSourceIntakeClaims } from "./source-intake-quota-accounting.js";
 
 const RECONCILER_OWNER = "devstudio-vault-reconciler";
 
@@ -115,6 +116,9 @@ export async function reconcilePrivateVault({
       });
       if (recorded?.status !== "complete" || recorded.generation !== lease.generation) {
         throw new Error("vault_reconciliation_lease_lost_before_finalize");
+      }
+      if (env.SOURCE_INTAKE_LEDGER_READY === "true") {
+        await accountStoredSourceIntakeClaims({ db, generation: recorded.generation });
       }
       outcome = {
         status: "complete",

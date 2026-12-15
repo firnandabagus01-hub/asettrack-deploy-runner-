@@ -51,7 +51,7 @@ All gates below require separate review before implementation or activation:
 
 - The B2 adapter is mock-tested and performs no network I/O itself.
 - The D1 writer and lease helpers are candidate code and are not connected to an HTTP route.
-- The writer now requires the preallocated run ID/generation/owner from the lease and conditions snapshot creation, every object insert, finalization, and quota publication on that exact unexpired lease.
+- The writer now requires the preallocated run ID/generation/owner from the lease and conditions snapshot creation, every object insert, finalization, and quota publication on that exact unexpired lease. Inventory completion and expiry timestamps are calculated from the D1 clock inside the atomic finalization/publication batch and read back from D1; Worker wall-clock skew cannot extend freshness.
 - Lease expiry is checked against the D1 clock for each write; inventory freshness begins at finalization.
 - A SQLite acceptance test executes the writer's lease-guarded SQL against candidate migrations and triggers. A production D1 integration test is still required before staging activation.
 - No live D1 migration, B2 credential, provider call, upload route, or Worker deployment is authorized by this contract.

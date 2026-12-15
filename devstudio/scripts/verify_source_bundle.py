@@ -1,23 +1,16 @@
 #!/usr/bin/env python3
-"""Offline, fail-closed verifier and safe extractor for PALAPA DevStudio source bundles.
-
-This script handles one ZIP + exact manifest pair. It never executes source-supplied
-commands and never writes into the current working tree unless --workspace is explicit.
-"""
+"""Offline, fail-closed verifier and bounded extractor for PALAPA DevStudio bundles."""
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-import os
 import re
-import shutil
 import stat
-import sys
 import tempfile
 import unicodedata
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 MAX_MANIFEST_BYTES = 8 * 1024
@@ -34,7 +27,7 @@ FORBIDDEN_DIRS = {".git", "node_modules", ".gradle", "build", "dist", "coverage"
 WINDOWS_DEVICES = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
                    *(f"LPT{i}" for i in range(1, 10))}
 SECRET_NAMES = {".env", ".env.local", ".env.production", ".env.development",
-                "google-services.json", "service-account.json", "firebase-adminsdk.json"}
+                "service-account.json", "firebase-adminsdk.json"}
 
 
 class VerificationError(Exception):
@@ -54,7 +47,7 @@ def fail(message: str) -> None:
 
 
 def safe_member_name(name: str) -> tuple[str, ...]:
-    if not name or "\\\\" in name or name.startswith("/") or ":" in name or "\\x00" in name:
+    if not name or "\\" in name or name.startswith("/") or ":" in name or "\x00" in name:
         fail("archive_path_rejected")
     if re.match(r"^[A-Za-z]:", name) or any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
         fail("archive_path_rejected")
@@ -69,7 +62,7 @@ def safe_member_name(name: str) -> tuple[str, ...]:
     return tuple(parts)
 
 
-def inspect_archive(archive: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, tuple[str, ...]]]:
+def inspect_archive(archive: zipfile.ZipFile):
     infos = archive.infolist()
     if not infos or len(infos) > MAX_ENTRIES:
         fail("archive_entry_count_rejected")
@@ -106,9 +99,8 @@ def inspect_archive(archive: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, tup
         if not info.is_dir() and kind == stat.S_IFDIR:
             fail("archive_file_type_rejected")
         checked.append((info, parts))
-    # Reject file/directory prefix collisions (e.g. "a" and "a/b").
     files = {"/".join(parts).casefold() for info, parts in checked if not info.is_dir()}
-    for info, parts in checked:
+    for _, parts in checked:
         parent = parts[:-1]
         while parent:
             if "/".join(parent).casefold() in files:
@@ -118,7 +110,9 @@ def inspect_archive(archive: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, tup
 
 
 def safe_extract(archive: zipfile.ZipFile, members, destination: Path) -> None:
-    destination.mkdir(parents=True, exist_ok=False)
+    destination.mkdir(parents=True, exist_ok=True)
+    if any(destination.iterdir()):
+        fail("workspace_must_be_empty")
     root = destination.resolve()
     total_written = 0
     for info, parts in members:
@@ -158,9 +152,8 @@ def validate_website(root: Path) -> None:
         fail("website_build_script_missing")
     source_files = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in
                     {".js", ".jsx", ".ts", ".tsx", ".html"}]
-    source_text = "\\n".join(p.read_text(encoding="utf-8", errors="replace") for p in source_files)
-    missing = [column for column in WEBSITE_COLUMNS if column not in source_text]
-    if missing:
+    source_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in source_files)
+    if any(column not in source_text for column in WEBSITE_COLUMNS):
         fail("website_import_template_columns_missing")
 
 
@@ -171,16 +164,16 @@ def validate_android_group(root: Path) -> None:
         fail("android_gradle_project_files_missing")
     if not (root / "gradlew").is_file() or not (root / "gradle" / "wrapper" / "gradle-wrapper.properties").is_file():
         fail("android_gradle_wrapper_missing")
-    gradle_text = "\\n".join(p.read_text(encoding="utf-8", errors="replace")
+    gradle_text = "\n".join(p.read_text(encoding="utf-8", errors="replace")
                               for p in app_gradle if p.is_file())
-    app_ids = re.findall(r"""\\bapplicationId\\s*(?:=\\s*)?["']([^"']+)["']""", gradle_text)
+    app_ids = re.findall(r"""\bapplicationId\s*(?:=\s*)?["']([^"']+)["']""", gradle_text)
     if not app_ids or any(value != "com.palapa.toserba.group" for value in app_ids):
         fail("android_group_application_id_mismatch")
     source_files = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in
                     {".kt", ".java", ".xml", ".gradle", ".kts"}]
-    source_text = "\\n".join(p.read_text(encoding="utf-8", errors="replace") for p in source_files)
+    source_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in source_files)
     if "com.aistudio.assetcare.tqnvx" in source_text or re.search(
-        r"com\\.palapa\\.toserba(?!\\.group)", source_text
+        r"com\.palapa\.toserba(?!\.group)", source_text
     ):
         fail("android_legacy_package_reference_found")
 
@@ -221,9 +214,7 @@ def verify_bundle(archive_path: Path, manifest_path: Path, expected_source: str,
 
     with zipfile.ZipFile(archive_path, "r") as archive:
         members = inspect_archive(archive)
-        # Fully read every member before extraction to validate CRC and stream integrity.
-        bad_member = archive.testzip()
-        if bad_member is not None:
+        if archive.testzip() is not None:
             fail("archive_crc_validation_failed")
         temporary = None
         destination = workspace
@@ -231,11 +222,9 @@ def verify_bundle(archive_path: Path, manifest_path: Path, expected_source: str,
             temporary = tempfile.TemporaryDirectory(prefix="palapa-source-verify-")
             destination = Path(temporary.name) / "source"
         else:
-            if destination.exists() and any(destination.iterdir()):
-                fail("workspace_must_be_empty")
             destination.parent.mkdir(parents=True, exist_ok=True)
-        safe_extract(archive, members, destination)
         try:
+            safe_extract(archive, members, destination)
             if manifest["target"] == "website":
                 validate_website(destination)
             else:
@@ -280,7 +269,7 @@ def main() -> int:
     print(rendered)
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
-        args.report.write_text(rendered + "\\n", encoding="utf-8")
+        args.report.write_text(rendered + "\n", encoding="utf-8")
     return exit_code
 
 

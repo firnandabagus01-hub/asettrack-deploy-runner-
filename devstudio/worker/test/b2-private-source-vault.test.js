@@ -1,0 +1,89 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
+import { createB2PrivateSourceVault } from "../src/b2-private-source-vault.js";
+
+globalThis.crypto ??= webcrypto;
+const bytes = value => new TextEncoder().encode(value);
+async function digest(value) {
+  const hash = await crypto.subtle.digest("SHA-256", value);
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], prefix = "devstudio/source/", corruptReadback = false } = {}) {
+  const calls = [];
+  const archive = bytes("synthetic test archive, not project source");
+  const apiUrl = "https://api004.backblazeb2.com";
+  const downloadUrl = "https://f004.backblazeb2.com";
+  const uploadUrl = "https://pod-004.backblazeb2.com/upload";
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method || "GET", headers: init.headers || {} });
+    if (String(url) === "https://api.backblazeb2.com/b2api/v4/b2_authorize_account")
+      return Response.json({ authorizationToken: "account-token", apiInfo: { storageApi: {
+        apiUrl, downloadUrl,
+        allowed: { capabilities, buckets: [{ id: "0123456789abcdef01234567", name: "private-source-vault" }], namePrefix: prefix }
+      } } });
+    if (String(url) === apiUrl + "/b2api/v4/b2_get_upload_url")
+      return Response.json({ uploadUrl, authorizationToken: "upload-token" });
+    if (String(url) === uploadUrl) {
+      assert.equal(init.method, "POST");
+      assert.equal(init.headers["x-bz-file-name"], "devstudio%2Fsource%2Frev%2Fsource.zip");
+      return Response.json({ fileId: "4_zSyntheticFileId",
+        fileName: "devstudio/source/rev/source.zip", contentLength: archive.byteLength });
+    }
+    if (String(url).startsWith(downloadUrl + "/b2api/v2/b2_download_file_by_id?fileId="))
+      return new Response(corruptReadback ? bytes("altered") : archive);
+    throw new Error("unexpected_provider_call");
+  };
+  return { fetchImpl, calls, archive };
+}
+
+const config = {
+  applicationKeyId: "test-key-id", applicationKey: "test-key-secret",
+  expectedBucketId: "0123456789abcdef01234567", expectedBucketName: "private-source-vault"
+};
+
+test("B2 private source adapter requires bucket and prefix scoped read/write key", async () => {
+  const bad = fakeProvider({ capabilities: ["listFiles","readFiles"] });
+  await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: bad.fetchImpl }),
+    /b2_source_key_scope_rejected/);
+  const wrongPrefix = fakeProvider({ prefix: "" });
+  await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: wrongPrefix.fetchImpl }),
+    /b2_source_key_scope_rejected/);
+});
+
+test("B2 private source adapter writes and reads back exact bytes before reporting success", async () => {
+  const provider = fakeProvider();
+  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
+  const result = await vault.putImmutable({
+    objectName: "devstudio/source/rev/source.zip",
+    bytes: provider.archive, expectedSha256: await digest(provider.archive)
+  });
+  assert.equal(result.readbackVerified, true);
+  assert.equal(result.storedBytes, provider.archive.byteLength);
+  assert.equal(vault.capabilities.includes("deleteFiles"), false);
+  assert.equal(provider.calls.filter(call => call.method === "POST").length, 2);
+});
+
+test("B2 private source adapter rejects a corrupt provider read-back", async () => {
+  const provider = fakeProvider({ corruptReadback: true });
+  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
+  await assert.rejects(async () => vault.putImmutable({
+    objectName: "devstudio/source/rev/source.zip",
+    bytes: provider.archive, expectedSha256: await digest(provider.archive)
+  }), /b2_source_readback_digest_mismatch/);
+});
+
+test("B2 private source adapter rejects wrong digest and unsafe object paths before upload", async () => {
+  const provider = fakeProvider();
+  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
+  await assert.rejects(() => vault.putImmutable({
+    objectName: "devstudio/source/../outside.zip",
+    bytes: provider.archive, expectedSha256: "0".repeat(64)
+  }), /b2_source_object_name_rejected/);
+  await assert.rejects(() => vault.putImmutable({
+    objectName: "devstudio/source/rev/source.zip",
+    bytes: provider.archive, expectedSha256: "0".repeat(64)
+  }), /b2_source_payload_digest_or_size_rejected/);
+  assert.equal(provider.calls.some(call => call.method === "POST"), false);
+});

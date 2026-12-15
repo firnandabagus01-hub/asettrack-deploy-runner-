@@ -1,28 +1,38 @@
 # Private source intake contract
 
-Status: intake route is registered but source-code locked. The private storage adapter and candidate D1 claims are prepared; no provider is connected, no source upload is accepted, and build dispatch remains disabled. This document does not claim that source upload is operational.
+Status: protected `POST /api/v1/source-intake` route is registered but independently source-code locked. The B2 private source adapter, quota-aware D1 claim schema, replay ledger, and tests are prepared. No provider is connected, no source upload is accepted, and build dispatch remains disabled.
 
 ## Accepted bundle
-- One ZIP archive, maximum 50 MiB at the current Worker contract boundary.
+- One ZIP archive, maximum 50 MiB; ZIP local-file, empty-archive, or data-descriptor signatures only.
 - Only registered targets: `website` and `android-group`.
-- Manifest is UTF-8 JSON (maximum 8 KiB) with exactly:
+- Manifest is exact UTF-8 JSON bytes, maximum 8 KiB, with exactly:
   `manifest_version`, `project_slug`, `revision_id`, `target`, `archive_size`, `source_sha256`.
-- SHA-256 of the exact archive bytes and exact manifest bytes must match the signed request headers.
-- The request HMAC binds method, exact path, timestamp, nonce, both digests, and content length. Timestamp tolerance is five minutes.
-- A nonce must be stored and consumed atomically in a persistent replay ledger before any object write. The current contract module validates signature shape and freshness but does not claim replay prevention or persist a nonce.
+- SHA-256 of exact archive and manifest bytes must match the signed request headers.
+- HMAC binds method, exact path, timestamp, nonce, both digests, and content length; timestamp tolerance is five minutes.
+- The authenticated operator/admin session, origin, CSRF token, per-user/IP rate limits, and owner activation lock are independent gates.
+- The manifest is transported separately from the ZIP body in a bounded base64url header.
 
-## Immutable revision admission
-The canonical manifest bytes are hashed before parsing and must never be normalized and reserialized for digest comparison. A revision identifier is immutable: a repeated identifier with different archive or manifest hashes must be rejected, never overwritten. The verifier attestation must bind project, revision, source hash, manifest hash, report hash, verifier version, and actor. Existing candidate SQL migration `0004_verified_revision_attestations.sql` defines immutable insert-only attestations; it remains subject to the separate migration gate.
+## Private storage and quota
+- Dedicated B2 source-vault key is separate from the existing read-only inventory key.
+- Key scope must be exactly one bucket and `devstudio/source/` prefix, with only `listFiles`, `readFiles`, and `writeFiles`; delete capability is rejected.
+- The adapter verifies SHA-256 before upload and reads back by provider file ID, checking exact byte count and SHA-256.
+- D1 migration `0011_private_source_intake_claims.sql` requires candidate migrations 0004 and 0005. It reserves archive + manifest bytes against a fresh complete inventory and the shared 8 GiB hard limit.
+- The quota reservation is released only after a later complete inventory proves both exact B2 file-ID references and byte lengths. Incomplete or stale inventory blocks admission.
+- A failed/partial upload retains its claim and quota reservation for reconciliation; it is not silently retried or overwritten.
 
-## Build admission and staging
-Build requests remain limited to Development/Staging and the fixed Website / Android Group targets. The existing Build Center SQL requires an exact matching verifier attestation before inserting a queued job. Staging acceptance remains separate from production approval.
+## Immutable revision and staging
+- D1 enforces unique project/revision and project/source-hash identities. Claim identity and nonce records are immutable; active nonces cannot be deleted.
+- A revision row is registered only after both provider objects pass read-back verification.
+- Storage status is distinct from verification status. A revision is not build-eligible until the immutable `revision_verifications` attestation matches project, revision, source SHA-256, and manifest SHA-256.
+- Build requests remain limited to Development/Staging and targets `website` / `android-group`. Production remains excluded from intake and build dispatch.
+- A successful staging job is still required before a separately reviewed production request.
 
 ## Activation blockers — do not bypass
-1. Select and verify a private storage adapter and its free quota, retention, and no-billing status. No provider is configured by this contract.
-2. Implement atomic nonce consumption and immutable object creation in that adapter.
-3. Register and authenticate the HTTP endpoint with the owner-controlled source-intake secret.
-4. Register the source revision and immutable verification attestation in D1 only after read-back SHA-256 verification.
-5. Add archive extraction safety checks and target-specific source validation before enabling any build dispatch.
-6. Verify all storage and compute usage stays within confirmed free quotas. If billing or payment details are requested, stop.
+1. Confirm the real B2 bucket exists, is private, and has enough remaining free allowance. Confirm current free-tier limits and any payment-method requirement in the provider account; do not infer this from prior tests.
+2. Create a dedicated bucket- and prefix-scoped source key with the exact capabilities above. Keep credentials only in Worker secrets.
+3. Reconcile the live D1 migration ledger and verified backup/rollback path. Apply 0004/0005/0011 only after their prerequisites are proven and deployment is explicitly approved.
+4. Set `SOURCE_INTAKE_LEDGER_READY=true` only after migration 0011 is applied and tested. The source-code owner lock remains independently required.
+5. Perform a synthetic canary upload/read-back and verify quota accounting without adding source code or enabling billing.
+6. Complete archive extraction safety (path traversal, symlinks, decompression bombs), target-specific source validation, dependency policy, and isolated staging runners before enabling build dispatch.
 
-Source archives must never be committed to this GitHub repository, GitHub releases, or Actions artifacts. GitHub remains automation and validation only.
+No project source, source archives, secrets, or binaries may be committed to this GitHub repository, GitHub releases, or Actions artifacts. GitHub stores automation, schemas, and validation only.

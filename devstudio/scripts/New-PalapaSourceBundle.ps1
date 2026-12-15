@@ -47,7 +47,10 @@ $archive = [System.IO.Compression.ZipFile]::Open(
 )
 
 try {
-    $files = Get-ChildItem -LiteralPath $root -File -Recurse -Force
+    $allItems = Get-ChildItem -LiteralPath $root -Recurse -Force
+    $reparse = $allItems | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }
+    if ($reparse) { throw "Source tree contains a reparse point or symbolic link." }
+    $files = $allItems | Where-Object { -not $_.PSIsContainer }
     $included = 0
 
     foreach ($file in $files) {
@@ -55,6 +58,7 @@ try {
         $parts = $relative -split '[\\/]'
         if ($parts | Where-Object { $ExcludedDirectories -contains $_ }) { continue }
         if ($ExcludedFiles -contains $file.Name) { continue }
+        if ($file.Name -like ".env*" -and $file.Name -ne ".env.example") { continue }
         if ($ExcludedExtensions -contains $file.Extension.ToLowerInvariant()) { continue }
         if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "Reparse point or symbolic link encountered: $relative"

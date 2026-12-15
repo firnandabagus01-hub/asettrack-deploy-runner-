@@ -10,7 +10,7 @@ async function digest(value) {
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
 }
 
-function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], prefix = "devstudio/source/", corruptReadback = false } = {}) {
+function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], prefix = "devstudio/source/", corruptReadback = false, listedFiles = null, listedSize = null } = {}) {
   const calls = [];
   const archive = bytes("synthetic test archive, not project source");
   const apiUrl = "https://api004.backblazeb2.com";
@@ -29,9 +29,9 @@ function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], p
       const body = JSON.parse(init.body);
       assert.equal(body.bucketId, "0123456789abcdef01234567");
       assert.equal(body.prefix, "devstudio/source/rev/source.zip");
-      return Response.json({ files: [{
+      return Response.json({ files: listedFiles || [{
         fileId: "4_zSyntheticFileId", fileName: "devstudio/source/rev/source.zip",
-        size: archive.byteLength, action: "upload"
+        size: listedSize ?? archive.byteLength, action: "upload"
       }] });
     }
     if (String(url) === uploadUrl) {
@@ -122,4 +122,29 @@ test("B2 private source adapter rejects missing source objects", async () => {
   await assert.rejects(async () => vault.getImmutable({
     objectName: "devstudio/source/rev/source.zip", expectedSha256: await digest(provider.archive)
   }), /b2_source_object_not_unique_or_size_rejected/);
+});
+
+
+test("B2 private source adapter rejects duplicate, oversized, and corrupt object read-backs", async () => {
+  const duplicate = fakeProvider({ listedFiles: [
+    { fileId: "file-a", fileName: "devstudio/source/rev/source.zip", size: 40, action: "upload" },
+    { fileId: "file-b", fileName: "devstudio/source/rev/source.zip", size: 40, action: "upload" }
+  ] });
+  const duplicateVault = await createB2PrivateSourceVault({ ...config, fetchImpl: duplicate.fetchImpl });
+  await assert.rejects(() => duplicateVault.getImmutable({
+    objectName: "devstudio/source/rev/source.zip", expectedSha256: "a".repeat(64)
+  }), /b2_source_object_not_unique_or_size_rejected/);
+
+  const oversized = fakeProvider({ listedSize: 4096 });
+  const oversizedVault = await createB2PrivateSourceVault({ ...config, fetchImpl: oversized.fetchImpl });
+  await assert.rejects(() => oversizedVault.getImmutable({
+    objectName: "devstudio/source/rev/source.zip", expectedSha256: await digest(oversized.archive),
+    maximumBytes: 100
+  }), /b2_source_object_not_unique_or_size_rejected/);
+
+  const corrupt = fakeProvider({ corruptReadback: true });
+  const corruptVault = await createB2PrivateSourceVault({ ...config, fetchImpl: corrupt.fetchImpl });
+  await assert.rejects(async () => corruptVault.getImmutable({
+    objectName: "devstudio/source/rev/source.zip", expectedSha256: await digest(corrupt.archive)
+  }), /b2_source_readback_digest_mismatch/);
 });

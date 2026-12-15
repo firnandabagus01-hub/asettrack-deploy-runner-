@@ -168,6 +168,31 @@ class SourceBundleVerifierTests(unittest.TestCase):
                 with self.assertRaises(VERIFY.VerificationError):
                     VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha)
 
+
+    def test_website_rejects_lockfile_manifest_mismatch(self):
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr("package.json", json.dumps({
+                "scripts": {"build": "vite build"}, "dependencies": {"react": "^18.0.0"}
+            }))
+            archive.writestr("package-lock.json", json.dumps({
+                "name": "asettrack", "lockfileVersion": 3, "packages": {"": {"dependencies": {}}}
+            }))
+            archive.writestr("src/App.jsx", "\n".join(COLUMNS))
+        with self.assertRaisesRegex(VERIFY.VerificationError, "website_npm_lockfile_manifest_mismatch"):
+            self.verify()
+
+    def test_android_group_rejects_missing_gradle_distribution_checksum(self):
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr("settings.gradle.kts", "rootProject.name = \"AsetTrack\"")
+            archive.writestr("app/build.gradle.kts", 'android { defaultConfig { applicationId = "com.palapa.toserba.group" } }')
+            archive.writestr("gradlew", "#!/bin/sh\nexit 0\n")
+            archive.writestr("gradle/wrapper/gradle-wrapper.jar", b"synthetic")
+            archive.writestr("gradle/wrapper/gradle-wrapper.properties",
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n")
+        source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="android-group")
+        with self.assertRaisesRegex(VERIFY.VerificationError, "android_gradle_distribution_checksum_missing"):
+            VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha)
+
     def test_website_requires_all_nine_import_columns(self):
         with zipfile.ZipFile(self.archive, "w") as archive:
             archive.writestr("package.json", json.dumps({"scripts": {"build": "vite build"}}))

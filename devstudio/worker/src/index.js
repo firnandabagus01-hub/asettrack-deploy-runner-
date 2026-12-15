@@ -235,10 +235,21 @@ async function handleLogout(request, config, session) {
   return json({ logged_out: true }, 200, { "set-cookie": clearCookie() });
 }
 
-async function listAuthorizedProjects(session, env) {
-  // The feature flag is opt-in; absent D1 binding or flag always fails closed.
-  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB) return unavailable();
+async function listAuthorizedProjects(request, session, env) {
+  // The feature flag, D1 binding, and two-dimension rate limiter are all opt-in.
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
   try {
+    const ip = request.headers.get("cf-connecting-ip");
+    if (!ip || ip.length > 64) return unavailable();
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "projects:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "projects:ip:" + ip })
+    ]);
+    if (!uidLimit?.success || !ipLimit?.success) {
+      if (uidLimit?.success === false || ipLimit?.success === false)
+        return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return unavailable();
+    }
     const result = await env.DB.prepare(
       `SELECT p.project_id, p.slug, p.display_name, p.status, m.role
        FROM projects p
@@ -287,7 +298,7 @@ export default {
         csrf_token: session.csrf, expires_at: session.exp });
     if (url.pathname === "/api/v1/projects") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
-      return listAuthorizedProjects(session, env);
+      return listAuthorizedProjects(request, session, env);
     }
     // Never let SPA asset fallback turn an unimplemented API or reserved auth route into a 200 HTML response.
     if (url.pathname === "/api" || url.pathname.startsWith("/api/") ||

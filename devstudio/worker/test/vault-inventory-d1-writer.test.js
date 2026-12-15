@@ -54,7 +54,7 @@ test("stages objects in bounded batches and publishes only in final batch", asyn
   const batches = db.calls.filter(call => call.type === "batch");
   assert.equal(batches.length, 4); // 50 objects + snapshot, 50, 21, finalization
   assert.equal(batches[0].statements[0].sql.startsWith("INSERT INTO vault_inventory_snapshots"), true);
-  assert.equal(batches[0].statements[0].values[4], 0);
+  assert.match(batches[0].statements[0].sql, /VALUES\\(\\?,\\?,\\?,\\?,0,\\?\\)/);\n  assert.equal(batches[0].statements[0].values[4], "trusted-reconciler");
   assert.equal(batches[0].statements.length, 51);
   assert.equal(batches[1].statements.length, 50);
   assert.equal(batches[2].statements.length, 21);

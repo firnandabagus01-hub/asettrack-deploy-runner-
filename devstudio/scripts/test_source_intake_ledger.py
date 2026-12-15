@@ -84,12 +84,12 @@ def main():
     # The request nonce is single-use, immutable while active, and auditable.
     nonce = "e" * 64
     db.execute(
-        "INSERT INTO source_intake_nonces(nonce_sha256,principal,created_at,expires_at) VALUES(?,?,?,?)",
-        (nonce, "devstudio-source-intake", NOW, FUTURE),
+        "INSERT INTO source_intake_nonces(nonce_sha256,principal,claim_id,created_at,expires_at) VALUES(?,?,?,?,?)",
+        (nonce, "devstudio-source-intake", "claim-nonce-1", NOW, FUTURE),
     )
     rejected(db,
         "INSERT INTO source_intake_nonces(nonce_sha256,principal,created_at,expires_at) VALUES(?,?,?,?)",
-        (nonce, "devstudio-source-intake", NOW, FUTURE), "replayed source nonce")
+        (nonce, "devstudio-source-intake", "claim-nonce-2", NOW, FUTURE), "replayed source nonce")
     rejected(db, "UPDATE source_intake_nonces SET expires_at=? WHERE nonce_sha256=?",
         (NOW, nonce), "source nonce mutation")
     rejected(db, "DELETE FROM source_intake_nonces WHERE nonce_sha256=?", (nonce,),

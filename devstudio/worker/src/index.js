@@ -235,6 +235,30 @@ async function handleLogout(request, config, session) {
   return json({ logged_out: true }, 200, { "set-cookie": clearCookie() });
 }
 
+async function listAuthorizedProjects(session, env) {
+  // The feature flag is opt-in; absent D1 binding or flag always fails closed.
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB) return unavailable();
+  try {
+    const result = await env.DB.prepare(
+      `SELECT p.project_id, p.slug, p.display_name, p.status, m.role
+       FROM projects p
+       INNER JOIN project_memberships m ON m.project_id = p.project_id
+       WHERE m.user_id = ? AND p.status = 'active'
+       ORDER BY p.display_name
+       LIMIT 100`
+    ).bind(session.uid).all();
+    if (!result || !Array.isArray(result.results)) return unavailable();
+    return json({ projects: result.results.map(row => ({
+      project_id: row.project_id,
+      slug: row.slug,
+      display_name: row.display_name,
+      role: row.role
+    })) });
+  } catch {
+    return unavailable();
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -261,6 +285,10 @@ export default {
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });
+    if (url.pathname === "/api/v1/projects") {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return listAuthorizedProjects(session, env);
+    }
     // Never let SPA asset fallback turn an unimplemented API or reserved auth route into a 200 HTML response.
     if (url.pathname === "/api" || url.pathname.startsWith("/api/") ||
         ["/session", "/logout", "/whoami", "/health", "/login"].includes(url.pathname))

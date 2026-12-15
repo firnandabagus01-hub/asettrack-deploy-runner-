@@ -10,6 +10,7 @@ globalThis.crypto ??= webcrypto;
 
 const SECRET = "candidate-source-intake-hmac-secret-32-bytes-minimum";
 const bytes = value => new TextEncoder().encode(value);
+const zipBytes = value => new Uint8Array([0x50,0x4b,0x03,0x04,...bytes(value)]);
 const hex = value => sha256Hex(bytes(value));
 
 async function signedHeaders(archive, manifest, overrides = {}) {
@@ -36,7 +37,7 @@ async function signedHeaders(archive, manifest, overrides = {}) {
 }
 
 async function fixture(target = "website") {
-  const archive = bytes("synthetic zip payload only; no project source");
+  const archive = zipBytes("synthetic zip payload only; no project source");
   const manifest = bytes(JSON.stringify({
     manifest_version: 1, project_slug: "asettrack", revision_id: "rev-2026-12-16-a",
     target, archive_size: archive.byteLength, source_sha256: await sha256Hex(archive)
@@ -102,4 +103,15 @@ test("source intake signature is bound to the method and exact route", async () 
   assert.equal((await verifySourceIntakeHmac({
     method: "POST", pathname: "/api/v1/other", headers, secret: SECRET
   })).reason, "request_signature_invalid");
+});
+
+test("source intake rejects non-ZIP payloads even when size and digest match", async () => {
+  const archive = bytes("not a zip archive");
+  const manifest = bytes(JSON.stringify({
+    manifest_version: 1, project_slug: "asettrack", revision_id: "rev-invalid-zip",
+    target: "website", archive_size: archive.byteLength, source_sha256: await sha256Hex(archive)
+  }));
+  const headers = await signedHeaders(archive, manifest);
+  assert.equal((await verifySourceBundle({ headers, manifestBytes: manifest, archiveBytes: archive })).reason,
+    "archive_format_rejected");
 });

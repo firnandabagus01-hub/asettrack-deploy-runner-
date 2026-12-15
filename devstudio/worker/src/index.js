@@ -261,6 +261,10 @@ export default {
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });
+    // Never let SPA asset fallback turn an unimplemented API or reserved auth route into a 200 HTML response.
+    if (url.pathname === "/api" || url.pathname.startsWith("/api/") ||
+        ["/session", "/logout", "/whoami", "/health", "/login"].includes(url.pathname))
+      return forbidden();
     if (env.ASSETS && request.method === "GET" && request.headers.get("upgrade") !== "websocket")
       return env.ASSETS.fetch(request);
     return forbidden();

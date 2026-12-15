@@ -215,3 +215,47 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] Backup panel continues to state B2 spending controls and Dropbox quota blockers; AI remains disabled pending a verified no-cost provider and privacy review.
 - [x] Local Worker/UI suite: 40 tests passed; foundation validation and SQLite migration acceptance passed.
 - [ ] CI and review pending. No merge, deploy, D1 provisioning/migration, feature-flag activation, source transfer, or AsetTrack production change.
+
+
+## Consolidated continuation checkpoint — 2026-12-15 20:30 WIB
+
+This section supersedes earlier pending labels where newer evidence below is available. Historical entries remain for audit.
+
+### Verified since the prior checkpoint
+- [x] PR #82 is merged to `main`. It adds the encrypted local-source transfer/build workflow, private B2 upload/read-back verification for the combined target, isolated private local Code Studio workspace, and read-only dashboard metadata integration. The PR's recorded local checks include Website lint, 53 tests, Vite build, Android Group release compile and Group Debug unit tests, emulator tests, browser E2E, patch workflow tests, and B2 smoke test. These are historical checks on the PR snapshot, not proof that the current workflow run succeeded.
+- [x] The private local Code Studio workspace on SPVLT2 has already passed its draft/preview/apply security test on a workspace copy; authoritative PC source hashes were unchanged. This is a local private editor, not yet the online Code Studio UI.
+- [x] Combined workflow run #49546943936: encrypted source transfer, checksum verification, ephemeral decryption, B2 upload/read-back, and Website lint/test/build succeeded; Android failed at a nonexistent Gradle task.
+- [x] Android-only workflow run #49547913198 failed at the same nonexistent task. Website and B2 were correctly skipped for this Android-only target.
+- [x] Read-only Gradle task discovery against the official local Android source produced exit code 0 before the SentinelX wrapper timed out. It confirms `:app:testGroupDebugUnitTest` and `:app:assembleGroupRelease` exist, while `:app:testGroupReleaseUnitTest` does not. No APK was produced by the failed workflow.
+- [x] PR #89 opened to change only the workflow command to run `:app:testGroupDebugUnitTest` before `:app:assembleGroupRelease`. PR #89 is open and not merged. It must be reviewed/approved before the corrected workflow can run.
+- [x] Mainline execution plan is this file; do not create a second competing plan.
+
+### Current PR queue (verified by GitHub PR metadata)
+- [ ] PR #73 — deployment workflow hardening; draft/open. No deployment authorization is implied.
+- [ ] PR #74 — operational API contract; draft/open; documentation only.
+- [ ] PR #89 — Android Gradle task correction; open, mergeable, not merged.
+- [x] PR #82 — merged; its implementation is the baseline for the encrypted source build and local isolated Code Studio workflow.
+
+### Corrected capability map
+- Dashboard/login/security UI: implemented in source; actual deployment of the latest UI remains separately gated.
+- Dashboard metadata: authenticated read-only project/revision/job/audit views are implemented; operational write APIs and persistent event creation remain inactive.
+- Code Studio: private local editor and patch workflow exist on SPVLT2; the web dashboard editor and secure online source/revision API are not yet connected. Do not claim online IDE readiness.
+- Build Center: manual encrypted-source workflow exists. Website build passed on the combined run; Android workflow needs PR #89 and a successful Android-only rerun. Website/Android builds are not yet launched from the dashboard.
+- Backup: B2 smoke test and combined-run encrypted upload/read-back passed. This does not clear the independent B2 spending-controls and Dropbox quota gates; Dropbox restore through the dashboard is not implemented.
+- Activity Log: read-only audit metadata view exists; operational append-only event ingestion is not active.
+- Staging/Release: no production release, Cloudflare deployment, AsetTrack Firebase change, APK publication, or FCM notification is authorized by these checks.
+
+### Next batched execution sequence
+1. Review/merge approved PRs #89, #73, and #74 in dependency order; never merge a draft or bypass owner approval.
+2. Generate a fresh one-time encrypted source link and dispatch Android-only workflow after PR #89 reaches main; verify test task, APK existence, package `com.palapa.toserba.group`, version, and ephemeral test certificate. The CI artifact is TEST-ONLY and cannot update a production-installed app.
+3. In parallel, complete the online DevStudio implementation plan: Worker runtime routes and D1 schema only after free-tier checks; editor read/patch/revision APIs; real Build Center dispatch/status/artifact APIs; append-only audit events; and backup/restore orchestration. Each feature remains disabled until implementation tests and resource/cost checks pass.
+4. Reconcile PR #73/#74 with current main before merge; their base SHA predates PR #82 and may require update/revalidation.
+5. Verify Cloudflare Workers Free/no-payment, Worker identity/endpoint, SESSION_SECRET presence without reading its value, B2 key scope/spending controls, and Dropbox quota using owner-visible account controls. If any requires billing/payment or cannot be verified, keep that integration blocked and continue independent work.
+6. Keep AsetTrack production services/data, source migration, signing key, Production deployment, APK publication, and FCM release outside this workflow until their separate gates and explicit approval pass.
+
+### Guardrails
+- GitHub repository remains public automation-only. Never commit plaintext AsetTrack Android/Website source, credentials, APKs, user data, or signing material.
+- Use GitHub-hosted public runners only; no paid plans, billing, card, trial, self-hosted runner, or paid AI.
+- Do not treat CI test-signed APK as a production update.
+- Do not deploy DevStudio or AsetTrack production, change Firebase production, publish releases, send FCM notifications, or overwrite canonical source/backups without the relevant explicit approval.
+- Continue from verified current state; do not rerun successful Website/B2 checks just to retry Android.

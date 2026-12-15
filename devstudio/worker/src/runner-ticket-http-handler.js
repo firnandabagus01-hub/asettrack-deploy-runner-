@@ -122,13 +122,14 @@ async function authenticateRunner(request, env, verifyOidc) {
  * No source object key or B2 credential is returned to the runner.
  */
 export async function handleRunnerTicketRequest({
-  request, env, verifyOidc = verifyGitHubActionsOidcToken
+  request, env, verifyOidc = verifyGitHubActionsOidcToken,
+  ownerActivationRequired = OWNER_ACTIVATION_REQUIRED
 }) {
   if (!request || !env) return unavailable();
   if (request.method !== "POST") return reject("method_not_allowed", 405);
   const url = new URL(request.url);
   if (url.pathname !== TICKET_PATH || url.search || url.hash) return reject("not_found", 404);
-  if (OWNER_ACTIVATION_REQUIRED || !hasRunnerConfiguration(env)) return unavailable();
+  if (ownerActivationRequired || !hasRunnerConfiguration(env)) return unavailable();
 
   const auth = await authenticateRunner(request, env, verifyOidc);
   if (!auth.ok) return auth.response;
@@ -196,13 +197,14 @@ export async function handleRunnerTicketRequest({
  * provider read-back, so a transient B2 error does not burn the ticket.
  */
 export async function handleRunnerSourceBundleRequest({
-  request, env, vaultFactory = createB2PrivateSourceVault
+  request, env, vaultFactory = createB2PrivateSourceVault,
+  ownerActivationRequired = OWNER_ACTIVATION_REQUIRED
 }) {
   if (!request || !env) return unavailable();
   if (request.method !== "GET") return reject("method_not_allowed", 405);
   const url = new URL(request.url);
   if (url.pathname !== BUNDLE_PATH || url.search || url.hash) return reject("not_found", 404);
-  if (OWNER_ACTIVATION_REQUIRED || !hasRunnerConfiguration(env)) return unavailable();
+  if (ownerActivationRequired || !hasRunnerConfiguration(env)) return unavailable();
 
   const token = bearerTicket(request);
   if (!token) return reject("unauthorized", 401);

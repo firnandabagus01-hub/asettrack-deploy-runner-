@@ -8,6 +8,7 @@ BASE_SCHEMA = ROOT / "schema" / "0001_devstudio_metadata.sql"
 GUARDS = ROOT / "schema" / "0002_operational_guards.sql"
 MIGRATION = ROOT / "schema" / "0005_atomic_vault_quota_ledger.sql"
 FINALIZATION = ROOT / "schema" / "0006_staged_vault_inventory_finalization.sql"
+OBJECT_GUARD = ROOT / "schema" / "0007_finalized_inventory_object_insert_guard.sql"
 GIB = 1024 ** 3
 CAP = 8 * GIB
 NOW = "2026-12-15T12:00:00.000Z"
@@ -64,6 +65,7 @@ def main():
     db.execute("INSERT INTO projects(project_id,slug,display_name) VALUES('p1','p1','Test Project')")
     db.executescript(MIGRATION.read_text(encoding="utf-8"))
     db.executescript(FINALIZATION.read_text(encoding="utf-8"))
+    db.executescript(OBJECT_GUARD.read_text(encoding="utf-8"))
 
     # Incomplete generations can be assembled, but cannot become authoritative early.
     rejected(db, """INSERT INTO vault_inventory_snapshots
@@ -91,6 +93,8 @@ def main():
              label="mutate finalized inventory")
     rejected(db, "UPDATE vault_inventory_snapshots SET complete=0 WHERE generation=99",
              label="unfinalize inventory")
+    rejected(db, "INSERT INTO vault_inventory_objects(generation,object_ref_sha256,stored_bytes) VALUES(99,?,1)",
+             ("6" * 64,), "append object to finalized inventory")
 
     # Unknown, missing, stale, or degraded inventory must fail closed.
     rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,project_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('x','p1','x',?,1,1,'test')", ("a" * 64,), "reservation without inventory")

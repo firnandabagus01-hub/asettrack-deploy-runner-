@@ -20,6 +20,8 @@ FIREBASE_AUTH_DOMAIN = "palapa-devstudio.firebaseapp.com"
 # These Firebase web-app values are public identifiers, not secrets.
 FIREBASE_API_KEY = "SET_PUBLIC_FIREBASE_WEB_API_KEY"
 FIREBASE_APP_ID = "SET_PUBLIC_FIREBASE_WEB_APP_ID"
+AI_ENABLED = "false"
+AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 
 # Set SESSION_SECRET as a Worker secret (minimum 32 random characters).
 # No service-account key, GitHub OAuth client secret, Cloudflare Access, D1,
@@ -27,3 +29,7 @@ FIREBASE_APP_ID = "SET_PUBLIC_FIREBASE_WEB_APP_ID"
 
 # Required by Cloudflare's Git-build preview command (`wrangler preview`).
 [previews]
+
+# Optional AI binding; feature remains disabled in the safe example config.
+[ai]
+binding = "AI"

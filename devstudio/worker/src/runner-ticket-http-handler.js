@@ -91,6 +91,11 @@ function bearerToken(request) {
   const match = value.match(/^Bearer ([A-Za-z0-9_-]{100,8192})$/);
   return match ? match[1] : null;
 }
+function bearerTicket(request) {
+  const value = request.headers.get("authorization") || "";
+  const match = value.match(/^Bearer ([A-Za-z0-9_-]{43})$/);
+  return match ? match[1] : null;
+}
 
 async function runnerRateLimit(env, claims, ip, prefix) {
   if (!ip || ip.length > 64) return false;
@@ -133,6 +138,8 @@ export async function handleRunnerTicketRequest({
       return reject("rate_limited", 429);
   } catch { return unavailable(); }
 
+  if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json"))
+    return reject("invalid_content_type", 415);
   const raw = await readBoundedBody(request, MAX_BODY_BYTES);
   if (!raw) return reject("request_too_large", 413);
   let body;
@@ -178,7 +185,7 @@ export async function handleRunnerTicketRequest({
       return reject("ticket_admission_rejected", 409);
 
     return json(201, {
-      ticket, ticket_kind: body.ticket_kind, expires_at: expiresAt,
+      ticket: token, ticket_kind: body.ticket_kind, expires_at: expiresAt,
       run_id: claims.runId, run_attempt: Number(claims.runAttempt)
     });
   } catch { return unavailable(); }
@@ -197,7 +204,7 @@ export async function handleRunnerSourceBundleRequest({
   if (url.pathname !== BUNDLE_PATH || url.search || url.hash) return reject("not_found", 404);
   if (OWNER_ACTIVATION_REQUIRED || !hasRunnerConfiguration(env)) return unavailable();
 
-  const token = bearerToken(request);
+  const token = bearerTicket(request);
   if (!token) return reject("unauthorized", 401);
   const ip = request.headers.get("cf-connecting-ip");
   if (!ip || ip.length > 64) return unavailable();

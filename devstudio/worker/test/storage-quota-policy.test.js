@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   STORAGE_QUOTA,
   classifyStorageUsage,
-  evaluateStorageAdmission
+  evaluateStorageAdmission,
+  evaluateInventoryGatedAdmission
 } from "../src/storage-quota-policy.js";
 
 const GiB = 1024 ** 3;
@@ -54,4 +55,54 @@ test("failed admission does not mutate usage or storage state", () => {
   const result = evaluateStorageAdmission(current, 11);
   assert.equal(result.allowed, false);
   assert.equal(current, 8 * GiB - 10);
+});
+
+
+const validInventory = {
+  complete: true,
+  status: "complete",
+  observed_bytes: 5 * GiB,
+  expires_at_ms: 2000
+};
+
+test("inventory-gated admission counts observed bytes and outstanding reservations", () => {
+  const result = evaluateInventoryGatedAdmission(validInventory, 2 * GiB, 1 * GiB, 1000);
+  assert.equal(result.allowed, true);
+  assert.equal(result.currentBytes, 7 * GiB);
+  assert.equal(result.projectedBytes, 8 * GiB);
+  assert.equal(result.level, "full");
+});
+
+test("inventory-gated admission rejects over-cap concurrent reservation projection", () => {
+  const result = evaluateInventoryGatedAdmission(validInventory, 3 * GiB, 1, 1000);
+  assert.equal(result.allowed, false);
+  assert.equal(result.reason, "storage_limit_exceeded");
+});
+
+test("missing, partial, or degraded inventory fails closed", () => {
+  for (const inventory of [
+    null,
+    { ...validInventory, complete: false },
+    { ...validInventory, status: "degraded/unknown" },
+    { ...validInventory, observed_bytes: null }
+  ]) {
+    const result = evaluateInventoryGatedAdmission(inventory, 0, 1, 1000);
+    assert.equal(result.allowed, false);
+    assert.equal(result.level, "unknown");
+    assert.equal(result.reason, "inventory_unavailable");
+  }
+});
+
+test("expired inventory fails closed", () => {
+  const result = evaluateInventoryGatedAdmission(validInventory, 0, 1, 2000);
+  assert.equal(result.allowed, false);
+  assert.equal(result.reason, "inventory_stale");
+});
+
+test("invalid reservation totals and accounting overflow fail closed", () => {
+  assert.equal(evaluateInventoryGatedAdmission(validInventory, -1, 1, 1000).reason,
+    "reservation_total_invalid");
+  assert.equal(evaluateInventoryGatedAdmission(
+    { ...validInventory, observed_bytes: Number.MAX_SAFE_INTEGER }, 1, 1, 1000
+  ).reason, "accounting_total_overflow");
 });

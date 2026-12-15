@@ -133,6 +133,18 @@ test("rejects browser-originated, wrong-path, query-bearing, and nonempty-body r
   assert.equal(db.calls.filter(call => call.type === "batch").length, 0);
 });
 
+test("rejects oversized body with a two-byte read limit before hashing or D1 access", async () => {
+  const db = fakeDb();
+  const oversized = await requestFor({
+    nonce: "4".repeat(64),
+    body: "x".repeat(1024 * 1024)
+  });
+  assert.deepEqual(await authenticateVaultReconciliationRequest({
+    request: oversized, secret: SECRET, db
+  }), { authenticated: false });
+  assert.equal(db.calls.length, 0);
+});
+
 test("rejects missing or short secrets and malformed headers before D1 access", async () => {
   const db = fakeDb();
   const request = await requestFor({ nonce: "3".repeat(64) });

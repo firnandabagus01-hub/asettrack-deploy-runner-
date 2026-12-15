@@ -16,7 +16,7 @@ function fakeDb({ acquireChanges = [1, 1], generation = 8, releaseChanges = 1 } 
         bind(...values) { this.values = values; return this; },
         async first() {
           calls.push({ type: "first", sql: this.sql, values: this.values });
-          return { active_generation: generation, lease_expires_at: "2026-12-16T12:30:00.000Z" };
+          return { active_generation: generation, lease_acquired_at: "2026-12-16T12:00:00.000Z", lease_expires_at: "2026-12-16T12:30:00.000Z" };
         },
         async run() {
           calls.push({ type: "run", sql: this.sql, values: this.values });
@@ -33,9 +33,8 @@ function fakeDb({ acquireChanges = [1, 1], generation = 8, releaseChanges = 1 } 
 
 test("acquires one lease and degrades quota in the same D1 batch", async () => {
   const db = fakeDb({ generation: 8 });
-  const nowMs = Date.parse("2026-12-16T12:00:00.000Z");
   const lease = await acquireVaultReconciliationLease({
-    db, owner: "trusted-reconciler", runId: "run-8", nowMs
+    db, owner: "trusted-reconciler", runId: "run-8"
   });
   assert.deepEqual(lease, {
     run_id: "run-8",
@@ -76,9 +75,7 @@ test("rejects invalid owner and lease duration before D1 access", async () => {
 test("release is bound to the exact run, generation, and owner", async () => {
   const db = fakeDb({ releaseChanges: 1 });
   const lease = { run_id: "run-8", generation: 8, owner: "trusted-reconciler" };
-  const released = await releaseVaultReconciliationLease({
-    db, lease, nowMs: Date.parse("2026-12-16T12:01:00.000Z")
-  });
+  const released = await releaseVaultReconciliationLease({ db, lease });
   assert.equal(released, true);
   const call = db.calls.find(item => item.type === "run");
   assert.match(call.sql, /active_run_id=\? AND active_generation=\? AND lease_owner=\?/);
@@ -90,7 +87,6 @@ test("stale run cannot release a recovered lease", async () => {
   const released = await releaseVaultReconciliationLease({
     db,
     lease: { run_id: "old-run", generation: 7, owner: "trusted-reconciler" },
-    nowMs: Date.parse("2026-12-16T12:31:00.000Z")
   });
   assert.equal(released, false);
 });

@@ -178,3 +178,33 @@ jobs:
           if [ -d proposal ]; then
             "$ACTIONLINT" -shellcheck= -color proposal/.github/workflows/production-sync.yml proposal/.github/workflows/validate-monorepo.yml proposal/.github/workflows/backup-to-b2.yml
           fi
+
+  verify-exact-source:
+    name: Verify exact current monorepo source
+    needs: [website-worker, android-release, workflow-lint]
+    if: ${{ success() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact current private monorepo main
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: main
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+      - name: Verify all jobs used the same current source commit
+        working-directory: source
+        env:
+          WEBSITE_SHA: ${{ needs.website-worker.outputs.source_sha }}
+          ANDROID_SHA: ${{ needs.android-release.outputs.source_sha }}
+          WORKFLOW_SHA: ${{ needs.workflow-lint.outputs.sha }}
+        run: |
+          set -euo pipefail
+          CURRENT_SHA="$(git rev-parse HEAD)"
+          test -n "$WEBSITE_SHA"
+          test "$WEBSITE_SHA" = "$ANDROID_SHA" || { echo "::error::Website and Android jobs validated different source commits."; exit 1; }
+          test "$WEBSITE_SHA" = "$WORKFLOW_SHA" || { echo "::error::Workflow lint validated a different source commit."; exit 1; }
+          test "$CURRENT_SHA" = "$WEBSITE_SHA" || { echo "::error::Monorepo main advanced during validation; refusing production approval."; exit 1; }
+          echo "Verified exact current source commit: $CURRENT_SHA"

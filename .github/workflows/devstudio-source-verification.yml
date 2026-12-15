@@ -44,7 +44,8 @@ jobs:
           fi
 
           WORKDIR="$RUNNER_TEMP/palapa-source-verify"
-          mkdir -m 700 -p "$WORKDIR"
+          mkdir -p "$WORKDIR"
+          chmod 700 "$WORKDIR"
           trap 'rm -rf "$WORKDIR"' EXIT
 
           OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"

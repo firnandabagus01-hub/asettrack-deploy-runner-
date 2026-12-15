@@ -74,8 +74,8 @@ def validate_page():
 
 def validate_login():
     html = LOGIN.read_text(encoding="utf-8")
-    for marker in ("firebase-app.js", "firebase-auth.js", "signInWithPopup",
-                   "GithubAuthProvider", "/session", "__FIREBASE_API_KEY__",
+    for marker in ("firebase-app.js", "firebase-auth.js", "signInWithEmailAndPassword",
+                   "palapa@palapadevstudio.com", 'id="username"', 'id="password"', "/session", "__FIREBASE_API_KEY__",
                    "__FIREBASE_PROJECT_ID__", "__FIREBASE_APP_ID__"):
         require(marker in html, f"Firebase login page marker missing: {marker}")
     require("client_secret" not in html.lower() and "SESSION_SECRET" not in html,
@@ -129,7 +129,7 @@ def main():
     validate_no_application_source()
     print("PASS: D1 schema, cross-project integrity, and append-only audit")
     print("PASS: dashboard privacy headers, content, and navigation")
-    print("PASS: Firebase GitHub sign-in page and public-only config")
+    print("PASS: Firebase username/password sign-in page and public-only config")
     print("PASS: Firestore user self-read allow-list with client writes denied")
     print("PASS: Firebase ID token verification, Firestore authorization, signed sessions")
     print("PASS: all static assets pass through Worker authentication")

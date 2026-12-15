@@ -8,7 +8,7 @@ function navigate(page){if(!titles[page])page="dashboard";views.forEach(v=>{cons
 async function loadSession(){try{const response=await fetch("/whoami",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});if(!response.ok)throw Error("NO_SESSION");const data=await response.json();if(!data.authenticated||!data.csrf_token||!data.expires_at)throw Error("INVALID_SESSION");session=data;const email=String(data.email||"Akun PALAPA");$("email").textContent=email;$("avatar").textContent=(email[0]||"P").toUpperCase();$("role").textContent=String(data.role||"viewer").replaceAll("_"," ");$("today").textContent=new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());expiry=setTimeout(()=>{toast("Sesi berakhir. Silakan masuk kembali.");setTimeout(()=>location.replace("/login"),850)},Math.max(0,data.expires_at*1000-Date.now()));const page=location.hash.slice(1);navigate(titles[page]?page:"dashboard");loadWorkspaceData()}catch{location.replace("/login")}}
 async function logout(){const button=$("logout");if(!session)return location.replace("/login");button.disabled=true;try{const response=await fetch("/logout",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"x-csrf-token":session.csrf_token}});if(!response.ok)throw Error("LOGOUT_FAILED");clearTimeout(expiry);session=null;location.replace("/login")}catch{button.disabled=false;toast("Tidak dapat mengakhiri sesi. Periksa koneksi lalu coba kembali.")}}
 
-const workspaceState={projects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),api:"pending"};
+const workspaceState={projects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),api:"pending"};
 function element(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=String(text);return node}
 function workspacePanel(view,title,description){
   const section=document.querySelector('[data-view="'+view+'"]');if(!section)return null;
@@ -123,14 +123,15 @@ async function loadWorkspaceData(){
     const jobsResults=[];
     // Bound fan-out to avoid exhausting free-tier API rate limits on a large workspace.
     for(const project of workspaceState.projects.slice(0,5)){
-      const [jobs,revisions,events]=await Promise.all([
+      const [jobs,revisions,events,releases]=await Promise.all([
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/jobs"),
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/revisions"),
-        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/audit-events")
+        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/audit-events"),
+        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/release-candidates")
       ]);
-      jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[],nextCursor:events.next_cursor||null});
+      jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[],nextCursor:events.next_cursor||null,releases:releases.candidates||[]});
     }
-    for(const item of jobsResults){workspaceState.jobs.set(item.project.slug,item.jobs);workspaceState.revisions.set(item.project.slug,item.revisions);workspaceState.events.set(item.project.slug,item.events);workspaceState.eventCursors.set(item.project.slug,item.nextCursor)}
+    for(const item of jobsResults){workspaceState.jobs.set(item.project.slug,item.jobs);workspaceState.revisions.set(item.project.slug,item.revisions);workspaceState.events.set(item.project.slug,item.events);workspaceState.eventCursors.set(item.project.slug,item.nextCursor);workspaceState.releaseCandidates.set(item.project.slug,item.releases)}
     workspaceState.api="ready";renderWorkspaceData();
   }catch(error){renderWorkspaceFailure(error)}
 }
@@ -168,6 +169,14 @@ function renderWorkspaceData(){
   const buildPanel=workspacePanel("build","Riwayat build","Hanya metadata job yang dikembalikan API; belum ada tombol eksekusi build.");
   appendRows(buildPanel,jobRows,"Belum ada riwayat build.");
   renderBuildRequestForm(buildPanel);
+  const releaseRows=[...workspaceState.releaseCandidates.values()].flat().map(item=>({
+    title:item.target+" · "+item.status,
+    detail:"Revision: "+item.revision_id+" · Artifact SHA-256: "+item.artifact_sha256+" · Publication: "+item.publication
+  }));
+  const releasePanel=element("section","release-center");
+  releasePanel.append(element("h3","","Release Center"),element("p","live-empty","Kandidat hanya berasal dari build staging yang sukses dan revision attestation cocok. Publikasi tetap terkunci dan memerlukan persetujuan terpisah."));
+  appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
+  buildPanel.append(releasePanel);
   const revisionRows=allRevisions.map(revision=>({title:"Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" ? Source SHA-256: "+revision.source_sha256+" ? Manifest: "+revision.manifest_sha256+" ? "+dateLabel(revision.created_at)}));
   const codePanel=workspacePanel("code","Revisi source terdaftar","Mode hanya-baca. Tidak ada editor yang menulis ke source lokal atau membuat patch otomatis.");
   appendRows(codePanel,revisionRows,"Belum ada revisi source terdaftar. Editor dan penyimpanan patch masih terkunci.");

@@ -13,7 +13,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: devstudio-source-verification-${ inputs.claim_id }}
+  group: devstudio-source-verification-${{ inputs.claim_id }}
   cancel-in-progress: false
 
 jobs:
@@ -35,7 +35,7 @@ jobs:
       - name: Verify source bundle without executing project code
         shell: bash
         env:
-          CLAIM_ID: ${ inputs.claim_id }}
+          CLAIM_ID: ${{ inputs.claim_id }}
         run: |
           set -euo pipefail
           if [[ ! "$CLAIM_ID" =~ ^[A-Za-z0-9-]{16,64}$ ]]; then
@@ -47,13 +47,13 @@ jobs:
           mkdir -m 700 -p "$WORKDIR"
           trap 'rm -rf "$WORKDIR"' EXIT
 
-          OIDC_URL="$ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$OIDC_AUDIENCE}"
+          OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
           OIDC_RESPONSE="$(curl --fail --silent --show-error \
-            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$OIDC_URL")"
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$OIDC_URL")"
           OIDC_TOKEN="$(printf '%s' "$OIDC_RESPONSE" | python3 -c \
             'import json,sys; print(json.load(sys.stdin)["value"])')"
           unset OIDC_RESPONSE
-          echo "::add-mask::$OIDC_TOKEN}"
+          echo "::add-mask::${OIDC_TOKEN}"
 
           TICKET_BODY="$(CLAIM_ID="$CLAIM_ID" python3 -c \
             'import json,os; print(json.dumps({"claim_id":os.environ["CLAIM_ID"],"job_id":None,"ticket_kind":"verify-download"},separators=(",",":")))')"
@@ -66,7 +66,7 @@ jobs:
           SOURCE_TICKET="$(printf '%s' "$TICKET_RESPONSE" | python3 -c \
             'import json,sys; print(json.load(sys.stdin)["ticket"])')"
           unset TICKET_RESPONSE
-          echo "::add-mask::$SOURCE_TICKET}"
+          echo "::add-mask::${SOURCE_TICKET}"
 
           curl --fail --silent --show-error \
             -H "Authorization: Bearer $SOURCE_TICKET" \

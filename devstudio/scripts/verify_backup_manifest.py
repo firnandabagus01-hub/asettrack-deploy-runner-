@@ -38,9 +38,14 @@ def safe_relative_path(value):
 
 
 def verify(manifest_path, root_path):
-    manifest_path = Path(manifest_path).resolve(strict=True)
+    # Check the caller-supplied path before resolve(): resolving a symlink first
+    # erases the symlink identity and would otherwise allow it as a manifest.
+    supplied_manifest = Path(manifest_path)
+    if supplied_manifest.is_symlink():
+        fail("manifest_symlink_not_allowed")
+    manifest_path = supplied_manifest.resolve(strict=True)
     root = Path(root_path).resolve(strict=True)
-    if not root.is_dir() or manifest_path.is_symlink() or not manifest_path.is_file():
+    if not root.is_dir() or not manifest_path.is_file():
         fail("invalid_root_or_manifest")
     raw = manifest_path.read_bytes()
     if len(raw) > MAX_MANIFEST_BYTES:

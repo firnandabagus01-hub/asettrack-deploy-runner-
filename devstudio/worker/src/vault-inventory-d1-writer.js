@@ -73,15 +73,12 @@ export async function recordVaultInventoryToD1({
     throw new Error("vault_reconciliation_lease_expired");
 
   const objects = await validateInventory(inventory);
-  const completedAt = new Date(nowMs).toISOString();
-  const expiresAt = new Date(nowMs + ttlMs).toISOString();
-  if (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= nowMs)
-    throw new TypeError("invalid_inventory_expiry");
   const generation = lease.generation;
   const leasePredicate =
     "EXISTS (SELECT 1 FROM vault_reconciliation_control WHERE singleton_id=1 " +
-    "AND active_run_id=? AND active_generation=? AND lease_owner=? AND lease_expires_at > ?)";
-  const leaseValues = [lease.run_id, generation, lease.owner, completedAt];
+    "AND active_run_id=? AND active_generation=? AND lease_owner=? " +
+    "AND lease_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
+  const leaseValues = [lease.run_id, generation, lease.owner];
 
   const snapshot = db.prepare(
     "INSERT INTO vault_inventory_snapshots " +
@@ -110,6 +107,13 @@ export async function recordVaultInventoryToD1({
     if (chunkResults.some(result => result?.meta?.changes !== 1))
       throw new Error("vault_reconciliation_lease_lost_during_staging");
   }
+
+  // Start the inventory freshness window at finalization, not before a potentially
+  // long sequence of bounded staging batches.
+  const completedAt = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + ttlMs).toISOString();
+  if (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.parse(completedAt))
+    throw new TypeError("invalid_inventory_expiry");
 
   const finalize = db.prepare(
     "UPDATE vault_inventory_snapshots SET complete=1 WHERE generation=? AND complete=0 AND " +

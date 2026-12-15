@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""SQLite acceptance tests for candidate DevStudio vault quota ledger migration."""
+from pathlib import Path
+import sqlite3
+
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATION = ROOT / "schema" / "0005_atomic_vault_quota_ledger.sql"
+GIB = 1024 ** 3
+CAP = 8 * GIB
+NOW = "2026-12-15T12:00:00.000Z"
+FUTURE = "2099-12-31T23:59:59.000Z"
+
+
+def rejected(db, sql, params=(), label="operation"):
+    try:
+        db.execute(sql, params)
+    except sqlite3.IntegrityError:
+        return
+    raise AssertionError(f"Database accepted forbidden {label}")
+
+
+def add_inventory(db, generation, objects, digest=None, expires=FUTURE):
+    digest = digest or (str(generation) * 64)[:64]
+    observed = sum(size for _, size in objects)
+    db.execute(
+        """INSERT INTO vault_inventory_snapshots
+           (generation,observed_bytes,object_count,inventory_sha256,complete,recorded_by)
+           VALUES(?,?,?,?,1,'test-reconciler')""",
+        (generation, observed, len(objects), digest),
+    )
+    for object_hash, size in objects:
+        db.execute(
+            "INSERT INTO vault_inventory_objects(generation,object_ref_sha256,stored_bytes) VALUES(?,?,?)",
+            (generation, object_hash, size),
+        )
+    db.execute(
+        """UPDATE vault_quota_state
+           SET observed_bytes=?,inventory_generation=?,inventory_sha256=?,
+               inventory_completed_at=?,inventory_expires_at=?,inventory_status='complete'
+           WHERE singleton_id=1""",
+        (observed, generation, digest, NOW, expires),
+    )
+
+
+def reserve(db, rid, object_hash, size, generation=1):
+    db.execute(
+        """INSERT INTO vault_upload_reservations
+           (reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,
+            reserved_inventory_generation,created_by)
+           VALUES(?,?,?,?,?,'operator-test')""",
+        (rid, "idem-" + rid, object_hash, size, generation),
+    )
+
+
+def main():
+    db = sqlite3.connect(":memory:")
+    db.execute("PRAGMA foreign_keys=ON")
+    db.executescript(MIGRATION.read_text(encoding="utf-8"))
+
+    # Unknown, missing, stale, or degraded inventory must fail closed.
+    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('x','x',?,1,1,'test')", ("a" * 64,), "reservation without inventory")
+
+    add_inventory(db, 1, [])
+    reserve(db, "r1", "a" * 64, 3 * GIB)
+    assert db.execute("SELECT reserved_bytes FROM vault_quota_state").fetchone()[0] == 3 * GIB
+    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r2','idem-r2',?,6*?,1,'test')", ("b" * 64, GIB), "concurrent reservations exceeding cap")
+    assert db.execute("SELECT reserved_bytes FROM vault_quota_state").fetchone()[0] == 3 * GIB
+
+    # Idempotency and identity cannot be bypassed by duplicate submissions or edits.
+    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r1-dup','idem-r1',?,1,1,'test')", ("b" * 64,), "duplicate idempotency key")
+    rejected(db, "UPDATE vault_upload_reservations SET reserved_bytes=1 WHERE reservation_id='r1'", label="reservation size mutation")
+    rejected(db, "UPDATE vault_upload_reservations SET status='committed' WHERE reservation_id='r1'", label="commit without inventory proof")
+    rejected(db, "UPDATE vault_upload_reservations SET status='released' WHERE reservation_id='r1'", label="release without absence proof")
+
+    # A later complete inventory confirming exact object identity and size commits reservation.
+    add_inventory(db, 2, [("a" * 64, 3 * GIB)])
+    db.execute("UPDATE vault_upload_reservations SET status='provider_verified',provider_verified_at=? WHERE reservation_id='r1'", (NOW,))
+    db.execute("UPDATE vault_upload_reservations SET status='committed' WHERE reservation_id='r1'")
+    state = db.execute("SELECT observed_bytes,reserved_bytes FROM vault_quota_state").fetchone()
+    assert state == (3 * GIB, 0), state
+
+    # Confirmed absence in a later complete inventory is required before releasing.
+    reserve(db, "r2", "b" * 64, 2 * GIB, generation=2)
+    db.execute("UPDATE vault_upload_reservations SET status='provider_verified',provider_verified_at=? WHERE reservation_id='r2'", (NOW,))
+    add_inventory(db, 3, [("a" * 64, 3 * GIB)])
+    db.execute(
+        """UPDATE vault_upload_reservations
+           SET status='released',provider_absence_confirmed=1,terminal_inventory_generation=3
+           WHERE reservation_id='r2'"""
+    )
+    assert db.execute("SELECT reserved_bytes FROM vault_quota_state").fetchone()[0] == 0
+
+    # Inventory snapshots and reservation history are immutable/retained.
+    rejected(db, "UPDATE vault_inventory_snapshots SET observed_bytes=0 WHERE generation=3", label="inventory mutation")
+    rejected(db, "DELETE FROM vault_upload_reservations WHERE reservation_id='r1'", label="reservation deletion")
+
+    # Exact 8 GiB admission succeeds; one byte above the cap is rejected.
+    db.execute("DELETE FROM vault_upload_reservations WHERE 0")  # no-op; trigger preserves history
+    add_inventory(db, 4, [("c" * 64, 7 * GIB)])
+    reserve(db, "r3", "d" * 64, 1 * GIB, generation=4)
+    assert db.execute("SELECT observed_bytes+reserved_bytes FROM vault_quota_state").fetchone()[0] == CAP
+    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r4','idem-r4',?,1,4,'test')", ("e" * 64,), "one byte over hard cap")
+
+    # Partial inventory is never admissible.
+    db.execute("UPDATE vault_quota_state SET inventory_status='degraded' WHERE singleton_id=1")
+    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r5','idem-r5',?,1,4,'test')", ("f" * 64,), "reservation with degraded inventory")
+
+    db.close()
+    print("PASS: unknown/degraded inventory fails closed")
+    print("PASS: atomic reservation counter blocks aggregate over-cap admission")
+    print("PASS: idempotency and immutable reservation identity")
+    print("PASS: commit requires later inventory proof and exact stored size")
+    print("PASS: release requires later complete inventory proving absence")
+    print("PASS: inventory and reservation audit history is immutable")
+    print("PASS: exact 8 GiB admitted; one byte over rejected")
+    print("DEVSTUDIO_VAULT_QUOTA_LEDGER_ACCEPTANCE=PASS")
+
+
+if __name__ == "__main__":
+    main()

@@ -75,7 +75,7 @@ jobs:
             else
               status=${PIPESTATUS[0]}
             fi
-            if ! grep -Eq '\\[code: 10013\\]' "$log_file" || [ "$attempt" -eq 3 ]; then
+            if ! grep -Fq '[code: 10013]' "$log_file" || [ "$attempt" -eq 3 ]; then
               echo "::error::Cloudflare deployment failed; automatic retry is limited to Cloudflare API error 10013."
               exit "$status"
             fi

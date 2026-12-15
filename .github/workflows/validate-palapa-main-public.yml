@@ -9,6 +9,12 @@ on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
+    inputs:
+      production_approved:
+        description: "Explicitly approve the private production sync after this exact source passes validation."
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -182,7 +188,7 @@ jobs:
   dispatch-production-gate:
     name: Dispatch verified public validation to private production gate
     needs: [website-worker, android-release, workflow-lint]
-    if: ${{ success() && github.ref == 'refs/heads/main' }}
+    if: ${{ success() && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.production_approved == true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -219,6 +225,7 @@ jobs:
           test -n "$GH_TOKEN" || { echo "::error::Missing PALAPA_PRODUCTION_DISPATCH_TOKEN secret in public runner repository. It must have Contents: write on Palapa-Production-Work."; exit 1; }
           gh api --method POST repos/firnandabagus01-hub/Palapa-Production-Work/dispatches \
             -f event_type=public_monorepo_validation_passed \
+            -f client_payload[productionApproved]=true \
             -f client_payload[sourceCommit]="$SOURCE_SHA" \
             -f client_payload[validationRunId]="$GITHUB_RUN_ID" \
             -f client_payload[validationRunUrl]="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

@@ -4,7 +4,7 @@ const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(d
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
     "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", ...headers }
 });
-const deny = (status, error) => json({ error }, status);
+const deny = (status, error, headers = {}) => json({ error }, status, headers);
 function allowRate(uid, now = Date.now()) {
   const key = String(uid || "");
   const prior = windows.get(key);

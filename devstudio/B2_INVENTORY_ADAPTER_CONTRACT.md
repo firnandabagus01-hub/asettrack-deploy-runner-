@@ -39,7 +39,7 @@ If the provider cannot establish whether an item consumes storage or cannot prov
 ## Pagination and defensive limits
 
 - Use the exact continuation fields returned by the matching endpoint: `nextFileName` plus `nextFileId` for file versions; `nextFileId` for unfinished large-file uploads.
-- Enforce a maximum page count, maximum total items, maximum scan duration, and maximum response size. Use endpoint-specific page sizes: at most 1,000 file versions per `b2_list_file_versions` page and at most 100 unfinished uploads per `b2_list_unfinished_large_files` page. Hitting any limit before a null continuation token is a failed inventory.
+- Enforce a maximum of 100 pages per listing pass, 100,000 total items, a bounded request timeout, and a maximum response body size. Use endpoint-specific page sizes: at most 1,000 file versions per `b2_list_file_versions` page and at most 100 unfinished uploads per `b2_list_unfinished_large_files` page. A complete scan performs at most 203 list requests (two 100-page version passes plus three unfinished-upload checks); any limit reached before a null continuation token is a failed inventory.
 - Detect continuation-token cycles and repeated item identities.
 - Retry only transient failures with bounded backoff. A retry must not cause a partial result to be committed as complete.
 - Keep provider error bodies and credentials out of logs and client responses.

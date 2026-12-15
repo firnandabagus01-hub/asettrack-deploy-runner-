@@ -110,9 +110,12 @@ def validate_worker():
             "Internal reconciliation route must remain explicitly scoped")
     require('handleVaultReconciliationRequest' in source,
             "Internal route must use the tested gated handler")
-    require('env.VAULT_RECONCILIATION_ENABLED !== "true"' in handler and
+    require('const OWNER_ACTIVATION_REQUIRED = true;' in handler,
+            "Vault reconciliation must remain source-locked pending explicit owner approval")
+    require('OWNER_ACTIVATION_REQUIRED ||' in handler and
+            'env.VAULT_RECONCILIATION_ENABLED !== "true"' in handler and
             'env.DEVSTUDIO_API_ENABLED !== "true"' in handler,
-            "Vault reconciliation must require both independent feature gates")
+            "Vault reconciliation must require source lock and both independent feature gates")
     for forbidden in ("GITHUB_CLIENT_SECRET", "GITHUB_ALLOWED_USER_IDS", "Cf-Access-Jwt-Assertion",
                       "ACCESS_TEAM_DOMAIN", "palapa-toserba"):
         require(forbidden not in source, f"Worker must not depend on production or old auth: {forbidden}")

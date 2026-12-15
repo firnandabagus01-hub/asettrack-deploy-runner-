@@ -118,6 +118,18 @@ test("disabled feature flag leaves handler inert and performs no D1 or rate-limi
   assert.equal(limitCalls.length, 0);
 });
 
+test("source-level owner lock blocks activation even when all runtime flags and secrets are present", async () => {
+  const { env, limitCalls } = environment({ enabled: "true" });
+  env.DEVSTUDIO_API_ENABLED = "true";
+  const response = await handleVaultReconciliationRequest({
+    request: await signedRequest(), env
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "service_unavailable" });
+  assert.equal(env.DB.calls.length, 0);
+  assert.equal(limitCalls.length, 0);
+});
+
 test("general DevStudio API gate also keeps reconciliation handler inert", async () => {
   const { env, limitCalls } = environment();
   env.DEVSTUDIO_API_ENABLED = "false";
@@ -129,7 +141,7 @@ test("general DevStudio API gate also keeps reconciliation handler inert", async
   assert.equal(limitCalls.length, 0);
 });
 
-test("rate limits before HMAC verification and does not reconcile when limited", async () => {
+test("source-level owner lock runs before rate limits and HMAC verification", async () => {
   const { env, limitCalls } = environment();
   env.API_RATE_LIMITER.limit = async ({ key }) => {
     limitCalls.push(key);
@@ -138,33 +150,27 @@ test("rate limits before HMAC verification and does not reconcile when limited",
   const response = await handleVaultReconciliationRequest({
     request: await signedRequest(), env
   });
-  assert.equal(response.status, 429);
-  assert.deepEqual(await response.json(), { error: "rate_limited" });
-  assert.deepEqual(limitCalls, ["vault-reconciliation-auth:ip:203.0.113.10"]);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "service_unavailable" });
+  assert.equal(limitCalls.length, 0);
   assert.equal(env.DB.calls.length, 0);
 });
 
-test("valid signed request runs lease, B2 scan, D1 writer, and release in order", async () => {
+test("valid signed request cannot activate the route while the source lock is true", async () => {
   const { env, limitCalls } = environment();
   const events = [];
   const response = await handleVaultReconciliationRequest({
     request: await signedRequest(), env,
     dependencies: { orchestrator: orchestratorDependencies(events) }
   });
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), {
-    status: "complete",
-    generation: 12,
-    inventory_expires_at: "2026-12-17T13:00:00.000Z"
-  });
-  assert.deepEqual(events, ["lease", "authorize", "scan", "record", "release"]);
-  assert.equal(limitCalls.length, 2);
-  assert.ok(limitCalls.some(key => key.startsWith("vault-reconciliation-auth:ip:")));
-  assert.ok(limitCalls.some(key => key.includes("vault-reconciliation-run:principal:")));
-  assert.equal(env.DB.calls.filter(call => call.type === "batch").length, 1);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "service_unavailable" });
+  assert.deepEqual(events, []);
+  assert.equal(limitCalls.length, 0);
+  assert.equal(env.DB.calls.length, 0);
 });
 
-test("invalid signature is rejected and never starts a reconciliation", async () => {
+test("invalid HMAC is not processed while the source lock is true", async () => {
   const { env } = environment();
   const request = await signedRequest({ nonce: "b".repeat(64) });
   const headers = new Headers(request.headers);
@@ -175,11 +181,10 @@ test("invalid signature is rejected and never starts a reconciliation", async ()
     request: invalid, env,
     dependencies: { orchestrator: orchestratorDependencies(events) }
   });
-  assert.equal(response.status, 401);
-  assert.deepEqual(await response.json(), { error: "unauthorized" });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "service_unavailable" });
   assert.deepEqual(events, []);
-  assert.equal(env.DB.calls.filter(call => call.type === "batch").length, 0);
-  assert.equal(env.DB.calls.filter(call => call.type === "first").length, 1);
+  assert.equal(env.DB.calls.length, 0);
 });
 
 test("only POST is accepted and the method check precedes feature gates", async () => {

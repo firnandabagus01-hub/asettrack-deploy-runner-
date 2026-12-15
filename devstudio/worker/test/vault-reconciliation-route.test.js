@@ -100,18 +100,17 @@ test("per-IP limit is applied before HMAC verification", async () => {
     return { success: false };
   };
   const response = await worker.fetch(signedShapeRequest(), env);
-  assert.equal(response.status, 429);
+  assert.equal(response.status, 503);
   assert.equal(calls.db.length, 0);
-  assert.deepEqual(calls.limits, ["vault-reconciliation-auth:ip:203.0.113.10"]);
+  assert.deepEqual(calls.limits, []);
 });
 
 test("invalid HMAC is rejected before provider authorization and does not require a browser session", async () => {
   const { env, calls } = serviceEnv();
   const response = await worker.fetch(signedShapeRequest(), env);
-  assert.equal(response.status, 401);
-  assert.equal(calls.db.filter(call => call.type === "first").length, 1);
-  assert.equal(calls.db.some(call => call.type === "batch"), false);
-  assert.equal(calls.limits.length, 1);
+  assert.equal(response.status, 503);
+  assert.equal(calls.db.length, 0);
+  assert.equal(calls.limits.length, 0);
 });
 
 test("browser Origin is rejected before nonce claim or provider access", async () => {
@@ -119,6 +118,7 @@ test("browser Origin is rejected before nonce claim or provider access", async (
   const response = await worker.fetch(signedShapeRequest({
     origin: "https://attacker.example"
   }), env);
-  assert.equal(response.status, 401);
-  assert.equal(calls.db.some(call => call.type === "batch"), false);
+  assert.equal(response.status, 503);
+  assert.equal(calls.db.length, 0);
+  assert.equal(calls.limits.length, 0);
 });

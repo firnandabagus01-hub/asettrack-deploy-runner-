@@ -23,7 +23,11 @@ def main():
         assert binding["simple"]["period"] == 60
     production = tomllib.loads(CONFIGS[0].read_text(encoding="utf-8"))
     assert production.get("vars", {}).get("DEVSTUDIO_API_ENABLED", "false") != "true"
-    assert "# D1_BINDING_PLACEHOLDER_BEGIN" in CONFIGS[0].read_text(encoding="utf-8")
+    d1 = production.get("d1_databases", [])
+    assert len(d1) == 1 and d1[0]["binding"] == "DB"
+    assert d1[0]["database_name"] == "palapa-devstudio-meta"
+    assert len(d1[0]["database_id"]) == 36
+    assert d1[0]["migrations_dir"] == "../schema"
     worker = (ROOT / "worker" / "src" / "index.js").read_text(encoding="utf-8")
     assert "env.API_RATE_LIMITER.limit" in worker
     assert 'key: "projects:uid:"' in worker

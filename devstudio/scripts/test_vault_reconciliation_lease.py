@@ -111,8 +111,18 @@ def main():
     else:
         raise AssertionError("audit mutation was accepted")
 
+    # Verify the exact SQLite time expression used by the Worker helper.
+    # SQLite accepts fractional seconds, not a "milliseconds" date modifier.
+    clock_row = db.execute(
+        """SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                  strftime('%Y-%m-%dT%H:%M:%fZ','now','+' || (? / 1000.0) || ' seconds')""",
+        (30 * 60 * 1000,),
+    ).fetchone()
+    assert clock_row[0] and clock_row[1] and clock_row[1] > clock_row[0], clock_row
+
     db.close()
     print("PASS: lease acquisition allocates generation before scanning")
+    print("PASS: Worker lease TTL uses a valid SQLite database-clock expression")
     print("PASS: acquisition atomically marks quota inventory degraded")
     print("PASS: active lease excludes concurrent reconciler")
     print("PASS: expired lease recovery advances generation and is audited")

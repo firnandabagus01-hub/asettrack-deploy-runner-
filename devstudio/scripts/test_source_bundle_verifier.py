@@ -143,7 +143,7 @@ class SourceBundleVerifierTests(unittest.TestCase):
             archive.writestr("gradlew", "#!/bin/sh\nexit 0\n")
             archive.writestr("gradle/wrapper/gradle-wrapper.jar", b"synthetic wrapper placeholder")
             archive.writestr("gradle/wrapper/gradle-wrapper.properties",
-                "distributionUrl=https\\\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n" +
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n" +
                 "distributionSha256Sum=" + "a" * 64 + "\n")
         source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="android-group")
         report = VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha)
@@ -162,7 +162,7 @@ class SourceBundleVerifierTests(unittest.TestCase):
                     archive.writestr("gradlew", "#!/bin/sh\nexit 0\n")
                     archive.writestr("gradle/wrapper/gradle-wrapper.jar", b"synthetic")
                     archive.writestr("gradle/wrapper/gradle-wrapper.properties",
-                        "distributionUrl=https\\\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n" +
+                        "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n" +
                         "distributionSha256Sum=" + "a" * 64 + "\n")
                 source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="android-group")
                 with self.assertRaises(VERIFY.VerificationError):

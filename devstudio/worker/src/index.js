@@ -568,6 +568,11 @@ export default {
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });
+    const releaseCandidatesMatch = url.pathname.match(/^\\/api\\/v1\\/projects\\/([^/]+)\\/release-candidates$/);
+    if (releaseCandidatesMatch) {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return listProjectReleaseCandidates(request, session, env, releaseCandidatesMatch[1]);
+    }
     const auditMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/audit-events$/);
     if (auditMatch) {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });

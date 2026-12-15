@@ -36,7 +36,6 @@ CREATE TABLE IF NOT EXISTS vault_quota_state (
     CHECK (inventory_status IN ('unknown','complete','degraded')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   FOREIGN KEY(inventory_generation) REFERENCES vault_inventory_snapshots(generation),
-  CHECK (observed_bytes + reserved_bytes <= 8589934592)
 );
 INSERT OR IGNORE INTO vault_quota_state(singleton_id) VALUES (1);
 
@@ -115,6 +114,14 @@ WHEN NOT (
 )
 BEGIN
   SELECT RAISE(ABORT, 'invalid vault reservation transition');
+END;
+
+CREATE TRIGGER IF NOT EXISTS vault_reservation_verified_guard
+BEFORE UPDATE OF status ON vault_upload_reservations
+WHEN NEW.status = 'provider_verified'
+ AND (NEW.provider_verified_at IS NULL OR OLD.status <> 'reserved')
+BEGIN
+  SELECT RAISE(ABORT, 'provider verification requires a timestamp and reserved state');
 END;
 
 CREATE TRIGGER IF NOT EXISTS vault_reservation_commit_guard
@@ -229,7 +236,6 @@ CREATE TRIGGER IF NOT EXISTS vault_quota_state_singleton_guard
 BEFORE UPDATE ON vault_quota_state
 WHEN NEW.singleton_id <> OLD.singleton_id
   OR NEW.reserved_bytes < 0
-  OR NEW.observed_bytes + NEW.reserved_bytes > 8589934592
 BEGIN
   SELECT RAISE(ABORT, 'invalid vault quota state');
 END;

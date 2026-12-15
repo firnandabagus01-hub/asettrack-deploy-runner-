@@ -285,7 +285,7 @@ jobs:
           # Local Windows source archives may preserve CRLF; normalize the wrapper before execution.
           sed -i 's/\r$//' ./gradlew
           chmod +x ./gradlew
-          ./gradlew --no-daemon :app:testGroupReleaseUnitTest :app:assembleGroupRelease
+          ./gradlew --no-daemon :app:testGroupDebugUnitTest :app:assembleGroupRelease
           apk="$(find app/build/outputs/apk/group/release -maxdepth 1 -type f -name '*.apk' | head -n1)"
           test -n "$apk" && test -s "$apk"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"

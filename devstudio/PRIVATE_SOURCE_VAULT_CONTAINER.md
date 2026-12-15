@@ -15,7 +15,7 @@ Status: adapter, candidate D1 claims, and protected intake route are prepared. T
 - Nonce claims are single-use and stored in D1. Revision claims are append-only identities.
 - The manifest is stored as exact bytes; its digest is never calculated from reserialized JSON.
 - Source is not eligible for verification until provider read-back confirms both archive and manifest bytes. The immutable `revision_verifications` attestation must match project, revision, source digest, and manifest digest.
-- Candidate migration `0011_private_source_intake_claims.sql` assumes `revision_verifications` from migration 0004. Candidate migration `0012_source_intake_evidence_guards.sql` additionally prevents pre-marked stored claims, post-readback evidence mutation, incomplete verification metadata, and quota release against stale/inconsistent inventory. Reconcile the actual live D1 migration ledger before applying migrations.
+- Candidate migration `0011_private_source_intake_claims.sql` assumes `revision_verifications` from migration 0004. Candidate migration `0012_source_intake_evidence_guards.sql` additionally prevents pre-marked stored claims, post-readback evidence mutation, incomplete verification metadata, and quota release against stale/inconsistent inventory. Candidate migration `0013_source_access_tickets.sql` stores only SHA-256 hashes of one-time OIDC-bound tickets and retains issue/consume audit events. Reconcile the actual live D1 migration ledger before applying migrations.
 
 ## Staging
 - Only `website` and `android-group` are supported.

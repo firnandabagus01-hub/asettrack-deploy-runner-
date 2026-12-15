@@ -28,8 +28,8 @@ Official API references:
 The provider adapter must return a typed internal result, never a partial success:
 
 - `complete: true` only after every required read-only listing has completed, no unfinished large-file uploads exist, and consistency checks pass. Any unfinished upload makes the result degraded/unknown.
-- `observed_bytes`: sum of all retained stored file-version bytes plus provider-resident unfinished part bytes, with no double counting.
-- `object_count`: count of unique stored file versions and separately tracked unfinished upload parts included in the byte total.
+- `observed_bytes`: sum of all retained stored file-version bytes. A complete inventory contains no unfinished large uploads; if any unfinished upload is found, the result is degraded/unknown and its bytes are not guessed or reported as zero.
+- `object_count`: count of unique retained stored file versions included in the byte total. Unfinished uploads are a hard fail-closed condition and are not included in a complete inventory.
 - Stable opaque object references: SHA-256 of a canonical identity tuple containing provider bucket identity and provider file/version identity. Raw names, IDs, bucket identifiers, and provider metadata must never be returned by the API or Security Center.
 - `inventory_sha256`: digest over a deterministic, sorted canonical representation of all counted identities and sizes, plus scan metadata needed to prove completeness.
 - `observed_at`, `completed_at`, `generation`, and a short explicit expiry. Expired snapshots cannot authorize reservations.
@@ -39,7 +39,7 @@ If the provider cannot establish whether an item consumes storage or cannot prov
 ## Pagination and defensive limits
 
 - Use the exact continuation fields returned by the matching endpoint: `nextFileName` plus `nextFileId` for file versions; `nextFileId` for unfinished large-file uploads.
-- Enforce a maximum page count, maximum total items, maximum scan duration, and maximum response size. Hitting any limit before a null continuation token is a failed inventory.
+- Enforce a maximum page count, maximum total items, maximum scan duration, and maximum response size. Use endpoint-specific page sizes: at most 1,000 file versions per `b2_list_file_versions` page and at most 100 unfinished uploads per `b2_list_unfinished_large_files` page. Hitting any limit before a null continuation token is a failed inventory.
 - Detect continuation-token cycles and repeated item identities.
 - Retry only transient failures with bounded backoff. A retry must not cause a partial result to be committed as complete.
 - Keep provider error bodies and credentials out of logs and client responses.

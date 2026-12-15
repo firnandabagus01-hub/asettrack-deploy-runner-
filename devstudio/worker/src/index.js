@@ -309,6 +309,49 @@ async function listProjectRevisions(request, session, env, slug) {
   }
 }
 
+
+async function listProjectJobs(request, session, env, slug) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  try {
+    const ip = request.headers.get("cf-connecting-ip");
+    if (!ip || ip.length > 64) return unavailable();
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "project-jobs:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "project-jobs:ip:" + ip })
+    ]);
+    if (!uidLimit?.success || !ipLimit?.success) {
+      if (uidLimit?.success === false || ipLimit?.success === false)
+        return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return unavailable();
+    }
+    // Membership is checked in SQL; unauthorized and unknown projects are indistinguishable.
+    const result = await env.DB.prepare(
+      `SELECT j.job_id, j.revision_id, j.target, j.status, j.created_at, j.finished_at,
+              e.name AS environment
+       FROM projects p
+       INNER JOIN project_memberships m ON m.project_id = p.project_id
+       INNER JOIN jobs j ON j.project_id = p.project_id
+       INNER JOIN environments e ON e.project_id = j.project_id AND e.environment_id = j.environment_id
+       WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active'
+       ORDER BY j.created_at DESC, j.job_id DESC
+       LIMIT 50`
+    ).bind(slug, session.uid).all();
+    if (!result || !Array.isArray(result.results)) return unavailable();
+    return json({ jobs: result.results.map(row => ({
+      job_id: row.job_id,
+      revision_id: row.revision_id,
+      target: row.target,
+      status: row.status,
+      environment: row.environment,
+      created_at: row.created_at,
+      finished_at: row.finished_at
+    })) });
+  } catch {
+    return unavailable();
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -335,6 +378,11 @@ export default {
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });
+    const jobsMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/jobs$/);
+    if (jobsMatch) {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return listProjectJobs(request, session, env, jobsMatch[1]);
+    }
     const revisionsMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/revisions$/);
     if (revisionsMatch) {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });

@@ -75,6 +75,7 @@ export async function handleSourceIntakeRequest({ request, env, session }) {
   if (OWNER_ACTIVATION_REQUIRED ||
       env.SOURCE_INTAKE_ENABLED !== "true" ||
       env.DEVSTUDIO_API_ENABLED !== "true" ||
+      env.SOURCE_INTAKE_LEDGER_READY !== "true" ||
       !isD1(env.DB) || typeof env.API_RATE_LIMITER?.limit !== "function" ||
       typeof env.SOURCE_INTAKE_HMAC_SECRET !== "string" ||
       env.SOURCE_INTAKE_HMAC_SECRET.length < 32 ||
@@ -139,13 +140,17 @@ export async function handleSourceIntakeRequest({ request, env, session }) {
     const claims = await env.DB.batch([
       env.DB.prepare(
         "INSERT INTO source_intake_claims (claim_id,project_id,revision_id,target,source_sha256," +
-        "manifest_sha256,archive_size,source_object_key,manifest_object_key,status,created_by) " +
-        "SELECT ?,?,?,?,?,?,?,?,?, 'reserved',? WHERE NOT EXISTS " +
-        "(SELECT 1 FROM source_intake_nonces WHERE nonce_sha256=?) ON CONFLICT DO NOTHING"
+        "manifest_sha256,archive_size,manifest_size,source_object_key,manifest_object_key," +
+        "reserved_inventory_generation,created_by) " +
+        "SELECT ?,?,?,?,?,?,?,?,?,?,q.inventory_generation,? FROM vault_quota_state q " +
+        "WHERE q.singleton_id=1 AND q.inventory_status='complete' " +
+        "AND q.inventory_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
+        "AND NOT EXISTS (SELECT 1 FROM source_intake_nonces WHERE nonce_sha256=?) " +
+        "ON CONFLICT DO NOTHING"
       ).bind(claimId, project.project_id, verified.value.manifest.revision_id,
         verified.value.manifest.target, verified.value.sourceSha256,
-        verified.value.manifestSha256, archiveBytes.byteLength, sourceObjectKey,
-        manifestObjectKey, session.uid, nonceHash),
+        verified.value.manifestSha256, archiveBytes.byteLength, manifestBytes.byteLength,
+        sourceObjectKey, manifestObjectKey, session.uid, nonceHash),
       env.DB.prepare(
         "INSERT INTO source_intake_nonces(nonce_sha256,principal,created_at,expires_at) " +
         "SELECT ?,'devstudio-source-intake',strftime('%Y-%m-%dT%H:%M:%fZ','now')," +
@@ -174,6 +179,9 @@ export async function handleSourceIntakeRequest({ request, env, session }) {
     if (!sourceReceipt.readbackVerified || !manifestReceipt.readbackVerified)
       return json(503, { error: "provider_readback_not_verified" });
 
+    const bucketId = env.B2_SOURCE_EXPECTED_BUCKET_ID;
+    const sourceObjectRef = await sha256Hex(new TextEncoder().encode(JSON.stringify([bucketId, sourceReceipt.fileId])));
+    const manifestObjectRef = await sha256Hex(new TextEncoder().encode(JSON.stringify([bucketId, manifestReceipt.fileId])));
     const committed = await env.DB.batch([
       env.DB.prepare(
         "INSERT INTO revisions(revision_id,project_id,source_object_key,manifest_object_key," +
@@ -182,12 +190,13 @@ export async function handleSourceIntakeRequest({ request, env, session }) {
         sourceObjectKey, manifestObjectKey, verified.value.sourceSha256,
         verified.value.manifestSha256, session.uid),
       env.DB.prepare(
-        "UPDATE source_intake_claims SET status='stored'," +
+        "UPDATE source_intake_claims SET storage_status='stored'," +
+        "source_object_ref_sha256=?,manifest_object_ref_sha256=?," +
         "source_readback_verified_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')," +
         "manifest_readback_verified_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')," +
         "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
-        "WHERE claim_id=? AND status='reserved'"
-      ).bind(claimId)
+        "WHERE claim_id=? AND storage_status='reserved'"
+      ).bind(sourceObjectRef, manifestObjectRef, claimId)
     ]);
     if (committed?.[0]?.meta?.changes !== 1 || committed?.[1]?.meta?.changes !== 1)
       return json(503, { error: "revision_registration_failed" });

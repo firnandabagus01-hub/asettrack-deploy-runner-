@@ -47,7 +47,7 @@ test("acquires one lease and degrades quota in the same D1 batch", async () => {
   assert.equal(batch.statements.length, 2);
   assert.match(batch.statements[0].sql, /generation_counter=generation_counter\+1/);
   assert.match(batch.statements[0].sql, /lease_expires_at <= strftime/);
-  assert.match(batch.statements[0].sql, /EXISTS \\(SELECT 1 FROM vault_quota_state/);
+  assert.ok(batch.statements[0].sql.includes("EXISTS (SELECT 1 FROM vault_quota_state"));
   assert.match(batch.statements[0].sql, /lease_acquired_at=strftime/);
   assert.match(batch.statements[0].sql, /lease_expires_at=strftime/);
   assert.match(batch.statements[0].sql, /1000\.0/);

@@ -41,13 +41,17 @@ test("project listing API is unavailable unless explicitly enabled with D1", asy
   const disabled = await worker.fetch(req("/api/v1/projects", { headers: { cookie } }), env());
   assert.equal(disabled.status, 503);
   const missingDb = await worker.fetch(req("/api/v1/projects", { headers: { cookie } }),
-    env({ DEVSTUDIO_API_ENABLED: "true" }));
+    env({ DEVSTUDIO_API_ENABLED: "true", API_RATE_LIMITER: { limit: async () => ({ success: true }) } }));
   assert.equal(missingDb.status, 503);
+  const missingRateLimit = await worker.fetch(req("/api/v1/projects", { headers: { cookie } }),
+    env({ DEVSTUDIO_API_ENABLED: "true", DB: {} }));
+  assert.equal(missingRateLimit.status, 503);
 });
 
 test("project listing API requires an authenticated session", async () => {
   const response = await worker.fetch(req("/api/v1/projects"), env({
     DEVSTUDIO_API_ENABLED: "true",
+    API_RATE_LIMITER: { limit() { throw new Error("rate limiter must not be queried anonymously"); } },
     DB: { prepare() { throw new Error("DB must not be queried anonymously"); } }
   }));
   assert.equal(response.status, 401);
@@ -74,11 +78,14 @@ test("project listing binds the authenticated UID and returns only active member
       };
     }
   };
-  const response = await worker.fetch(req("/api/v1/projects", { headers: { cookie } }),
-    env({ DEVSTUDIO_API_ENABLED: "true", DB }));
+  const limits = [];
+  const API_RATE_LIMITER = { async limit({ key }) { limits.push(key); return { success: true }; } };
+  const response = await worker.fetch(req("/api/v1/projects", { headers: { cookie, "cf-connecting-ip": "192.0.2.10" } }),
+    env({ DEVSTUDIO_API_ENABLED: "true", DB, API_RATE_LIMITER }));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal(bound, UID);
+  assert.deepEqual(limits, ["projects:uid:" + UID, "projects:ip:192.0.2.10"]);
   assert.match(statement, /INNER JOIN project_memberships/);
   assert.match(statement, /m\.user_id = \?/);
   assert.match(statement, /p\.status = 'active'/);
@@ -91,13 +98,14 @@ test("project listing binds the authenticated UID and returns only active member
 test("project listing never leaks database errors or allows non-GET methods", async () => {
   const cookie = await sessionCookie();
   const DB = { prepare() { throw new Error("sensitive database detail"); } };
-  const failed = await worker.fetch(req("/api/v1/projects", { headers: { cookie } }),
-    env({ DEVSTUDIO_API_ENABLED: "true", DB }));
+  const API_RATE_LIMITER = { async limit() { return { success: true }; } };
+  const failed = await worker.fetch(req("/api/v1/projects", { headers: { cookie, "cf-connecting-ip": "192.0.2.10" } }),
+    env({ DEVSTUDIO_API_ENABLED: "true", DB, API_RATE_LIMITER }));
   assert.equal(failed.status, 503);
   assert.deepEqual(await failed.json(), { error: "service_unavailable" });
   const method = await worker.fetch(req("/api/v1/projects", {
     method: "POST", headers: { cookie, "content-type": "application/json" }, body: "{}"
-  }), env({ DEVSTUDIO_API_ENABLED: "true", DB }));
+  }), env({ DEVSTUDIO_API_ENABLED: "true", DB, API_RATE_LIMITER }));
   assert.equal(method.status, 405);
   assert.equal(method.headers.get("allow"), "GET");
 });

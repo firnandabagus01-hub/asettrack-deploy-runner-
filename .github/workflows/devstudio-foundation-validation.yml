@@ -41,6 +41,10 @@ jobs:
         run: python3 devstudio/scripts/test_schema_migrations.py
       - name: Test immutable Code Studio change review schema
         run: python3 devstudio/scripts/test_code_change_reviews.py
+      - name: Test Backup and Restore manifest integrity
+        run: |
+          python3 devstudio/scripts/test_backup_manifest.py
+          python3 -m py_compile devstudio/scripts/verify_backup_manifest.py
       - name: Test Firebase authentication and Firestore allow-list
         working-directory: devstudio/worker
         run: npm test

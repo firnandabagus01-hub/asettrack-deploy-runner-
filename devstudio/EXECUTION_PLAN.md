@@ -95,6 +95,11 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] The first root probe used curl's default `Accept: */*` and returned 401; this was not a Worker defect. Source and workflow both require `Accept: text/html` for browser navigation redirect. Re-tested with the correct header and confirmed expected 302. No application patch or deployment needed.
 - [ ] Full live session tampering, expiry, CSRF/logout, cross-origin, and static asset test matrix remains outstanding.
 
+## Additional live Worker access-control probes — 2026-12-15 13:27 WIB
+- [x] Anonymous GET `/index.html`, `/assets/app.js`, `/api/build`, and `/favicon.ico` each returned HTTP 401; no private dashboard/static content or operational API was exposed.
+- [x] Cross-origin POST `/session` with an untrusted Origin returned HTTP 403 before any token processing.
+- [ ] Cookie tampering/expiry and authenticated CSRF/logout still require dedicated synthetic/session-aware tests; do not collect or log the owner's live browser cookie.
+
 ## Current blockers and next independent work
 1. Continue read-only live Worker security checks and verify anonymous/unauthorized route behavior without changing production data.
 2. Build a source snapshot/restore test only in a separate empty test location after the paired source manifest is defined; do not use the dirty Website tree as a clean source baseline.

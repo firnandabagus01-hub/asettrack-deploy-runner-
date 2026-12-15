@@ -48,25 +48,26 @@ Alternative-host review: Render's Free web services are explicitly not recommend
 https://render.com/docs/free
 https://vercel.com/docs/plans/hobby
 
-## Selected no-payment authentication alternative
-- Use a dedicated Worker with Static Assets and route every request through Worker-first authentication middleware.
-- Authenticate using GitHub OAuth App web flow. Validate the returned account by calling GitHub `/user` and `/user/emails`; authorize only an exact server-side numeric GitHub account ID and require a primary verified email.
-- Use short-lived HMAC-signed Secure/HttpOnly/SameSite=Lax session cookies; never expose or persist the GitHub access token in the browser.
+## Selected no-payment authentication
+- Use the dedicated Firebase project palapa-devstudio on Spark with Email/Password authentication.
+- The PALAPA DevStudio login page accepts the existing owner username mapping and authenticates the already-provisioned Firebase identity; do not create a second identity or change its UID.
+- The browser sends the Firebase ID token only to the same-origin Worker /session endpoint over HTTPS.
+- The Worker validates Google's signed token claims and checks the caller's devstudio_users/{uid} Firestore allow-list document. Only active=true and a supported role are accepted.
+- The Worker issues a short-lived HMAC-signed Secure/HttpOnly/SameSite=Lax session cookie. Dashboard /whoami and CSRF-protected /logout endpoints are implemented.
 - Worker Static Assets must configure Worker-first routing for every UI path and SPA fallback. If assets can bypass the Worker, the design is rejected.
-- Use a dedicated `workers.dev` hostname unless a separately verified no-cost custom domain is already available. Do not create DNS changes.
-- Monitor the documented Workers Free daily request quota. Every UI asset request will invoke the Worker because authentication must run first. Pause the service before quota exhaustion; never upgrade.
-- Confirm the Cloudflare account can deploy a Worker and Static Assets without payment details. If not, stop and evaluate an alternate no-card hosting provider; do not enable billing.
+- Use the dedicated workers.dev hostname; do not create DNS changes or Cloudflare Access.
+- Monitor the documented Workers Free daily request quota. Pause the service before quota exhaustion; never upgrade.
+- Confirm the Cloudflare account can deploy a Worker and Static Assets without payment details. If not, stop; do not enable billing.
 
 Official references:
-- GitHub OAuth web flow: https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps
-- GitHub verified email API: https://docs.github.com/en/rest/users/emails
+- Firebase Authentication email/password: https://firebase.google.com/docs/auth/web/password-auth
+- Firebase ID token verification: https://firebase.google.com/docs/auth/admin/verify-id-tokens
 - Cloudflare Worker Static Assets: https://developers.cloudflare.com/workers/static-assets/
-- Worker Static Assets billing: https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
 - Workers pricing/Free limits: https://developers.cloudflare.com/workers/platform/pricing/
 
 ## Implementation order
 1. Verify the account dashboard shows Workers Free; Cloudflare documents this as the default plan and advertises no credit card required. Stop if the account asks for payment/billing activation.
-2. GitHub OAuth callback, numeric account allow-list, primary verified email check, HMAC session cookie, logout, CSRF, and strict same-origin handling are now implemented in the review branch with positive and negative automated tests.
+2. Firebase email/password sign-in, Firestore UID allow-list, HMAC session cookie, logout, CSRF, and strict same-origin handling are implemented and covered by automated tests.
 3. Worker-first routing for all static and API paths is configured in `wrangler.toml.example`; CI must verify the Worker bundle and tests. Confirm no unauthenticated request can fetch `index.html` or any asset.
 4. Configure the owner-created GitHub OAuth App and secrets only after CI passes. Deploy only the dedicated Worker after the user explicitly approves; no Pages, Access, DNS, or existing Worker changes.
 5. Create isolated D1 only after confirming no billing is required; apply `devstudio/schema/0001_devstudio_metadata.sql`.
@@ -89,8 +90,8 @@ Official references:
 - Cloudflare integration is saved, but zone inventory returns zero zones. Pages/D1 inventory showed no projects/databases and Workers inventory showed two scripts that must not be repurposed.
 - The SentinelX Windows host `SPVLT2` is enrolled but currently offline. No operation can be run against an offline host.
 - No supported connected action currently exposes Cloudflare Worker/D1 provisioning. Do not substitute production Workers or use an unrelated Cloudflare zone.
-- GitHub OAuth app registration and secret configuration require owner-controlled setup; never ask the user to paste secrets into chat.
-- GitHub OAuth/session middleware, automated tests, and Worker-first Static Assets configuration are now present in the review branch. They are not yet deployed; successful CI and owner-controlled OAuth configuration remain required.
+- The existing Firebase owner account and Worker SESSION_SECRET require owner-controlled configuration; never ask the user to paste secrets into chat.
+- Firebase Auth/session middleware, automated tests, Worker-first Static Assets configuration, and the modern login/dashboard UI are merged to main. They are not yet deployed; successful CI, Workers Free/no-payment verification, and owner-controlled SESSION_SECRET configuration remain required.
 
 ## Tooling limitation
 No DevStudio resources were created or deployed by this runbook. B2 connectivity test passed for a harmless test object only. Dropbox folder is present but empty, and actual Dropbox quota remains unverified. Never claim provisioning or a live website until independently verified.

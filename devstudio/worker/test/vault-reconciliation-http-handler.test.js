@@ -118,6 +118,18 @@ test("disabled feature flag leaves handler inert and performs no D1 or rate-limi
   assert.equal(limitCalls.length, 0);
 });
 
+test("source-level owner lock blocks activation even when all runtime flags and secrets are present", async () => {
+  const { env, limitCalls } = environment({ enabled: "true" });
+  env.DEVSTUDIO_API_ENABLED = "true";
+  const response = await handleVaultReconciliationRequest({
+    request: await signedRequest(), env
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "service_unavailable" });
+  assert.equal(env.DB.calls.length, 0);
+  assert.equal(limitCalls.length, 0);
+});
+
 test("general DevStudio API gate also keeps reconciliation handler inert", async () => {
   const { env, limitCalls } = environment();
   env.DEVSTUDIO_API_ENABLED = "false";

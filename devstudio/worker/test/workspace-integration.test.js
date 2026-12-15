@@ -1,0 +1,29 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {Script} from "node:vm";
+const pages=new URL("../../pages/",import.meta.url);
+const app=await readFile(new URL("app.js",pages),"utf8");
+const css=await readFile(new URL("app.css",pages),"utf8");
+test("dashboard uses authenticated read-only APIs for project, job, revision, and audit data",()=>{
+  for(const route of ["/api/v1/projects","/jobs","/revisions","/audit-events"]) assert.ok(app.includes(route),"missing "+route);
+  assert.match(app,/credentials:"same-origin"/);
+  assert.match(app,/cache:"no-store"/);
+  assert.match(app,/loadWorkspaceData\(\)/);
+  assert.match(app,/workspaceState\.api="ready"/);
+});
+test("dashboard displays API lock and quota blockers without simulating success",()=>{
+  assert.match(app,/API masih terkunci/);
+  assert.match(app,/tidak ada data simulasi/i);
+  assert.match(app,/belum ada tombol eksekusi build/);
+  assert.match(app,/Tidak ada operasi upload atau restore/);
+  assert.match(app,/Mode hanya-baca/);
+});
+test("live workspace rendering uses textContent and does not inject API values as HTML",()=>{
+  assert.match(app,/node\.textContent=String\(text\)/);
+  assert.doesNotMatch(app,/\.innerHTML\s*=/);
+  assert.match(css,/\.live-panel/);
+});
+test("integrated dashboard JavaScript parses",()=>{assert.doesNotThrow(()=>new Script(app))});
+
+

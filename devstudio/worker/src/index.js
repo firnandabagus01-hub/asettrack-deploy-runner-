@@ -352,6 +352,48 @@ async function listProjectJobs(request, session, env, slug) {
   }
 }
 
+
+async function listProjectAuditEvents(request, session, env, slug) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  try {
+    const ip = request.headers.get("cf-connecting-ip");
+    if (!ip || ip.length > 64) return unavailable();
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "project-audit:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "project-audit:ip:" + ip })
+    ]);
+    if (!uidLimit?.success || !ipLimit?.success) {
+      if (uidLimit?.success === false || ipLimit?.success === false)
+        return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return unavailable();
+    }
+    // Membership is part of the query; hidden and unknown projects are indistinguishable.
+    // details_json is intentionally excluded because it may contain secrets or personal data.
+    const result = await env.DB.prepare(
+      "SELECT a.event_id, a.actor_id, a.action, a.resource_type, a.resource_id, a.created_at\n" +
+      "FROM projects p\n" +
+      "INNER JOIN project_memberships m ON m.project_id = p.project_id\n" +
+      "INNER JOIN audit_events a ON a.project_id = p.project_id\n" +
+      "WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active'\n" +
+      "ORDER BY a.created_at DESC, a.event_id DESC\n" +
+      "LIMIT 50"
+    ).bind(slug, session.uid).all();
+    if (!result || !Array.isArray(result.results)) return unavailable();
+    return json({ events: result.results.map(row => ({
+      event_id: row.event_id,
+      actor_id: row.actor_id,
+      action: row.action,
+      resource_type: row.resource_type,
+      resource_id: row.resource_id,
+      created_at: row.created_at
+    })) });
+  } catch {
+    return unavailable();
+  }
+}
+
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -378,6 +420,11 @@ export default {
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });
+    const auditMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/audit-events$/);
+    if (auditMatch) {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return listProjectAuditEvents(request, session, env, auditMatch[1]);
+    }
     const jobsMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/jobs$/);
     if (jobsMatch) {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });

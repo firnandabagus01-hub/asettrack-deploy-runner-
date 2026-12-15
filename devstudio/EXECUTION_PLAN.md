@@ -205,3 +205,13 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] PR #71 CI run #49495748419 passed dashboard/login UI regression tests, foundation validation, Worker authentication tests, pinned Wrangler dry-run, and actionlint.
 - [ ] New login UI remains not deployed. Live login/password-reset acceptance cannot be completed until Workers Free/no-payment status and Worker deployment readiness are confirmed.
 - [ ] The dashboard is a tested authenticated UI foundation. Build Center, Code Studio source editor, AI provider, backup operations, and persistent Activity Log still need backend resources and implementation before being called complete.
+
+
+## Batched dashboard metadata integration — 2026-12-15
+- [x] Dashboard now requests authenticated read-only project, revision, job, and audit metadata through the versioned Worker APIs.
+- [x] Android/Website project views, Build Center job history, Code Studio revision list, and Activity Log render API-backed metadata using text-only DOM nodes.
+- [x] API 503/429/401 conditions are surfaced as locked/error states; no simulated success, build execution, source edit, backup upload, or restore action is offered.
+- [x] API fan-out is bounded to five projects per refresh to protect free-tier rate limits; project inventory remains complete.
+- [x] Backup panel continues to state B2 spending controls and Dropbox quota blockers; AI remains disabled pending a verified no-cost provider and privacy review.
+- [x] Local Worker/UI suite: 40 tests passed; foundation validation and SQLite migration acceptance passed.
+- [ ] CI and review pending. No merge, deploy, D1 provisioning/migration, feature-flag activation, source transfer, or AsetTrack production change.

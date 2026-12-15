@@ -1,6 +1,10 @@
 import { authenticateVaultReconciliationRequest } from "./vault-reconciliation-request-auth.js";
 import { reconcilePrivateVault } from "./vault-reconciliation-orchestrator.js";
 
+// Owner approval is required to change this source-level lock. Runtime vars alone
+// must never be able to activate provider calls while this remains true.
+const OWNER_ACTIVATION_REQUIRED = true;
+
 function response(status, payload, extraHeaders = {}) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -34,7 +38,8 @@ export async function handleVaultReconciliationRequest({
 
   // The endpoint is inert unless both independent feature gates and all
   // server-side prerequisites are explicitly configured.
-  if (env.VAULT_RECONCILIATION_ENABLED !== "true" ||
+  if (OWNER_ACTIVATION_REQUIRED ||
+      env.VAULT_RECONCILIATION_ENABLED !== "true" ||
       env.DEVSTUDIO_API_ENABLED !== "true" ||
       !env.DB || typeof env.DB.batch !== "function" ||
       !env.API_RATE_LIMITER || typeof env.API_RATE_LIMITER.limit !== "function" ||

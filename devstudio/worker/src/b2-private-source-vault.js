@@ -130,6 +130,7 @@ export async function createB2PrivateSourceVault({
         ? listing.files.filter(file => file?.fileName === name && file.action !== "hide")
         : [];
       if (matches.length !== 1 || typeof matches[0].fileId !== "string" || !matches[0].fileId ||
+          !Number.isSafeInteger(Number(matches[0].size)) ||
           Number(matches[0].size) < 0 || Number(matches[0].size) > maximumBytes)
         throw new Error("b2_source_object_not_unique_or_size_rejected");
       const readbackUrl = new URL(downloadBase + "/b2api/v2/b2_download_file_by_id");

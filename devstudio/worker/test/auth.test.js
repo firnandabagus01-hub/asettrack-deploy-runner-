@@ -79,7 +79,7 @@ test("valid Firebase identity with active Firestore allow-list receives short Ht
       return Response.json({ keys: [jwk] }, { headers: { "cache-control": "public, max-age=3600" } });
     }
     if (String(url).includes("/documents/devstudio_users/")) {
-      return Response.json({ fields: { active: { booleanValue: true }, role: { stringValue: "admin" },
+      return Response.json({ fields: { active: { booleanValue: true }, role: { stringValue: " Admin " },
         email: { stringValue: EMAIL } } });
     }
     throw new Error("unexpected upstream " + url);

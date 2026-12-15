@@ -4,7 +4,7 @@ Status: design contract only. This document does not activate reconciliation, co
 
 ## Purpose
 
-Define the fail-closed sequence required before the candidate read-only B2 inventory adapter and candidate D1 inventory writer may be connected. The current adapter and writer are isolated modules; neither is called by an HTTP route.
+Define the fail-closed sequence and separate activation gates for private-vault reconciliation. The service-only route is registered in the Worker and delegates to a tested handler, but is locked by the tracked Wrangler setting `VAULT_RECONCILIATION_ENABLED = "false"`. It also requires `DEVSTUDIO_API_ENABLED = "true"`, server-side secrets and bindings, and replay-protected HMAC authentication. The route must remain disabled until the owner separately approves activation.
 
 ## Required execution sequence
 
@@ -38,7 +38,7 @@ Before any route is considered:
 
 ## Activation gates
 
-All gates below require separate review before implementation or activation:
+All gates below require separate review before any live activation:
 - Candidate D1 migrations 0005, 0006, and 0007 have been applied only in isolated test environments and pass the full trigger/ledger acceptance suite.
 - A candidate lease migration and concurrency tests prove single-owner acquisition, expiry recovery, stale-run rejection, and generation ordering.
 - A D1-backed integration test exercises the actual writer SQL and all migration triggers, not only a fake D1 adapter.
@@ -49,9 +49,9 @@ All gates below require separate review before implementation or activation:
 
 ## Current state
 
-- The B2 adapter is mock-tested and performs no network I/O itself.
-- The D1 writer, lease helpers, HMAC request authenticator, and nonce ledger are candidate code. A service-only `/internal/vault/reconcile` route now exists in source but is hard-disabled by `VAULT_RECONCILIATION_ENABLED="false"` in Wrangler defaults; it requires the global API flag, HMAC secret, B2 key, exact bucket ID, D1, and rate limiter before it can proceed.
+- The inventory algorithm is tested with injected clients. The native B2 client performs only authorization and read-only listing requests when called; it has not been invoked against the user's bucket.
+- The D1 writer, lease helpers, HMAC request authenticator, nonce ledger, orchestrator, and service-only `/internal/vault/reconcile` handler are implemented and covered by isolated tests. The route is registered but hard-disabled by `VAULT_RECONCILIATION_ENABLED="false"` in both tracked Worker configs; it additionally requires the global API flag, HMAC secret, B2 key, exact bucket ID, D1, and rate limiter. CI now asserts these source-level locks remain in place.
 - The writer now requires the preallocated run ID/generation/owner from the lease and conditions snapshot creation, every object insert, finalization, and quota publication on that exact unexpired lease. Inventory completion and expiry timestamps are calculated from the D1 clock inside the atomic finalization/publication batch and read back from D1; Worker wall-clock skew cannot extend freshness.
 - Lease expiry is checked against the D1 clock for each write; inventory freshness begins at finalization.
 - A SQLite acceptance test executes the writer's lease-guarded SQL against candidate migrations and triggers. A production D1 integration test is still required before staging activation.
-- No live D1 migration, B2 credential, provider call, upload route, or Worker deployment is authorized by this contract.
+- No live D1 migration, B2 credential configuration, provider call, upload route, or Worker deployment is authorized by this contract. The Cloudflare dashboard/runtime overrides have not been inspected, so the tracked `false` setting is not a verified reading of the deployed environment.

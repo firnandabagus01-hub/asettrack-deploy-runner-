@@ -12,6 +12,7 @@ not_found_handling = "single-page-application"
 
 [vars]
 APP_ENV = "development"
+VAULT_RECONCILIATION_ENABLED = "false"
 # Exact dedicated workers.dev origin only. Never use an AsetTrack production origin.
 APP_ORIGIN = "https://palapa-devstudio-api.<account-subdomain>.workers.dev"
 FIREBASE_PROJECT_ID = "palapa-devstudio"

@@ -5,7 +5,7 @@ let session=null,expiry=null,toastTimer=null;
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),3000)}
 function closeMenu(){$("sidebar").classList.remove("open");$("scrim").classList.remove("show");$("menu").setAttribute("aria-expanded","false")}
 function navigate(page){if(!titles[page])page="dashboard";views.forEach(v=>{const active=v.dataset.view===page;v.classList.toggle("active",active);v.setAttribute("aria-hidden",String(!active))});nav.forEach(n=>{const active=n.dataset.page===page;n.classList.toggle("active",active);if(active)n.setAttribute("aria-current","page");else n.removeAttribute("aria-current")});$("crumb").textContent=titles[page];document.title=titles[page]+" Â· PALAPA DevStudio";history.replaceState(null,"","#"+page);closeMenu();$("content").focus({preventScroll:true});window.scrollTo({top:0,behavior:"smooth"})}
-async function loadSession(){try{const response=await fetch("/whoami",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});if(!response.ok)throw Error("NO_SESSION");const data=await response.json();if(!data.authenticated||!data.csrf_token||!data.expires_at)throw Error("INVALID_SESSION");session=data;const email=String(data.email||"Akun PALAPA");$("email").textContent=email;$("avatar").textContent=(email[0]||"P").toUpperCase();$("role").textContent=String(data.role||"viewer").replaceAll("_"," ");$("today").textContent=new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());expiry=setTimeout(()=>{toast("Sesi berakhir. Silakan masuk kembali.");setTimeout(()=>location.replace("/login"),850)},Math.max(0,data.expires_at*1000-Date.now()));const page=location.hash.slice(1);navigate(titles[page]?page:"dashboard");loadWorkspaceData()}catch{location.replace("/login")}}
+async function loadSession(){try{const response=await fetch("/whoami",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});if(!response.ok)throw Error("NO_SESSION");const data=await response.json();if(!data.authenticated||!data.csrf_token||!data.expires_at)throw Error("INVALID_SESSION");session=data;const email=String(data.email||"Akun PALAPA");$("email").textContent=email;$("avatar").textContent=(email[0]||"P").toUpperCase();$("role").textContent=String(data.role||"viewer").replaceAll("_"," ");$("today").textContent=new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());expiry=setTimeout(()=>{toast("Sesi berakhir. Silakan masuk kembali.");setTimeout(()=>location.replace("/login"),850)},Math.max(0,data.expires_at*1000-Date.now()));const page=location.hash.slice(1);navigate(titles[page]?page:"dashboard");loadWorkspaceData();loadSecurityStatus()}catch{location.replace("/login")}}
 async function logout(){const button=$("logout");if(!session)return location.replace("/login");button.disabled=true;try{const response=await fetch("/logout",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"x-csrf-token":session.csrf_token}});if(!response.ok)throw Error("LOGOUT_FAILED");clearTimeout(expiry);session=null;location.replace("/login")}catch{button.disabled=false;toast("Tidak dapat mengakhiri sesi. Periksa koneksi lalu coba kembali.")}}
 
 const workspaceState={projects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),api:"pending"};
@@ -116,6 +116,18 @@ function renderWorkspaceFailure(error){
 }
 function dateLabel(value){if(!value)return "Waktu belum tersedia";const date=new Date(value);return Number.isNaN(date.getTime())?String(value):new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short"}).format(date)}
 function projectLabel(project){return project.display_name||project.slug}
+async function loadSecurityStatus(){
+  const panel=workspacePanel("security","Status keamanan live","Ringkasan konfigurasi tanpa nilai rahasia atau detail akun penyedia.");
+  try{
+    const result=await apiGet("/api/v1/security/status");
+    const rows=(result.checks||[]).map(item=>({title:item.id,detail:item.status}));
+    appendRows(panel,rows,"Status keamanan belum tersedia.");
+    panel.dataset.state="ready";
+  }catch(error){
+    appendRows(panel,[{title:"Status live belum tersedia",detail:apiFailureMessage(error)}],"");
+    panel.dataset.state="locked";
+  }
+}
 async function loadWorkspaceData(){
   try{
     const result=await apiGet("/api/v1/projects");

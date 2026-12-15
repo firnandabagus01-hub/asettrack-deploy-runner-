@@ -97,7 +97,7 @@ jobs:
           bucket_name = os.environ["B2_BUCKET_NAME"]
           bundle = pathlib.Path(os.environ["ENCRYPTED_BUNDLE_PATH"])
           expected = os.environ["ENCRYPTED_BUNDLE_SHA256"].lower()
-          object_key = "devstudio-backups/CURRENT-source-bundle.enc"
+          object_key = "devstudio-test/CURRENT-source-bundle.enc"
 
           info = InMemoryAccountInfo()
           api = B2Api(info)
@@ -165,7 +165,7 @@ jobs:
           }
           bucket.upload_bytes(
               json.dumps(manifest, sort_keys=True).encode("utf-8"),
-              "devstudio-backups/CURRENT-source-manifest.json"
+              "devstudio-test/CURRENT-source-manifest.json"
           )
           print("B2 bucket-scoped key: verified")
           print("B2 least-privilege capabilities: " + ", ".join(sorted(capabilities)))

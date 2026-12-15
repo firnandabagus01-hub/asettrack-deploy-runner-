@@ -129,7 +129,7 @@ export async function createB2PrivateSourceVault({
       if (typeof upload.uploadUrl !== "string" || typeof upload.authorizationToken !== "string")
         throw new Error("b2_source_upload_url_invalid");
       const uploadUrl = new URL(upload.uploadUrl);
-      if (uploadUrl.protocol !== "https:" || !/^pod-[0-9]+\.backblazeb2\.com$/i.test(uploadUrl.hostname) ||
+      if (uploadUrl.protocol !== "https:" || !/^pod-[0-9]+(?:-[0-9]+)?\.backblazeb2\.com$/i.test(uploadUrl.hostname) ||
           uploadUrl.username || uploadUrl.password || uploadUrl.search || uploadUrl.hash)
         throw new Error("b2_source_upload_url_rejected");
 

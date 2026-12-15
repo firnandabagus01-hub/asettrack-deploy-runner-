@@ -25,7 +25,7 @@ test("admission permits an upload that reaches but does not exceed the hard cap"
   const result = evaluateStorageAdmission(7 * GiB, 1 * GiB);
   assert.equal(result.allowed, true);
   assert.equal(result.projectedBytes, 8 * GiB);
-  assert.equal(result.level, "critical");
+  assert.equal(result.level, "full");
 });
 
 test("admission rejects an upload that would exceed the hard cap", () => {

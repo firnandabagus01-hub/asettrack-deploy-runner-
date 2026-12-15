@@ -87,7 +87,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check "b2sdk==2.8.0"
+          python -m pip install --disable-pip-version-check "b2sdk==2.13.6"
           python - <<'PY'
           import hashlib, io, json, os, pathlib
           from b2sdk.v3 import B2Api, InMemoryAccountInfo
@@ -238,10 +238,10 @@ jobs:
         run: |
           set -euo pipefail
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n1)"
           test -x "$SDKMANAGER" || { echo "::error::Android SDK manager is unavailable on the public runner."; exit 1; }
           yes | "$SDKMANAGER" --licenses >/dev/null
-          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          "$SDKMANAGER" "platforms;android-36.1" "build-tools;36.0.0" >/dev/null
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: Create one-run non-production signing key

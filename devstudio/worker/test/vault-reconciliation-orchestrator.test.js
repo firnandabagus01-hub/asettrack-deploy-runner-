@@ -23,7 +23,8 @@ function dependencies({
   },
   acquireError = null,
   clientError = null,
-  releaseResult = true
+  releaseResult = true,
+  auditError = null
 } = {}) {
   const events = [];
   return {
@@ -49,6 +50,11 @@ function dependencies({
     releaseLease: async args => {
       events.push({ step: "release", args });
       return releaseResult;
+    },
+    recordFailureAudit: async args => {
+      events.push({ step: "audit", args });
+      if (auditError) throw auditError;
+      return true;
     }
   };
 }
@@ -75,15 +81,20 @@ test("degraded provider inventory never reaches the D1 writer and always release
     inventory: { complete: false, status: "degraded/unknown", reason: "unfinished_large_upload_present" }
   });
   const result = await reconcilePrivateVault({ db: {}, env: ENV, dependencies: deps });
-  assert.deepEqual(deps.events.map(item => item.step), ["acquire", "client", "scan", "release"]);
+  assert.deepEqual(deps.events.map(item => item.step), ["acquire", "client", "scan", "release", "audit"]);
   assert.equal(result.status, "degraded");
   assert.equal(result.reason, "unfinished_large_upload_present");
+  assert.deepEqual(deps.events.at(-1).args, {
+    db: {},
+    lease: LEASE,
+    reason: "unfinished_large_upload_present"
+  });
 });
 
 test("provider authorization failure keeps quota degraded and releases lease", async () => {
   const deps = dependencies({ clientError: new Error("private-provider-response-body") });
   const result = await reconcilePrivateVault({ db: {}, env: ENV, dependencies: deps });
-  assert.deepEqual(deps.events.map(item => item.step), ["acquire", "client", "release"]);
+  assert.deepEqual(deps.events.map(item => item.step), ["acquire", "client", "release", "audit"]);
   assert.equal(result.status, "degraded");
   assert.equal(result.reason, "reconciliation_failed");
   assert.equal(JSON.stringify(result).includes("private-provider-response-body"), false);
@@ -102,7 +113,7 @@ test("writer cannot publish a generation different from the lease", async () => 
   const result = await reconcilePrivateVault({ db: {}, env: ENV, dependencies: deps });
   assert.equal(result.status, "degraded");
   assert.equal(result.reason, "vault_reconciliation_lease_lost_before_finalize");
-  assert.equal(deps.events.at(-1).step, "release");
+  assert.deepEqual(deps.events.slice(-2).map(item => item.step), ["release", "audit"]);
 });
 
 test("a failed lease release prevents reporting a complete outcome", async () => {
@@ -110,6 +121,18 @@ test("a failed lease release prevents reporting a complete outcome", async () =>
   const result = await reconcilePrivateVault({ db: {}, env: ENV, dependencies: deps });
   assert.equal(result.status, "unknown");
   assert.equal(result.reason, "lease_release_unconfirmed");
+});
+
+
+test("failure audit write failure is surfaced as a coarse degraded state", async () => {
+  const deps = dependencies({
+    inventory: { complete: false, status: "degraded/unknown", reason: "unfinished_large_upload_present" },
+    auditError: new Error("database error details")
+  });
+  const result = await reconcilePrivateVault({ db: {}, env: ENV, dependencies: deps });
+  assert.equal(result.status, "degraded");
+  assert.equal(result.reason, "failure_audit_unavailable");
+  assert.equal(JSON.stringify(result).includes("database error details"), false);
 });
 
 test("invalid configuration fails before lease or provider activity", async () => {

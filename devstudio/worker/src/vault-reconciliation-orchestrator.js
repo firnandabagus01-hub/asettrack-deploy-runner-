@@ -5,6 +5,20 @@ import { recordVaultInventoryToD1 } from "./vault-inventory-d1-writer.js";
 
 const RECONCILER_OWNER = "devstudio-vault-reconciler";
 
+async function writeFailureAudit({ db, lease, reason }) {
+  const result = await db.prepare(
+    "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,details_json) " +
+    "VALUES(?,?,'storage.reconciliation.failed','vault_reconciliation',?,?)"
+  ).bind(
+    "vault-reconciliation-failed:" + lease.run_id,
+    RECONCILER_OWNER,
+    lease.run_id,
+    JSON.stringify({ generation: lease.generation, reason })
+  ).run();
+  if (result?.success === false || result?.meta?.changes !== 1)
+    throw new Error("vault_reconciliation_failure_audit_failed");
+}
+
 function safeFailureReason(error) {
   const known = new Set([
     "vault_reconciliation_lease_unavailable",
@@ -65,6 +79,7 @@ export async function reconcilePrivateVault({
   const createClient = dependencies.createClient || createReadOnlyB2NativeClient;
   const buildInventory = dependencies.buildInventory || buildReadOnlyB2Inventory;
   const recordInventory = dependencies.recordInventory || recordVaultInventoryToD1;
+  const recordFailureAudit = dependencies.recordFailureAudit || writeFailureAudit;
 
   let lease = null;
   let outcome = { status: "unknown", reason: "reconciliation_failed" };
@@ -125,6 +140,14 @@ export async function reconcilePrivateVault({
     } catch {
       if (outcome.status === "complete")
         outcome = { status: "unknown", reason: "lease_release_unconfirmed" };
+    }
+
+    if (outcome.status !== "complete") {
+      try {
+        await recordFailureAudit({ db, lease, reason: outcome.reason });
+      } catch {
+        outcome = { status: "degraded", reason: "failure_audit_unavailable" };
+      }
     }
   }
 

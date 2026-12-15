@@ -84,6 +84,7 @@ jobs:
           echo "ENCRYPTED_BUNDLE_SHA256=$actual" >> "$GITHUB_ENV"
 
       - name: Verify B2 bucket-scoped key, upload current encrypted backup and verify read-back
+        if: inputs.target == 'both'
         shell: bash
         run: |
           set -euo pipefail

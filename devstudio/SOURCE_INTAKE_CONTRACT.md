@@ -18,7 +18,7 @@ Status: protected `POST /api/v1/source-intake` route is registered but independe
 - Dedicated B2 source-vault key is separate from the existing read-only inventory key.
 - Key scope must be exactly one bucket and `devstudio/source/` prefix, with only `listFiles`, `readFiles`, and `writeFiles`; delete capability is rejected.
 - The adapter verifies SHA-256 before upload and reads back by provider file ID, checking exact byte count and SHA-256.
-- D1 migration `0011_private_source_intake_claims.sql` requires candidate migrations 0004 and 0005. It reserves archive + manifest bytes against a fresh complete inventory and the shared 8 GiB hard limit.
+- D1 migration `0011_private_source_intake_claims.sql` requires candidate migrations 0004 and 0005; migration `0012_source_intake_evidence_guards.sql` hardens initial claim state, immutable provider read-back evidence, paired verification identity/timestamp, and fresh inventory proof before quota release. It reserves archive + manifest bytes against a fresh complete inventory and the shared 8 GiB hard limit.
 - The quota reservation is released only after a later complete inventory proves both exact B2 file-ID references and byte lengths. Incomplete or stale inventory blocks admission.
 - A failed/partial upload retains its claim and quota reservation for reconciliation; it is not silently retried or overwritten.
 

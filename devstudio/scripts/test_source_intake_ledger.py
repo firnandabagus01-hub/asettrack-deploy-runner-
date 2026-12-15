@@ -52,6 +52,7 @@ def main():
         "0006_staged_vault_inventory_finalization.sql",
         "0007_finalized_inventory_object_insert_guard.sql",
         "0011_private_source_intake_claims.sql",
+        "0012_source_intake_evidence_guards.sql",
     ):
         db.executescript((SCHEMA / name).read_text(encoding="utf-8"))
 
@@ -105,6 +106,17 @@ def main():
     )
     assert db.execute("SELECT storage_status FROM source_intake_claims").fetchone()[0] == "stored"
     assert db.execute("SELECT reserved_bytes FROM vault_quota_state").fetchone()[0] == 120
+    rejected(db, """INSERT INTO source_intake_claims
+       (claim_id,project_id,revision_id,target,source_sha256,manifest_sha256,
+        archive_size,manifest_size,source_object_key,manifest_object_key,
+        reserved_inventory_generation,created_by,storage_status)
+       VALUES('claim-bypass','p1','rev-bypass','website',?,?,1,1,
+         'devstudio/source/bypass.zip','devstudio/source/bypass.json',1,'operator','stored')""",
+       ("3" * 64, "4" * 64), "initial claim storage-state bypass")
+    rejected(db, "UPDATE source_intake_claims SET source_object_ref_sha256=? WHERE claim_id='claim-1'",
+        ("1" * 64,), "stored source object reference mutation")
+    rejected(db, "UPDATE source_intake_claims SET manifest_readback_verified_at=? WHERE claim_id='claim-1'",
+        ("changed",), "stored manifest read-back timestamp mutation")
 
     db.execute(
         """INSERT INTO revisions
@@ -120,10 +132,15 @@ def main():
            VALUES('verify-1','p1','rev-1',?,?,?,'test-verifier','reviewer')""",
         ("a" * 64, "b" * 64, "c" * 64),
     )
+    rejected(db, "UPDATE source_intake_claims SET verified_at=? WHERE claim_id='claim-1'",
+        (NOW,), "verification timestamp without matching attestation ID")
     db.execute(
         "UPDATE source_intake_claims SET verification_id='verify-1',verified_at=? WHERE claim_id='claim-1'",
         (NOW,),
     )
+    rejected(db,
+        "UPDATE source_intake_claims SET verified_at=? WHERE claim_id='claim-1'",
+        ("changed",), "verified revision timestamp mutation")
     rejected(db,
         "UPDATE source_intake_claims SET verification_id='other',verified_at=? WHERE claim_id='claim-1'",
         (NOW,), "verified revision identity mutation")
@@ -135,6 +152,8 @@ def main():
     db.execute("UPDATE source_intake_claims SET storage_status='accounted' WHERE claim_id='claim-1'")
     assert db.execute("SELECT reserved_bytes FROM vault_quota_state").fetchone()[0] == 0
     assert db.execute("SELECT storage_status FROM source_intake_claims").fetchone()[0] == "accounted"
+    rejected(db, "UPDATE source_intake_claims SET source_object_ref_sha256=? WHERE claim_id='claim-1'",
+        ("2" * 64,), "accounted source object reference mutation")
 
     # One byte over the shared hard cap is rejected even when inventory is fresh.
     db.execute("UPDATE vault_quota_state SET reserved_bytes=8589934592 WHERE singleton_id=1")

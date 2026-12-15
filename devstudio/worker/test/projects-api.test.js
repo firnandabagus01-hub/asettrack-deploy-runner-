@@ -277,11 +277,11 @@ test("project jobs fail closed and reject invalid slugs or non-GET methods", asy
     headers: { cookie, "cf-connecting-ip": "192.0.2.32" }
   }), env({ DEVSTUDIO_API_ENABLED: "true", DB: {}, API_RATE_LIMITER: { async limit() { return { success: true }; } } }));
   assert.equal(invalid.status, 400);
+  // POST is now a supported Build Center action, but must fail closed without same-origin + CSRF.
   const method = await worker.fetch(req("/api/v1/projects/asettrack-dev/jobs", {
     method: "POST", headers: { cookie, "content-type": "application/json" }, body: "{}"
   }), env());
-  assert.equal(method.status, 405);
-  assert.equal(method.headers.get("allow"), "GET");
+  assert.equal(method.status, 403);
 });
 
 test("project jobs enforce rate limits and hide database failures", async () => {

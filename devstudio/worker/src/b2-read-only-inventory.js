@@ -1,7 +1,8 @@
 const DEFAULT_LIMITS = Object.freeze({
   maxPages: 1000,
   maxItems: 100000,
-  maxPageSize: 1000
+  maxPageSize: 1000,
+  maxUnfinishedPageSize: 100
 });
 
 function fail(reason) {
@@ -109,7 +110,7 @@ async function scanUnfinished(client, bucketId, limits) {
 
   for (let pageNumber = 0; pageNumber < limits.maxPages; pageNumber += 1) {
     const page = await client.listUnfinishedLargeFiles({
-      bucketId, startFileId, maxFileCount: limits.maxPageSize
+      bucketId, startFileId, maxFileCount: limits.maxUnfinishedPageSize
     });
     if (!isRecord(page) || !Array.isArray(page.files)) throw new Error("malformed_unfinished_page");
     for (const file of page.files) {
@@ -151,7 +152,8 @@ export async function buildReadOnlyB2Inventory({ client, bucketId, limits: suppl
   for (const key of Object.keys(DEFAULT_LIMITS)) {
     if (!Number.isSafeInteger(limits[key]) || limits[key] <= 0) throw new TypeError("Invalid scan limits");
   }
-  if (limits.maxPageSize > 1000) throw new TypeError("B2 page size cannot exceed 1000");
+  if (limits.maxPageSize > 1000) throw new TypeError("B2 version page size cannot exceed 1000");
+  if (limits.maxUnfinishedPageSize > 100) throw new TypeError("B2 unfinished-upload page size cannot exceed 100");
   try {
     const first = await scanOnce(client, bucketId, limits);
     if (first.unfinishedCount > 0) return fail("unfinished_large_upload_present");

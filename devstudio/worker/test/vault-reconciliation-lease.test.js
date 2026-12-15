@@ -49,7 +49,7 @@ test("acquires one lease and degrades quota in the same D1 batch", async () => {
   assert.match(batch.statements[0].sql, /lease_expires_at <= strftime/);
   assert.match(batch.statements[0].sql, /lease_acquired_at=strftime/);
   assert.match(batch.statements[0].sql, /lease_expires_at=strftime/);
-  assert.match(batch.statements[0].sql, /1000\\.0/);
+  assert.match(batch.statements[0].sql, /1000\.0/);
   assert.equal(batch.statements[0].sql.includes('milliseconds'), false);
   assert.match(batch.statements[1].sql, /inventory_status='degraded'/);
   assert.equal(batch.statements[0].values.length, 3);
@@ -84,7 +84,7 @@ test("release is bound to the exact run, generation, and owner", async () => {
   assert.equal(released, true);
   const call = db.calls.find(item => item.type === "run");
   assert.match(call.sql, /active_run_id=\? AND active_generation=\? AND lease_owner=\?/);
-  assert.deepEqual(call.values.slice(3), ["run-8", 8, "trusted-reconciler"]);
+  assert.deepEqual(call.values.slice(2), ["run-8", 8, "trusted-reconciler"]);
 });
 
 test("stale run cannot release a recovered lease", async () => {

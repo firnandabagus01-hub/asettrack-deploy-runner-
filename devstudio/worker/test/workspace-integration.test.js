@@ -39,5 +39,5 @@ test("Activity Log UI supports bounded cursor pagination without injecting API c
   assert.match(app,/next_cursor/);
   assert.ok(app.includes("audit-events?cursor="));
   assert.match(app,/Muat aktivitas sebelumnya/);
-  assert.match(app,/node\\.textContent=String\\(text\\)/);
+  assert.ok(app.includes("node.textContent=String(text)"));
 });

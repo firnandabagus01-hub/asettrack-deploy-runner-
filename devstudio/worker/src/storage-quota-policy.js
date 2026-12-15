@@ -49,3 +49,30 @@ export function classifyStorageUsage(currentBytes) {
   if (currentBytes >= STORAGE_QUOTA.warningBytes) return { level: "warning", valid: true };
   return { level: "normal", valid: true };
 }
+
+
+// Admission bridge for a future trusted inventory + atomic reservation route.
+// This is a pure policy function: callers must load inventory and reservations
+// from trusted storage; this helper does not fetch providers or mutate a ledger.
+export function evaluateInventoryGatedAdmission(inventory, reservedBytes, incomingBytes, nowMs) {
+  if (!inventory || typeof inventory !== "object" || Array.isArray(inventory) ||
+      inventory.complete !== true || inventory.status !== "complete" ||
+      !Number.isSafeInteger(inventory.observed_bytes) || inventory.observed_bytes < 0) {
+    return { allowed: false, level: "unknown", reason: "inventory_unavailable" };
+  }
+  if (!Number.isSafeInteger(inventory.expires_at_ms) ||
+      !Number.isSafeInteger(nowMs) || nowMs < 0) {
+    return { allowed: false, level: "unknown", reason: "inventory_expiry_invalid" };
+  }
+  if (inventory.expires_at_ms <= nowMs) {
+    return { allowed: false, level: "unknown", reason: "inventory_stale" };
+  }
+  if (!Number.isSafeInteger(reservedBytes) || reservedBytes < 0) {
+    return { allowed: false, level: "unknown", reason: "reservation_total_invalid" };
+  }
+  if (inventory.observed_bytes > Number.MAX_SAFE_INTEGER - reservedBytes) {
+    return { allowed: false, level: "unknown", reason: "accounting_total_overflow" };
+  }
+  const accountedBytes = inventory.observed_bytes + reservedBytes;
+  return evaluateStorageAdmission(accountedBytes, incomingBytes);
+}

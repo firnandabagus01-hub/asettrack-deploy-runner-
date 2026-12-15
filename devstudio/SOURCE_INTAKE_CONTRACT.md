@@ -11,6 +11,8 @@ Status: protected `POST /api/v1/source-intake` route is registered but independe
 - HMAC binds method, exact path, timestamp, nonce, both digests, and content length; timestamp tolerance is five minutes.
 - The authenticated operator/admin session, origin, CSRF token, per-user/IP rate limits, and owner activation lock are independent gates.
 - The manifest is transported separately from the ZIP body in a bounded base64url header.
+- Before a revision can be stored, the Worker parses the ZIP central directory without extracting it and rejects traversal/absolute/drive paths, backslashes, duplicate case-folded names, symlinks, encryption, unsupported compression, ZIP64/multi-disk archives, overlapping local entries, excessive entry counts, entries above 50 MiB, total expanded size above 250 MiB, and compression ratios above 100:1.
+- This is intake screening, not extraction approval: any future staging extractor must repeat path/type/size checks while streaming decompression into a fresh isolated workspace, enforce actual expanded-byte limits, and reject links and special files. No extraction or build dispatch is implemented by this change.
 
 ## Private storage and quota
 - Dedicated B2 source-vault key is separate from the existing read-only inventory key.

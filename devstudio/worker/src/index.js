@@ -1,5 +1,4 @@
-import { authenticateVaultReconciliationRequest } from "./vault-reconciliation-request-auth.js";
-import { reconcilePrivateVault } from "./vault-reconciliation-orchestrator.js";
+import { handleVaultReconciliationRequest } from "./vault-reconciliation-http-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
@@ -578,67 +577,6 @@ async function listProjectAuditEvents(request, session, env, slug) {
 }
 
 
-async function handleVaultReconciliation(request, env) {
-  if (request.method !== "POST")
-    return json({ error: "method_not_allowed" }, 405, { allow: "POST" });
-
-  // The route is intentionally locked unless every server-side prerequisite is
-  // explicitly configured. The committed Wrangler default is "false".
-  if (env.VAULT_RECONCILIATION_ENABLED !== "true" ||
-      env.DEVSTUDIO_API_ENABLED !== "true" ||
-      !env.DB || typeof env.DB.batch !== "function" ||
-      !env.API_RATE_LIMITER || typeof env.API_RATE_LIMITER.limit !== "function" ||
-      typeof env.VAULT_RECONCILIATION_HMAC_SECRET !== "string" ||
-      env.VAULT_RECONCILIATION_HMAC_SECRET.length < 32 ||
-      typeof env.B2_APPLICATION_KEY_ID !== "string" || !env.B2_APPLICATION_KEY_ID ||
-      typeof env.B2_APPLICATION_KEY !== "string" || !env.B2_APPLICATION_KEY ||
-      typeof env.B2_EXPECTED_BUCKET_ID !== "string" || !/^[a-f0-9]{24}$/i.test(env.B2_EXPECTED_BUCKET_ID))
-    return unavailable();
-
-  const ip = request.headers.get("cf-connecting-ip");
-  if (!ip || ip.length > 64) return unavailable();
-
-  try {
-    // Apply an IP limit before HMAC work to bound unauthenticated request cost.
-    const ipLimit = await env.API_RATE_LIMITER.limit({
-      key: "vault-reconciliation-auth:ip:" + ip
-    });
-    if (ipLimit?.success === false)
-      return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
-    if (!ipLimit?.success) return unavailable();
-
-    const auth = await authenticateVaultReconciliationRequest({
-      request,
-      secret: env.VAULT_RECONCILIATION_HMAC_SECRET,
-      db: env.DB
-    });
-    if (!auth.authenticated) return unauthorized();
-
-    const principalLimit = await env.API_RATE_LIMITER.limit({
-      key: "vault-reconciliation-run:principal:" + auth.principal
-    });
-    if (principalLimit?.success === false)
-      return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
-    if (!principalLimit?.success) return unavailable();
-
-    const outcome = await reconcilePrivateVault({ db: env.DB, env });
-    if (outcome.status === "complete") {
-      return json({
-        status: "complete",
-        generation: outcome.generation,
-        inventory_expires_at: outcome.inventory_expires_at
-      });
-    }
-    return json({
-      status: outcome.status === "unknown" ? "unknown" : "degraded",
-      reason: outcome.reason || "reconciliation_failed"
-    });
-  } catch {
-    return unavailable();
-  }
-}
-
-
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -656,7 +594,7 @@ export default {
       return handleLogout(request, config, session);
     }
     if (url.pathname === "/internal/vault/reconcile")
-      return handleVaultReconciliation(request, env);
+      return handleVaultReconciliationRequest({ request, env });
     const session = await verifySession(request, config.sessionSecret);
     if (!session) {
       if (request.method === "GET" && (request.headers.get("accept") || "").includes("text/html") &&

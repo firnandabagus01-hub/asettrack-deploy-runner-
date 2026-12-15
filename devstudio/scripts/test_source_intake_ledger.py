@@ -88,7 +88,7 @@ def main():
         (nonce, "devstudio-source-intake", "claim-nonce-1", NOW, FUTURE),
     )
     rejected(db,
-        "INSERT INTO source_intake_nonces(nonce_sha256,principal,created_at,expires_at) VALUES(?,?,?,?)",
+        "INSERT INTO source_intake_nonces(nonce_sha256,principal,claim_id,created_at,expires_at) VALUES(?,?,?,?,?)",
         (nonce, "devstudio-source-intake", "claim-nonce-2", NOW, FUTURE), "replayed source nonce")
     rejected(db, "UPDATE source_intake_nonces SET expires_at=? WHERE nonce_sha256=?",
         (NOW, nonce), "source nonce mutation")

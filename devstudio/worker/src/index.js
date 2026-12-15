@@ -165,10 +165,15 @@ async function handleLogin(request, env, config) {
     "__FIREBASE_APP_ID__": config.appId
   };
   for (const [marker, value] of Object.entries(replacements)) html = html.replaceAll(marker, JSON.stringify(value).slice(1, -1));
+  // Permit only this page's Firebase module script; keep inline scripts blocked otherwise.
+  const nonce = base64url(crypto.getRandomValues(new Uint8Array(18)));
+  const moduleTag = '<script type="module">';
+  if (!html.includes(moduleTag)) return unavailable();
+  html = html.replace(moduleTag, '<script type="module" nonce="' + nonce + '">');
   return new Response(html, { status: 200, headers: {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
     "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
-    "content-security-policy": "default-src 'none'; script-src 'self' https://www.gstatic.com; style-src 'unsafe-inline'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    "content-security-policy": "default-src 'none'; script-src 'nonce-" + nonce + "' https://www.gstatic.com; style-src 'unsafe-inline'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
   }});
 }
 

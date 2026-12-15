@@ -11,13 +11,13 @@ function makeClient({ versionPages, unfinishedPages = [{ files: [], nextFileId: 
     capabilities: ["listFiles"],
     async listFileVersions(args) {
       calls.push({ method: "listFileVersions", args });
-      const page = versionPages[Math.min(versionCalls, versionPages.length - 1)];
+      const page = versionPages[versionCalls % versionPages.length];
       versionCalls += 1;
       return structuredClone(page);
     },
     async listUnfinishedLargeFiles(args) {
       calls.push({ method: "listUnfinishedLargeFiles", args });
-      const page = unfinishedPages[Math.min(unfinishedCalls, unfinishedPages.length - 1)];
+      const page = unfinishedPages[unfinishedCalls % unfinishedPages.length];
       unfinishedCalls += 1;
       return structuredClone(page);
     }

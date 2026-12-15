@@ -63,17 +63,17 @@ def main():
     db.executescript(MIGRATION.read_text(encoding="utf-8"))
 
     # Unknown, missing, stale, or degraded inventory must fail closed.
-    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('x','x',?,1,1,'test')", ("a" * 64,), "reservation without inventory")
+    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,project_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('x','p1','x',?,1,1,'test')", ("a" * 64,), "reservation without inventory")
 
     add_inventory(db, 1, [])
     reserve(db, "r1", "a" * 64, 3 * GIB)
     assert db.execute("SELECT reserved_bytes FROM vault_quota_state").fetchone()[0] == 3 * GIB
     assert db.execute("SELECT COUNT(*) FROM audit_events WHERE action='storage.reservation.created'").fetchone()[0] == 1
-    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r2','idem-r2',?,6*?,1,'test')", ("b" * 64, GIB), "concurrent reservations exceeding cap")
+    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,project_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r2','p1','idem-r2',?,6*?,1,'test')", ("b" * 64, GIB), "concurrent reservations exceeding cap")
     assert db.execute("SELECT reserved_bytes FROM vault_quota_state").fetchone()[0] == 3 * GIB
 
     # Idempotency and identity cannot be bypassed by duplicate submissions or edits.
-    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r1-dup','idem-r1',?,1,1,'test')", ("b" * 64,), "duplicate idempotency key")
+    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,project_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r1-dup','p1','idem-r1',?,1,1,'test')", ("b" * 64,), "duplicate idempotency key")
     rejected(db, "UPDATE vault_upload_reservations SET reserved_bytes=1 WHERE reservation_id='r1'", label="reservation size mutation")
     rejected(db, "UPDATE vault_upload_reservations SET status='committed' WHERE reservation_id='r1'", label="commit without inventory proof")
     rejected(db, "UPDATE vault_upload_reservations SET status='released' WHERE reservation_id='r1'", label="release without absence proof")
@@ -107,11 +107,11 @@ def main():
     add_inventory(db, 4, [("c" * 64, 7 * GIB)])
     reserve(db, "r3", "d" * 64, 1 * GIB, generation=4)
     assert db.execute("SELECT observed_bytes+reserved_bytes FROM vault_quota_state").fetchone()[0] == CAP
-    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r4','idem-r4',?,1,4,'test')", ("e" * 64,), "one byte over hard cap")
+    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,project_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r4','p1','idem-r4',?,1,4,'test')", ("e" * 64,), "one byte over hard cap")
 
     # Partial inventory is never admissible.
     db.execute("UPDATE vault_quota_state SET inventory_status='degraded' WHERE singleton_id=1")
-    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r5','idem-r5',?,1,4,'test')", ("f" * 64,), "reservation with degraded inventory")
+    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,project_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r5','p1','idem-r5',?,1,4,'test')", ("f" * 64,), "reservation with degraded inventory")
 
     # Even a complete inventory is unusable after its expiry time.
     db.execute(
@@ -120,7 +120,7 @@ def main():
                inventory_expires_at='2000-01-02T00:00:00.000Z'
            WHERE singleton_id=1"""
     )
-    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r6','idem-r6',?,1,4,'test')", ("1" * 64,), "reservation with stale inventory")
+    rejected(db, "INSERT INTO vault_upload_reservations(reservation_id,project_id,idempotency_key,object_ref_sha256,reserved_bytes,reserved_inventory_generation,created_by) VALUES('r6','p1','idem-r6',?,1,4,'test')", ("1" * 64,), "reservation with stale inventory")
 
     db.close()
     print("PASS: unknown/degraded/stale inventory fails closed")

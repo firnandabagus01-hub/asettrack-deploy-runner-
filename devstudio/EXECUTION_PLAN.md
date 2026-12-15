@@ -259,3 +259,35 @@ This section supersedes earlier pending labels where newer evidence below is ava
 - Do not treat CI test-signed APK as a production update.
 - Do not deploy DevStudio or AsetTrack production, change Firebase production, publish releases, send FCM notifications, or overwrite canonical source/backups without the relevant explicit approval.
 - Continue from verified current state; do not rerun successful Website/B2 checks just to retry Android.
+
+
+## Automated continuation checkpoint — 2026-12-15 20:40 WIB
+
+### Merges completed under the owner's standing merge authorization
+- [x] PR #89 merged as `a969ca68a0d1c880dcbcea0eb85fbf62cf40dbc7`: Android ephemeral workflow now runs the verified existing `:app:testGroupDebugUnitTest` task before `:app:assembleGroupRelease`.
+- [x] PR #90 merged as `dbead28bbe0ae3376f2ab055c0cecb2f98d8f9ce`: consolidated execution checkpoint added to this canonical plan.
+- [x] PR #73 merged as `120b68be000aee1238e263f136febed71dcf3cef`: deployment workflow checks out the immutable dispatch SHA, pins checkout/setup-node actions, disables persisted checkout credentials, and verifies checked-out HEAD. Existing exact deployment confirmation gate remains; no deployment was run.
+- [x] PR #74 merged as `afcaa75ed4149820a938a8bf746be499015559c7`: versioned operational API contract and security/storage/role requirements documented. This is documentation only; it does not activate any API or resource.
+
+### Current Android-only build
+- [x] Run #49552550737 downloaded the encrypted bundle and verified SHA-256 `b4140e5e6dcdc360b1572f6fe5dae0d22b7d8c2a0c551777fe7e2e872650338d`.
+- [x] Ephemeral decryption and archive path validation passed.
+- [x] Java, Android SDK platform/build tools, and one-run non-production signing key setup passed.
+- [ ] Gradle Group Debug unit tests + Group Release APK assembly are still running at the time of this checkpoint.
+- [ ] Artifact upload, APK package/version/signature verification, and cleanup have not yet completed. Do not claim an APK exists until the workflow concludes and artifact is inspected.
+- [x] Android-only mode correctly skipped Website and B2; no duplicate Website/B2 checks were launched.
+
+### Online DevStudio capability truth
+- [x] Existing Worker has authenticated read-only project/revision/job/audit metadata routes and a deny-by-default API router.
+- [x] Dashboard renders read-only API metadata and truthful locked states.
+- [ ] No D1 or rate-limiter binding is present in the Worker config; `DEVSTUDIO_API_ENABLED` remains off. No source editor, patch write/review API, job dispatch/status integration, persistent append-only audit ingestion, or dashboard restore operation is active.
+- [ ] Online Code Studio requires a private source/revision storage backend and verified resource/cost limits. The current private local PC editor is not an online editor.
+- [ ] Build Center dashboard still has no operational dispatch button/API; the encrypted manual workflow is a separate tested automation path.
+- [ ] Do not enable D1/API routes or deploy Worker until Cloudflare Free/no-payment status, exact Worker/account access, secret readiness, and all endpoint tests are independently verified.
+- [ ] Source backup uploads remain blocked until B2 spending controls/key scope and Dropbox free quota are verified.
+
+### Next execution
+1. Finish and inspect Android run #49552550737; record exact outcome and retain the CI APK only as a one-day TEST-ONLY artifact if all package/version/signature checks pass.
+2. Continue implementation of Code Studio, Build Center, audit ingestion, and isolated restore APIs in a separate PR series, keeping all operational endpoints feature-gated and unavailable until required private storage/rate-limit bindings exist.
+3. Continue read-only Cloudflare resource/account inspection and identify whether the existing account provides the required Workers Free resources without billing. No resource creation, DNS mutation, or deployment without verified free-tier status and the relevant separate approval.
+4. Keep production source, production signing key, AsetTrack Firebase/data, production Worker, APK release publication, FCM, and authoritative local working folders unchanged.

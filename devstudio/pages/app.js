@@ -126,7 +126,8 @@ async function loadWorkspaceData(){
       const [jobs,revisions,events,releases]=await Promise.all([
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/jobs"),
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/revisions"),
-        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/audit-events")
+        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/audit-events"),
+        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/release-candidates")
       ]);
       jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[],nextCursor:events.next_cursor||null,releases:releases.candidates||[]});
     }

@@ -4,7 +4,7 @@ Status: design contract only. This document does not activate reconciliation, co
 
 ## Purpose
 
-Define the fail-closed sequence and separate activation gates for private-vault reconciliation. The service-only route is registered in the Worker and delegates to a tested handler, but is locked by the tracked Wrangler setting `VAULT_RECONCILIATION_ENABLED = "false"`. It also requires `DEVSTUDIO_API_ENABLED = "true"`, server-side secrets and bindings, and replay-protected HMAC authentication. The route must remain disabled until the owner separately approves activation.
+Define the fail-closed sequence and separate activation gates for private-vault reconciliation. The service-only route is registered in the Worker and delegates to a tested handler. It has a source-level `OWNER_ACTIVATION_REQUIRED = true` lock, plus tracked Wrangler setting `VAULT_RECONCILIATION_ENABLED = "false"`. It also requires `DEVSTUDIO_API_ENABLED = "true"`, server-side secrets and bindings, and replay-protected HMAC authentication. Runtime variables alone cannot activate it; the source lock must be changed only after separate owner approval.
 
 ## Required execution sequence
 
@@ -50,7 +50,7 @@ All gates below require separate review before any live activation:
 ## Current state
 
 - The inventory algorithm is tested with injected clients. The native B2 client performs only authorization and read-only listing requests when called; it has not been invoked against the user's bucket.
-- The D1 writer, lease helpers, HMAC request authenticator, nonce ledger, orchestrator, and service-only `/internal/vault/reconcile` handler are implemented and covered by isolated tests. The route is registered but hard-disabled by `VAULT_RECONCILIATION_ENABLED="false"` in both tracked Worker configs; it additionally requires the global API flag, HMAC secret, B2 key, exact bucket ID, D1, and rate limiter. CI now asserts these source-level locks remain in place.
+- The D1 writer, lease helpers, HMAC request authenticator, nonce ledger, orchestrator, and service-only `/internal/vault/reconcile` handler are implemented and covered by isolated tests. The route is registered but hard-disabled by `OWNER_ACTIVATION_REQUIRED = true` in source and `VAULT_RECONCILIATION_ENABLED="false"` in both tracked Worker configs; it additionally requires the global API flag, HMAC secret, B2 key, exact bucket ID, D1, and rate limiter. CI asserts the source lock and tracked defaults. This source lock is specifically necessary because the deployment workflow uses `--keep-vars`, which can preserve dashboard variables.
 - The writer now requires the preallocated run ID/generation/owner from the lease and conditions snapshot creation, every object insert, finalization, and quota publication on that exact unexpired lease. Inventory completion and expiry timestamps are calculated from the D1 clock inside the atomic finalization/publication batch and read back from D1; Worker wall-clock skew cannot extend freshness.
 - Lease expiry is checked against the D1 clock for each write; inventory freshness begins at finalization.
 - A SQLite acceptance test executes the writer's lease-guarded SQL against candidate migrations and triggers. A production D1 integration test is still required before staging activation.

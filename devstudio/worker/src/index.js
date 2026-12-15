@@ -1,6 +1,9 @@
 import { handleVaultReconciliationRequest } from "./vault-reconciliation-http-handler.js";
 import { handleAiChat } from "./ai-assistant.js";
 import { handleSourceIntakeRequest } from "./source-intake-http-handler.js";
+import {
+  handleRunnerTicketRequest, handleRunnerSourceBundleRequest
+} from "./runner-ticket-http-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
@@ -597,6 +600,10 @@ export default {
     }
     if (url.pathname === "/internal/vault/reconcile")
       return handleVaultReconciliationRequest({ request, env });
+    if (url.pathname === "/internal/runner/tickets")
+      return handleRunnerTicketRequest({ request, env });
+    if (url.pathname === "/internal/runner/source-bundle")
+      return handleRunnerSourceBundleRequest({ request, env });
     if (url.pathname === "/api/v1/ai/chat") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, { allow: "POST" });
       const aiSession = await verifySession(request, config.sessionSecret);

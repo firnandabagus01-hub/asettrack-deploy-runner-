@@ -78,6 +78,7 @@ function environment({ enabled = "true", limiter = null } = {}) {
   return {
     env: {
       VAULT_RECONCILIATION_ENABLED: enabled,
+      DEVSTUDIO_API_ENABLED: "true",
       VAULT_RECONCILIATION_HMAC_SECRET: SECRET,
       B2_APPLICATION_KEY_ID: "candidate-key-id",
       B2_APPLICATION_KEY: "candidate-application-key",
@@ -113,6 +114,17 @@ test("disabled feature flag leaves handler inert and performs no D1 or rate-limi
   });
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { status: "not_found" });
+  assert.equal(env.DB.calls.length, 0);
+  assert.equal(limitCalls.length, 0);
+});
+
+test("general DevStudio API gate also keeps reconciliation handler inert", async () => {
+  const { env, limitCalls } = environment();
+  env.DEVSTUDIO_API_ENABLED = "false";
+  const response = await handleVaultReconciliationRequest({
+    request: await signedRequest(), env
+  });
+  assert.equal(response.status, 404);
   assert.equal(env.DB.calls.length, 0);
   assert.equal(limitCalls.length, 0);
 });

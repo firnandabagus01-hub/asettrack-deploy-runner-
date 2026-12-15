@@ -29,7 +29,7 @@ Define the fail-closed sequence required before the candidate read-only B2 inven
 ## HTTP and operational boundary
 
 Before any route is considered:
-- Require a dedicated service-to-service authentication mechanism and explicit server-side allow-list.
+- Require a dedicated service-to-service authentication mechanism and explicit server-side allow-list. The current candidate helper uses HMAC-SHA256 over the exact method/path/timestamp/nonce/body hash, a five-minute D1-clock timestamp window, a fixed service principal, and a one-time SHA-256 nonce claim with immutable audit history.
 - Enforce method, origin where applicable, content type, strict body size/schema, per-principal and per-IP rate limits, and replay protection.
 - Do not accept bucket IDs, provider URLs, credentials, generation IDs, expiry values, or recorder identity from the caller.
 - Never return bucket names, file names, file IDs, object keys, provider response bodies, credential metadata, or raw exception messages.
@@ -50,7 +50,7 @@ All gates below require separate review before implementation or activation:
 ## Current state
 
 - The B2 adapter is mock-tested and performs no network I/O itself.
-- The D1 writer and lease helpers are candidate code and are not connected to an HTTP route.
+- The D1 writer, lease helpers, HMAC request authenticator, and nonce ledger are candidate code. A service-only `/internal/vault/reconcile` route now exists in source but is hard-disabled by `VAULT_RECONCILIATION_ENABLED="false"` in Wrangler defaults; it requires the global API flag, HMAC secret, B2 key, exact bucket ID, D1, and rate limiter before it can proceed.
 - The writer now requires the preallocated run ID/generation/owner from the lease and conditions snapshot creation, every object insert, finalization, and quota publication on that exact unexpired lease. Inventory completion and expiry timestamps are calculated from the D1 clock inside the atomic finalization/publication batch and read back from D1; Worker wall-clock skew cannot extend freshness.
 - Lease expiry is checked against the D1 clock for each write; inventory freshness begins at finalization.
 - A SQLite acceptance test executes the writer's lease-guarded SQL against candidate migrations and triggers. A production D1 integration test is still required before staging activation.

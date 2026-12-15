@@ -1,0 +1,127 @@
+const JWKS_URL = "https://token.actions.githubusercontent.com/.well-known/jwks";
+const MAX_TOKEN_CHARS = 8192;
+const MAX_JWKS_BYTES = 32768;
+
+function decodeBase64Url(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) {
+    throw new Error("github_oidc_encoding_invalid");
+  }
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
+}
+
+function decodeJsonPart(value) {
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(decodeBase64Url(value)));
+}
+
+function reject(reason) {
+  return { ok: false, reason };
+}
+
+function validClaims(claims, expected, nowSeconds) {
+  if (!claims || typeof claims !== "object" || Array.isArray(claims)) return false;
+  if (claims.iss !== "https://token.actions.githubusercontent.com") return false;
+  const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (!audiences.includes(expected.audience)) return false;
+  if (!Number.isSafeInteger(claims.exp) || claims.exp <= nowSeconds) return false;
+  if (!Number.isSafeInteger(claims.iat) || claims.iat > nowSeconds + 60 || claims.iat < nowSeconds - 600) return false;
+  if (claims.nbf !== undefined && (!Number.isSafeInteger(claims.nbf) || claims.nbf > nowSeconds + 30)) return false;
+
+  const exact = [
+    ["repository", expected.repository],
+    ["repository_id", expected.repositoryId],
+    ["repository_owner_id", expected.ownerId],
+    ["ref", expected.ref],
+    ["workflow_ref", expected.workflowRef],
+    ["workflow_sha", expected.workflowSha],
+    ["event_name", "workflow_dispatch"],
+    ["runner_environment", "github-hosted"],
+    ["environment", expected.environment]
+  ];
+  for (const [key, value] of exact) {
+    if (typeof value !== "string" || !value || claims[key] !== value) return false;
+  }
+  if (!/^[0-9]+$/.test(String(claims.run_id || "")) ||
+      !/^[0-9]+$/.test(String(claims.run_attempt || ""))) return false;
+  if (typeof claims.sub !== "string" || claims.sub.length < 1 || claims.sub.length > 255) return false;
+  return true;
+}
+
+/**
+ * Verify a GitHub Actions OIDC JWT using GitHub's fixed JWKS origin.
+ * Expected values must come from trusted Worker configuration, never request data.
+ */
+export async function verifyGitHubActionsOidcToken({
+  token, expected, nowSeconds = Math.floor(Date.now() / 1000),
+  fetchImpl = fetch, timeoutMs = 5000
+}) {
+  if (typeof token !== "string" || token.length < 100 || token.length > MAX_TOKEN_CHARS ||
+      typeof expected !== "object" || !expected ||
+      typeof fetchImpl !== "function" || !Number.isSafeInteger(timeoutMs) ||
+      timeoutMs < 1000 || timeoutMs > 10000) return reject("github_oidc_configuration_invalid");
+
+  const requiredExpected = ["audience", "repository", "repositoryId", "ownerId",
+    "ref", "workflowRef", "workflowSha", "environment"];
+  if (requiredExpected.some(key => typeof expected[key] !== "string" || !expected[key]) ||
+      !/^[0-9]+$/.test(expected.repositoryId) || !/^[0-9]+$/.test(expected.ownerId) ||
+      !/^[a-f0-9]{40}$/.test(expected.workflowSha)) return reject("github_oidc_configuration_invalid");
+
+  const parts = token.split(".");
+  if (parts.length !== 3) return reject("github_oidc_token_malformed");
+  let header, claims, signature;
+  try {
+    header = decodeJsonPart(parts[0]);
+    claims = decodeJsonPart(parts[1]);
+    signature = decodeBase64Url(parts[2]);
+  } catch { return reject("github_oidc_token_malformed"); }
+  if (!header || header.alg !== "RS256" || typeof header.kid !== "string" ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(header.kid) || header.typ !== "JWT")
+    return reject("github_oidc_algorithm_rejected");
+  if (!validClaims(claims, expected, nowSeconds))
+    return reject("github_oidc_claims_rejected");
+
+  try {
+    const response = await fetchImpl(JWKS_URL, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!response?.ok) return reject("github_oidc_jwks_unavailable");
+    const declared = Number(response.headers?.get?.("content-length"));
+    if (Number.isFinite(declared) && declared > MAX_JWKS_BYTES)
+      return reject("github_oidc_jwks_too_large");
+    const body = await response.text();
+    if (body.length > MAX_JWKS_BYTES) return reject("github_oidc_jwks_too_large");
+    const jwks = JSON.parse(body);
+    if (!Array.isArray(jwks?.keys) || jwks.keys.length < 1 || jwks.keys.length > 16)
+      return reject("github_oidc_jwks_invalid");
+    const matches = jwks.keys.filter(key => key?.kid === header.kid && key.kty === "RSA" &&
+      key.use === "sig" && key.alg === "RS256");
+    if (matches.length !== 1) return reject("github_oidc_signing_key_unknown");
+    const publicKey = await crypto.subtle.importKey(
+      "jwk", matches[0], { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]
+    );
+    const valid = await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5", publicKey, signature,
+      new TextEncoder().encode(parts[0] + "." + parts[1])
+    );
+    if (!valid) return reject("github_oidc_signature_invalid");
+    return {
+      ok: true,
+      value: Object.freeze({
+        repository: claims.repository,
+        repositoryId: claims.repository_id,
+        ownerId: claims.repository_owner_id,
+        ref: claims.ref,
+        workflowRef: claims.workflow_ref,
+        workflowSha: claims.workflow_sha,
+        runId: claims.run_id,
+        runAttempt: claims.run_attempt,
+        environment: claims.environment
+      })
+    };
+  } catch {
+    return reject("github_oidc_verification_unavailable");
+  }
+}

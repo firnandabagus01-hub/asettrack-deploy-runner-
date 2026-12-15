@@ -190,6 +190,17 @@ test("B2 page size above provider maximum is rejected before provider calls", as
   assert.equal(client.calls.length, 0);
 });
 
+test("B2 scan page and item budgets cannot be raised above the hard ceiling", async () => {
+  for (const limits of [{ maxPages: 101 }, { maxItems: 100001 }]) {
+    const client = makeClient({ versionPages: [versionPage([])] });
+    await assert.rejects(
+      buildReadOnlyB2Inventory({ client, bucketId: "bucket", limits }),
+      /cannot exceed/
+    );
+    assert.equal(client.calls.length, 0);
+  }
+});
+
 test("unfinished-upload pages use their own 100-item provider maximum", async () => {
   const client = makeClient({ versionPages: [versionPage([])] });
   await buildReadOnlyB2Inventory({ client, bucketId: "bucket" });

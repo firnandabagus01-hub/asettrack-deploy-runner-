@@ -1,0 +1,189 @@
+name: Provision PALAPA DevStudio D1 (Free only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_provision:
+        description: Type PROVISION_DEVSTUDIO_D1_FREE_ONLY
+        required: true
+        type: string
+      free_tier_confirmation:
+        description: Confirm the Cloudflare account is Workers Free and no billing/payment setup is required
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: palapa-devstudio-d1-provisioning
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    name: Create and migrate isolated DevStudio metadata D1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    if: github.ref == 'refs/heads/main' && inputs.confirm_provision == 'PROVISION_DEVSTUDIO_D1_FREE_ONLY' && inputs.free_tier_confirmation == 'WORKERS_FREE_NO_BILLING_CONFIRMED'
+    defaults:
+      run:
+        working-directory: devstudio/worker
+    steps:
+      - name: Checkout immutable main revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify immutable revision and required credentials
+        shell: bash
+        env:
+          CF_API_TOKEN: ${{ secrets.DEVSTUDIO_CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -n "$CF_API_TOKEN" || { echo "::error::Missing DEVSTUDIO_CLOUDFLARE_API_TOKEN"; exit 1; }
+          test "$CF_ACCOUNT_ID" = "06b28e45713177090053640cf34f8219" || { echo "::error::Cloudflare account identity mismatch; no resource changed."; exit 1; }
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Find or create the dedicated D1 database
+        id: d1
+        shell: bash
+        env:
+          CF_API_TOKEN: ${{ secrets.DEVSTUDIO_CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database"
+          headers=(-H "Authorization: Bearer $CF_API_TOKEN" -H "Content-Type: application/json")
+          listing="$(curl --silent --show-error --fail-with-body "${headers[@]}" "$api")"
+          jq -e '.success == true and (.result | type == "array")' <<< "$listing" >/dev/null
+          total="$(jq '.result | length' <<< "$listing")"
+          matches="$(jq '[.result[] | select(.name == "palapa-devstudio-meta")] | length' <<< "$listing")"
+          if [ "$matches" -gt 1 ]; then
+            echo "::error::Multiple databases have the reserved DevStudio name. Stop for manual reconciliation."
+            exit 1
+          elif [ "$matches" -eq 1 ]; then
+            database_id="$(jq -r '.result[] | select(.name == "palapa-devstudio-meta") | (.uuid // .id)' <<< "$listing")"
+            action="reused-existing-dedicated-database"
+          else
+            if [ "$total" -ge 10 ]; then
+              echo "::error::Workers Free D1 database allowance (10) is already exhausted. No database created."
+              exit 1
+            fi
+            created="$(curl --silent --show-error --fail-with-body -X POST "${headers[@]}" "$api" --data '{"name":"palapa-devstudio-meta","primary_location_hint":"apac"}')"
+            jq -e '.success == true' <<< "$created" >/dev/null
+            database_id="$(jq -r '.result.uuid // .result.id // empty' <<< "$created")"
+            action="created-new-dedicated-database"
+          fi
+          [[ "$database_id" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "::error::Cloudflare did not return a valid D1 UUID."; exit 1; }
+          echo "database_id=$database_id" >> "$GITHUB_OUTPUT"
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "D1 resource status: $action"
+
+      - name: Apply all ordered migrations to remote D1
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DEVSTUDIO_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ steps.d1.outputs.database_id }}
+        run: |
+          set -euo pipefail
+          config=".wrangler.provision.toml"
+          trap 'rm -f "$config"' EXIT
+          cat > "$config" <<EOF
+          name = "palapa-devstudio"
+          main = "src/index.js"
+          compatibility_date = "2026-12-15"
+
+          [[d1_databases]]
+          binding = "DB"
+          database_name = "palapa-devstudio-meta"
+          database_id = "$D1_DATABASE_ID"
+          migrations_dir = "../schema"
+          EOF
+          npx --yes wrangler@4.173.1 d1 migrations apply palapa-devstudio-meta --remote --config "$config"
+          npx --yes wrangler@4.173.1 d1 migrations list palapa-devstudio-meta --remote --config "$config"
+
+      - name: Persist the non-secret D1 ID in the dedicated Worker config
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          D1_DATABASE_ID: ${{ steps.d1.outputs.database_id }}
+          GH_REPOSITORY: ${{ github.repository }}
+          DISPATCH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, json, os, urllib.error, urllib.request
+
+          repo = os.environ["GH_REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          database_id = os.environ["D1_DATABASE_ID"]
+          dispatch_sha = os.environ["DISPATCH_SHA"]
+          api = f"https://api.github.com/repos/{repo}"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "PALAPA-DevStudio-D1-Provisioner",
+          }
+
+          def request(url, method="GET", payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  return json.loads(response.read())
+
+          ref = request(api + "/git/ref/heads/main")
+          if ref["object"]["sha"] != dispatch_sha:
+              raise SystemExit("main moved after dispatch; D1 is migrated but config commit is stopped. Rerun after review.")
+
+          path = "devstudio/worker/wrangler.toml"
+          current = request(api + "/contents/" + path + "?ref=main")
+          content = base64.b64decode(current["content"]).decode("utf-8")
+          start = "# D1_BINDING_PLACEHOLDER_BEGIN"
+          end = "# D1_BINDING_PLACEHOLDER_END"
+          block = (
+              '[[d1_databases]]\n'
+              'binding = "DB"\n'
+              'database_name = "palapa-devstudio-meta"\n'
+              f'database_id = "{database_id}"\n'
+              'migrations_dir = "../schema"'
+          )
+          if start in content and end in content:
+              before, rest = content.split(start, 1)
+              _, after = rest.split(end, 1)
+              content = before + block + after
+          elif 'database_name = "palapa-devstudio-meta"' in content:
+              if f'database_id = "{database_id}"' not in content:
+                  raise SystemExit("A different D1 ID is already configured; refusing to overwrite it.")
+              print("D1 binding already matches; no config commit needed.")
+              raise SystemExit(0)
+          else:
+              raise SystemExit("D1 placeholder not found; refusing an unsafe config edit.")
+
+          payload = {
+              "message": "chore(devstudio): record provisioned metadata D1 binding",
+              "content": base64.b64encode(content.encode()).decode(),
+              "sha": current["sha"],
+              "branch": "main",
+          }
+          result = request(api + "/contents/" + path, method="PUT", payload=payload)
+          print("Committed non-secret D1 binding:", result["commit"]["sha"])
+          PY
+
+      - name: Confirm provisioning did not deploy or enable the API
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Eq '^DEVSTUDIO_API_ENABLED[[:space:]]*=[[:space:]]*"true"' wrangler.toml; then
+            echo "::error::API feature flag unexpectedly enabled."
+            exit 1
+          fi
+          echo "D1 migrations applied. Worker was not deployed. API feature flag remains disabled."

@@ -15,3 +15,52 @@
 .release-center>p{margin:0 0 10px;color:#7f8d84;font-size:9px;line-height:1.6}
 .button-secondary{margin-top:12px;padding:9px 12px;border:1px solid #dce5de;border-radius:7px;background:#fff;color:#315b40;font:inherit;font-size:9px;font-weight:750}
 .button-secondary:disabled{opacity:.55;cursor:wait}
+
+
+/* PALAPA DevStudio visual refresh — responsive workspace polish */
+:root{--forest:#102f25;--green:#205b3d;--gold:#d7b45b;--ink:#1d3528;--muted:#748379;--line:#e1e9e2;--paper:#f2f6f2}
+body{background:radial-gradient(ellipse at 82% 0%,#e7f0e8 0,transparent 34%),var(--paper);color:var(--ink)}
+.sidebar{background:linear-gradient(180deg,#0d2b20 0%,#143e2c 58%,#102f25 100%);padding:25px 17px;box-shadow:8px 0 28px #102f2510}
+.logo{border-radius:14px;box-shadow:0 5px 16px #d5a83c35}
+.workspace{background:#ffffff0a;border-color:#ffffff22}
+.nav{min-height:39px;border-radius:9px;font-size:11px;transition:background .16s ease,color .16s ease,transform .16s ease}
+.nav:hover{transform:translateX(2px)}
+.nav.active{background:linear-gradient(90deg,#ffffff20,#ffffff0b);box-shadow:inset 3px 0 #e1bd63,0 4px 14px #071a1020}
+header{background:#ffffffed;backdrop-filter:blur(14px);box-shadow:0 5px 18px #1b3b2707}
+main{padding-top:32px}
+.hero{min-height:270px;padding:39px 40px;border:1px solid #ffffff18;border-radius:20px;background:radial-gradient(circle at 83% 45%,#ffffff12,transparent 27%),linear-gradient(115deg,#0e3023 0%,#174a32 60%,#226243 100%);box-shadow:0 20px 45px #123b2c20}
+.hero h1{font-size:clamp(30px,3vw,40px);line-height:1.12}
+.hero p{font-size:12px;line-height:1.8}
+.hero button{padding:12px 17px;border-radius:9px;box-shadow:0 7px 18px #071a1028;transition:transform .16s ease,filter .16s ease}
+.hero button:hover{transform:translateY(-2px);filter:brightness(1.04)}
+.hero-art{right:8%;transform:translateY(-50%) scale(1.08)}
+.heading{margin:31px 0 15px}
+.heading h2,.panel h2{font-size:16px}
+.metrics{gap:13px}
+.metrics article,.projects article,.panel,.details article,.notice,.feature,.empty,.live-panel{border-radius:14px;box-shadow:0 8px 26px #173b2809;transition:transform .16s ease,box-shadow .16s ease}
+.metrics article{padding:18px;border-top:2px solid #dce9de}
+.metrics article:hover,.projects article:hover,.details article:hover{transform:translateY(-2px);box-shadow:0 14px 30px #173b2812}
+.metrics b{font-size:28px}
+.projects{gap:15px}
+.projects article{padding:21px}
+.projects h3{font-size:17px}
+.projects p,.panel li,.details p{font-size:10px;line-height:1.75}
+.projects button,.panel>button{padding:8px 0}
+.columns{gap:15px;margin-top:15px}
+.panel{padding:21px}
+.page-title{margin:9px 0 22px}
+.page-title h1{font-size:clamp(25px,2.6vw,32px)}
+.notice,.feature{padding:20px}
+.details{gap:13px}
+.details article{padding:19px}
+.live-panel{padding:20px}
+.live-row{padding:13px;border-radius:10px}
+.live-row b{font-size:11px}
+.live-row span,.live-empty{font-size:10px}
+.main>footer{padding:18px 30px}
+button,.nav{ -webkit-tap-highlight-color:transparent}
+button:focus-visible,a:focus-visible{outline-offset:4px}
+@media(max-width:1050px){.hero-art{right:-1%;opacity:.45}.hero{padding:32px}}
+@media(max-width:760px){main{padding:18px 14px 30px}.hero{min-height:245px;padding:27px 21px;border-radius:16px}.hero h1{font-size:28px}.hero p{max-width:440px;font-size:11px}.hero-art{right:-105px;opacity:.18}.metrics{gap:9px}.metrics article{padding:14px}.projects article,.panel{padding:17px}.heading{align-items:flex-start;gap:12px}.heading time{white-space:nowrap}.main>footer{padding:15px 14px}}
+@media(max-width:390px){.hero h1{font-size:25px}.hero{padding:23px 17px}.metrics b{font-size:23px}.heading time{font-size:8px;padding:7px}}
+@media(prefers-reduced-motion:reduce){.nav,.metrics article,.projects article,.details article,.hero button{transition:none}}

@@ -159,3 +159,16 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] Website helper and Android reservation paths share the same nested reservation location `branches/{branchCloudId}/assetCodes/{reservationId}`; website emulator regression reproduced the stale-owner/different-identity rejection.
 - [x] Read-only local search found no signing keystore file in the active Android or Website working folders. Preserve Dropbox `palapa-production.jks`; safe encrypted transfer of `Katasandi.txt` remains blocked by SentinelX's trusted-host policy.
 - [ ] Required fix scope before release: align Android `uploadInitialSnapshot`, `validateAndReserveAssetCode`, and `syncAsset`; Website `reserveAndroidAssetCode`; Firestore reservation update rules; add tests for missing, deleted, stale-different-identity, and active-same-identity owners. Keep active same-branch/same-code ownership protected. No source or live rules were changed in this investigation.
+
+
+## PALAPA DevStudio — modern private workspace UI — 2026-12-15
+- [x] Replaced the former static preparation dashboard with a responsive PALAPA-branded workspace layout: sidebar navigation, topbar/account identity, environment badge, dashboard overview, project workspaces, activation milestones, and governance summary.
+- [x] Added dedicated views for AsetTrack Android, AsetTrack Website, Build Center, Code Studio, AI Assistant, Backup & Restore, Security Center, and Activity Log. Each view clearly states which capabilities are not yet connected; no fake build counts, backup success, source connection, or audit events are shown.
+- [x] Redesigned the private login screen with responsive brand presentation, accessible form/status layout, and retained Firebase Email/Password sign-in, email verification resend/change flow, and existing Palapa username mapping.
+- [x] Added same-origin dashboard assets, responsive mobile navigation, server session verification via /whoami, role/email display, automatic redirect on missing/expired session, and CSRF-protected /logout.
+- [x] Updated static asset CSP to allow only same-origin dashboard JS/CSS and same-origin API calls; login continues to receive a per-response nonce and Firebase identity endpoints from the Worker login handler.
+- [x] Added UI regression tests and updated offline foundation validation to verify dashboard modules, private environment labels, session/logout controls, and restrictive headers.
+- [ ] CI must pass before merge. No Worker runtime, Firebase configuration, allow-list, Cloudflare resource, DNS, or production deployment was changed.
+- [ ] Cloudflare deployment remains blocked until the owner confirms Workers Free/no-payment status and deployment secrets/configuration can be verified without exposing secret values.
+- [ ] Build Center, Code Studio editor, AI provider, backup API, and audit API remain preparation surfaces; backend workflows must be implemented and independently tested before activation.
+- [ ] The DevStudio site URL remains a private/locked endpoint; this UI branch has not been deployed.

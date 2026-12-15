@@ -4,7 +4,7 @@ This repository is an automation-only control plane. It contains no Android or w
 
 ## Separation of responsibilities
 - DevStudio UI/API: dedicated Cloudflare Worker with Worker-first Static Assets. A Worker deployment is recorded as active, but its health endpoint reports `status: locked`; deployment existence does not mean login/dashboard access is ready.
-- Identity: Firebase Authentication email/password; the login page exposes the `Palapa` username and maps it to the dedicated `palapa@palapadevstudio.com` identity.
+- Identity: Firebase Authentication email/password; the login page exposes the `Palapa` username and maps it to the dedicated `firnanda.bagus01@gmail.com` identity.
 - Authorization: Firestore `devstudio_users/{uid}` allow-list and role record; the Worker verifies Firebase ID tokens and reads the record under Firestore Security Rules.
 - Hosting: Cloudflare Workers Free only; no Cloudflare Zero Trust Access.
 - Firebase: separate `palapa-devstudio` project on Spark only. Never reuse AsetTrack production project `palapa-toserba`.
@@ -66,6 +66,6 @@ This repository is an automation-only control plane. It contains no Android or w
 Existing production workflows and live AsetTrack services remain authoritative. This branch does not deploy, modify, or access production source or data.
 
 ## Code Studio, Build Center, and AI
-The responsive dashboard includes dedicated project, Build Center, Code Studio, AI Assistant, Backup & Restore, Security, and Activity Log areas. These remain preparation-only UI surfaces; they are not connected to source files, a code editor runtime, a build runner, or an AI model yet. No public UI is deployed.
+The responsive private dashboard includes project workspaces, Build Center, Code Studio, AI Assistant, Backup & Restore, Security, and Activity Log. Login uses the existing DevStudio Firebase Auth identity; the server session is checked through `/whoami` and logout is CSRF-protected. The dashboard surfaces are currently an authenticated preparation UI only: no source editor, build runner, backup API, audit API, or AI provider is active. No public UI deployment is authorized until the free-tier and deployment gates pass.
 
 No paid AI provider or billing is permitted. Code generation must produce reviewable patches and never apply directly to authoritative source. Build targets are fixed and compatibility checks must block invalid releases.

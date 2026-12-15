@@ -1,176 +1,19 @@
-<!doctype html>
-<html lang="id">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex,nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; script-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#123b2c">
-  <title>PALAPA DevStudio</title>
-  <style>
-    :root {
-      color-scheme: light;
-      --green-950:#102f25; --green-900:#123b2c; --green-800:#19523b;
-      --green-700:#26734d; --green-100:#e8f2eb; --gold:#d5a83c;
-      --ink:#1c2b24; --muted:#68776e; --line:#e4eae5; --paper:#f5f7f4;
-      --white:#fff; --shadow:0 8px 28px rgba(18,59,44,.07);
-      font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
-    }
-    .skip-link{position:absolute;left:-9999px;top:8px;background:#fff;color:var(--green-950);padding:10px 14px;border-radius:8px;z-index:10}.skip-link:focus{left:8px}
-    *{box-sizing:border-box}
-    html{scroll-behavior:smooth;scroll-padding-top:18px}
-    :focus-visible{outline:3px solid var(--gold);outline-offset:3px}
-    section[id],article[id],.section-head[id]{scroll-margin-top:18px}
-    .page-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin:8px 0 15px}
-    .page-intro p{max-width:720px}
-    .mini-label{font-size:10px;color:var(--green-700);font-weight:800;letter-spacing:.12em;text-transform:uppercase}
-    .status-line{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-    .status-line span{font-size:10px;border:1px solid var(--line);border-radius:99px;padding:6px 9px;color:var(--muted);background:#fff}
-    .panel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-    .panel-grid .panel{min-width:0}
-    .panel ul{padding-left:18px;margin:8px 0 0;color:var(--muted);font-size:11px;line-height:1.7}
-    nav a:focus-visible{outline-color:var(--gold)}
-    @media(max-width:640px){.panel-grid{grid-template-columns:1fr}.page-intro{display:block}}
-    body{margin:0;background:var(--paper);color:var(--ink);min-height:100vh}
-    a{color:inherit;text-decoration:none}
-    .shell{min-height:100vh;display:grid;grid-template-columns:250px minmax(0,1fr)}
-    aside{background:var(--green-950);color:#eaf3ed;padding:24px 16px;display:flex;flex-direction:column;gap:28px}
-    .brand{display:flex;align-items:center;gap:12px;padding:2px 8px 18px;border-bottom:1px solid rgba(255,255,255,.14)}
-    .mark{width:42px;height:42px;border-radius:12px;background:var(--gold);color:var(--green-950);display:grid;place-items:center;font-weight:900;font-size:20px;letter-spacing:-1px}
-    .brand strong{display:block;font-size:15px;letter-spacing:.08em}
-    .brand small{display:block;color:#b9d0c2;font-size:11px;margin-top:3px;letter-spacing:.12em}
-    .nav-label{font-size:10px;text-transform:uppercase;letter-spacing:.16em;color:#91ad9c;padding:0 12px;margin:0 0 8px}
-    nav{display:grid;gap:5px}
-    nav a{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:9px;color:#d5e4da;font-size:13px}
-    nav a.active{background:#24533e;color:#fff;box-shadow:inset 3px 0 var(--gold)}
-    nav a span{width:18px;text-align:center;color:#c4d7ca;font-size:15px}
-    .side-foot{margin-top:auto;border-top:1px solid rgba(255,255,255,.14);padding:16px 8px 0;color:#a9c1b2;font-size:11px;line-height:1.6}
-    .main{min-width:0}
-    header{height:76px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 34px;gap:16px}
-    .crumb{font-size:12px;color:var(--muted)} .crumb b{color:var(--ink);font-weight:650}
-    .right-head{display:flex;align-items:center;gap:12px}
-    .env{display:inline-flex;align-items:center;gap:7px;border:1px solid #d8e9dc;background:#edf6ef;color:#24613d;border-radius:99px;padding:7px 11px;font-size:11px;font-weight:750;letter-spacing:.06em}
-    .env i{width:7px;height:7px;background:#31945a;border-radius:50%}
-    .avatar{width:34px;height:34px;border-radius:50%;background:var(--green-100);color:var(--green-800);display:grid;place-items:center;font-size:12px;font-weight:800}
-    main{max-width:1400px;margin:auto;padding:32px 34px 48px}
-    .welcome{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:25px}
-    .eyebrow{color:var(--green-700);font-size:10px;font-weight:800;letter-spacing:.18em;text-transform:uppercase}
-    h1{font-size:27px;letter-spacing:-.035em;margin:7px 0 7px;color:var(--green-950)}
-    .sub{margin:0;color:var(--muted);font-size:13px;line-height:1.6}
-    .tag{background:#fff8e7;border:1px solid #f0dfb4;color:#87651b;border-radius:8px;padding:8px 11px;font-size:11px;font-weight:700;white-space:nowrap}
-    .notice{display:flex;align-items:flex-start;gap:12px;padding:15px 17px;background:#fff;border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:11px;box-shadow:var(--shadow);margin-bottom:22px}
-    .notice .symbol{width:25px;height:25px;border-radius:8px;background:#fff4d9;color:#896516;display:grid;place-items:center;font-weight:900;flex:none}
-    .notice strong{font-size:12px;color:var(--green-950)} .notice p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.55}
-    .section-head{display:flex;align-items:center;justify-content:space-between;margin:26px 0 12px}
-    h2{font-size:14px;margin:0;color:var(--green-950)} .hint{font-size:11px;color:var(--muted)}
-    .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-    .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;box-shadow:var(--shadow);min-width:0}
-    .card-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:15px}
-    .project-icon{width:36px;height:36px;border-radius:10px;background:var(--green-100);color:var(--green-800);display:grid;place-items:center;font-weight:850}
-    .state{font-size:10px;color:#8a6a23;background:#fff7e5;border-radius:99px;padding:5px 8px;font-weight:700}
-    .card h3{font-size:14px;margin:0 0 5px;color:var(--green-950)}
-    .card p{font-size:11px;color:var(--muted);line-height:1.5;margin:0;min-height:34px}
-    .card-foot{border-top:1px solid #edf0ed;margin-top:15px;padding-top:12px;display:flex;justify-content:space-between;color:#718078;font-size:10px}
-    .grid-bottom{display:grid;grid-template-columns:1.25fr .75fr;gap:14px;margin-top:14px}
-    .panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:19px;box-shadow:var(--shadow)}
-    .panel h2{margin-bottom:15px}
-    .steps{display:grid;gap:13px}
-    .step{display:flex;align-items:flex-start;gap:11px}
-    .step-num{width:24px;height:24px;border-radius:8px;background:#edf4ee;color:var(--green-800);display:grid;place-items:center;font-size:11px;font-weight:800;flex:none}
-    .step strong{display:block;font-size:11px;color:var(--ink);margin:1px 0 3px}
-    .step small{display:block;font-size:10px;color:var(--muted);line-height:1.5}
-    .guard{display:grid;gap:10px}
-    .guard-row{display:flex;align-items:center;gap:9px;font-size:11px;color:#53645a}
-    .check{width:18px;height:18px;border-radius:6px;background:#e8f2eb;color:#26734d;display:grid;place-items:center;font-size:11px;flex:none}
-    footer{padding:22px 34px;color:#89958d;font-size:10px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}
-    @media(max-width:900px){.shell{grid-template-columns:210px minmax(0,1fr)}main{padding:26px 22px}.cards{grid-template-columns:1fr 1fr}.grid-bottom{grid-template-columns:1fr}}
-    @media(max-width:640px){.shell{display:block}aside{padding:13px 14px;gap:12px}.brand{padding:0 4px 12px}.nav-label,.side-foot{display:none}nav{display:flex;overflow-x:auto;padding-bottom:2px}nav a{white-space:nowrap;padding:9px 10px;font-size:11px}nav a span{display:none}header{height:56px;padding:0 16px}.crumb{font-size:11px}.right-head{gap:8px}.avatar{width:30px;height:30px}main{padding:23px 15px 32px}.welcome{display:block}h1{font-size:23px}.tag{display:inline-block;margin-top:13px}.cards{grid-template-columns:1fr}.card p{min-height:0}.grid-bottom{grid-template-columns:1fr}.hint{display:none}footer{padding:17px 15px;display:block;line-height:1.8}}
-  </style>
-</head>
-<body>
-<a class="skip-link" href="#dashboard">Lewati ke konten utama</a>
-<div class="shell">
-  <aside aria-label="Navigasi utama">
-    <div class="brand"><div class="mark" aria-hidden="true">P</div><div><strong>PALAPA</strong><small>DEVSTUDIO</small></div></div>
-    <div>
-      <p class="nav-label">Workspace</p>
-      <nav>
-        <a class="active" href="#dashboard" aria-current="page"><span>▦</span>Dashboard</a>
-        <a href="#android"><span>▣</span>AsetTrack Android</a>
-        <a href="#website"><span>▤</span>AsetTrack Website</a>
-      </nav>
-    </div>
-    <div>
-      <p class="nav-label">Operations</p>
-      <nav>
-        <a href="#build"><span>⚙</span>Build Center</a>
-        <a href="#code-studio"><span>⌘</span>Code Studio</a>
-        <a href="#ai-studio"><span>✦</span>AI Assistant</a>
-        <a href="#backup"><span>◫</span>Backup &amp; Restore</a>
-        <a href="#security"><span>◇</span>Security</a>
-        <a href="#activity"><span>≡</span>Activity Log</a>
-      </nav>
-    </div>
-    <div class="side-foot">PALAPA DevStudio<br>Ruang kerja pengembangan terisolasi.<br>Production tidak terhubung.</div>
-  </aside>
-  <div class="main">
-    <header><div class="crumb">Workspace <span aria-hidden="true">/</span> <b>Dashboard</b></div><div class="right-head"><span class="env"><i></i> DEVELOPMENT</span><div class="avatar" aria-label="Akun belum masuk">—</div></div></header>
-    <main id="dashboard">
-      <div class="welcome">
-        <div><div class="eyebrow">PALAPA · Engineering Workspace</div><h1>Selamat datang di DevStudio</h1><p class="sub">Pusat kendali pengembangan AsetTrack Android dan Website.<br>Terpisah dari layanan dan data produksi.</p></div>
-        <div class="tag">ENVIRONMENT: DEVELOPMENT</div>
-      </div>
-      <section class="notice" aria-label="Status infrastruktur">
-        <div class="symbol">!</div><div><strong>Mode persiapan — layanan operasional belum diaktifkan</strong><p>Halaman ini masih pratinjau antarmuka. Worker sudah memiliki catatan deployment, tetapi statusnya terkunci; login, database, build, deployment operasional, dan pemulihan belum dinyatakan siap sebelum pengujian privat selesai.</p></div>
-      </section>
-      <div class="page-intro"><div><div class="mini-label">Workspace overview</div><p class="sub">Ringkasan proyek dan status kesiapan. Setiap area kerja terpisah; belum ada koneksi ke source lokal atau layanan produksi.</p><div class="status-line"><span>2 proyek direncanakan</span><span>0 source terhubung</span><span>Worker: terkunci</span></div></div></div><div class="section-head"><h2>Project Workspace</h2><span class="hint">Dua proyek · source belum dipindahkan</span></div>
-      <section class="cards" aria-label="Daftar proyek">
-        <article class="card" id="android"><div class="card-top"><div class="project-icon">A</div><span class="state">Belum terhubung</span></div><h3>AsetTrack Android</h3><p>Build khusus distribusi Group, pemeriksaan paket, versi, dan hasil pengujian.</p><div class="card-foot"><span>Target: Android Group</span><span>Menunggu setup</span></div></article>
-        <article class="card" id="website"><div class="card-top"><div class="project-icon">W</div><span class="state">Belum terhubung</span></div><h3>AsetTrack Website</h3><p>Validasi build website, pemeriksaan fitur, dan persiapan rilis terkontrol.</p><div class="card-foot"><span>Target: Website</span><span>Menunggu setup</span></div></article>
-        <article class="card" id="build"><div class="card-top"><div class="project-icon">B</div><span class="state">Belum aktif</span></div><h3>Build Center</h3><p>Antrean build, pemeriksaan otomatis, checksum, dan artefak rilis.</p><div class="card-foot"><span>Runner: GitHub-hosted</span><span>Belum dikonfigurasi</span></div></article>
-      </section>
-      <div class="section-head"><h2>Operations &amp; Governance</h2><span class="hint">Akses dibatasi setelah infrastruktur privat siap</span></div>
-      <div class="grid-bottom">
-        <section class="panel" id="backup"><h2>Persiapan berikutnya</h2><div class="steps">
-          <div class="step"><div class="step-num">1</div><div><strong>Aktifkan infrastruktur privat</strong><small>Pages, API Worker, database metadata, dan autentikasi khusus DevStudio.</small></div></div>
-          <div class="step"><div class="step-num">2</div><div><strong>Uji backup dan pemulihan</strong><small>Salinan B2 dan Dropbox harus dapat diunduh kembali dan lolos SHA-256.</small></div></div>
-          <div class="step"><div class="step-num">3</div><div><strong>Verifikasi source lokal</strong><small>Source hanya dipindahkan setelah backup independen terverifikasi.</small></div></div>
-          <div class="step"><div class="step-num">4</div><div><strong>Uji Development dan Staging</strong><small>Production tetap terkunci sampai ada persetujuan khusus.</small></div></div>
-        </div></section>
-        <section class="panel" id="security"><h2>Guardrails keamanan</h2><div class="guard">
-          <div class="guard-row"><span class="check">✓</span> Tidak menyimpan source di GitHub publik</div>
-          <div class="guard-row"><span class="check">✓</span> Tidak memakai resource produksi</div>
-          <div class="guard-row"><span class="check">✓</span> Runner publik, bukan self-hosted</div>
-          <div class="guard-row"><span class="check">✓</span> Tidak mengaktifkan billing atau trial</div>
-          <div class="guard-row"><span class="check">✓</span> Production perlu persetujuan terpisah</div>
-        </div></section>
-      </div>
-      <div class="section-head" id="code-studio"><h2>Code Studio · Editor &amp; Generator</h2><span class="hint">Preview · belum terhubung</span></div>
-      <section class="panel">
-        <div class="notice" style="margin-bottom:14px"><div class="symbol">!</div><div><strong>Editor belum diaktifkan</strong><p>Workspace ini akan menyediakan editor kode, pembuat file/komponen, perbandingan perubahan (diff), pemeriksaan otomatis, preview, dan rollback. Source baru bisa diedit setelah vault privat, autentikasi, dan API tersedia.</p></div></div>
-        <div class="guard">
-          <div class="guard-row"><span class="check">✓</span> Perubahan selalu menjadi draft/revisi baru; tidak menimpa source asli.</div>
-          <div class="guard-row"><span class="check">✓</span> Tampilkan diff dan hasil test sebelum perubahan diterapkan.</div>
-          <div class="guard-row"><span class="check">✓</span> Build dari revision ID tetap, bukan source yang berubah di tengah proses.</div>
-          <div class="guard-row"><span class="check">✓</span> Pemulihan kembali ke revisi terverifikasi tersedia sebelum editor dibuka.</div>
-        </div>
-      </section>
-      <div class="section-head" id="ai-studio"><h2>AI Assistant · Code Generator</h2><span class="hint">Mesin AI belum terhubung</span></div>
-      <section class="panel">
-        <div class="notice" style="margin-bottom:14px"><div class="symbol">✦</div><div><strong>Ruang AI disiapkan — model belum tersambung</strong><p>AI akan membantu membaca struktur proyek, menjelaskan error, mengusulkan patch, membuat kode dan test, serta menyiapkan ringkasan perubahan. AI tidak boleh mengubah source atau menjalankan build/deploy tanpa persetujuan.</p></div></div>
-        <div class="guard">
-          <div class="guard-row"><span class="check">✓</span> Desain provider-agnostic; tidak mengunci layanan berbayar.</div>
-          <div class="guard-row"><span class="check">✓</span> Tidak mengirim source, rahasia, atau data produksi ke model eksternal secara otomatis.</div>
-          <div class="guard-row"><span class="check">✓</span> Hasil AI berupa patch ter-review, bukan perubahan langsung.</div>
-          <div class="guard-row"><span class="check">✓</span> Jika opsi AI gratis yang aman tidak tersedia, fitur tetap nonaktif—tanpa billing.</div>
-        </div>
-      </section>
-      <div class="section-head" id="activity"><h2>Activity Log</h2><span class="hint">Belum ada aktivitas operasional</span></div>
-      <section class="panel"><p class="sub">Riwayat build, perubahan konfigurasi, backup, dan deployment belum terhubung ke Activity Log. Worker DevStudio memiliki catatan deployment terkunci; tidak ada aktivitas produksi AsetTrack yang ditampilkan di sini.</p></section>
-    </main>
-    <footer><span>© PALAPA DevStudio · Development Workspace</span><span>Private access required · No production connection</span></footer>
-  </div>
-</div>
-</body>
-</html>
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#102f25"><title>PALAPA DevStudio · Workspace</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head><body>
+<div class="shell"><aside class="sidebar" id="sidebar"><a class="brand" href="#dashboard" data-page="dashboard"><span class="logo">P</span><span><b>PALAPA</b><small>DEVSTUDIO</small></span></a><div class="workspace"><span>⌘</span><div><small>WORKSPACE</small><b>Engineering</b></div><i>⌄</i></div><nav><label>OVERVIEW</label><button class="nav active" data-page="dashboard">▦　Dashboard</button><label>PROJECTS</label><button class="nav" data-page="android">▣　AsetTrack Android</button><button class="nav" data-page="website">▤　AsetTrack Website</button><label>DEVELOPMENT</label><button class="nav" data-page="build">⌁　Build Center <small>LOCKED</small></button><button class="nav" data-page="code">⌘　Code Studio</button><button class="nav" data-page="ai">✧　AI Assistant</button><label>GOVERNANCE</label><button class="nav" data-page="backup">◫　Backup &amp; Restore</button><button class="nav" data-page="security">◇　Security</button><button class="nav" data-page="activity">≡　Activity Log</button></nav><div class="side-bottom"><span class="online"></span><div><b>Private workspace</b><small>Session protected</small></div></div></aside>
+<div class="main"><header><div class="left"><button id="menu" class="icon" aria-label="Buka navigasi" aria-controls="sidebar" aria-expanded="false">☰</button><span>Workspace　/　<b id="crumb">Dashboard</b></span></div><div class="right"><span class="env">● DEVELOPMENT</span><div class="account"><span id="avatar">P</span><div><b id="email">Memuat akun…</b><small id="role">Memverifikasi sesi</small></div></div><button id="logout" class="icon" aria-label="Keluar">↗</button></div></header>
+<main id="content" tabindex="-1">
+<section class="view active" id="dashboard" data-view="dashboard"><div class="hero"><div class="eyebrow">PALAPA ENGINEERING WORKSPACE</div><h1>Selamat datang,<br><em>mari mulai membangun.</em></h1><p>Satu ruang kerja untuk mengelola pengembangan, validasi, dan kesiapan rilis aplikasi PALAPA secara terkontrol.</p><button data-page="android">Buka proyek　→</button><div class="hero-art"><div class="orb"></div><div class="core">P</div><span>BUILD —</span><span>SECURE ✓</span><span>DEPLOY LOCKED</span></div></div>
+<div class="heading"><div><small>WORKSPACE OVERVIEW</small><h2>Ringkasan lingkungan</h2><p>Status kesiapan yang terverifikasi saat ini.</p></div><time id="today">Hari ini</time></div>
+<div class="metrics"><article><small>PROJECTS</small><b>02</b><p>Android &amp; Website direncanakan</p></article><article><small>SOURCE CONNECTED</small><b>00</b><p>Menunggu verifikasi vault</p></article><article><small>ACTIVE BUILDS</small><b>00</b><p>Build Center belum aktif</p></article><article><small>ENVIRONMENT</small><b>DEV</b><p>Production tetap terkunci</p></article></div>
+<div class="heading"><div><small>YOUR PROJECTS</small><h2>Project workspace</h2><p>Pilih proyek untuk melihat rencana dan status.</p></div></div>
+<div class="projects"><article><div class="project-head"><span>A</span><i>● Menunggu setup</i></div><small>MOBILE APPLICATION</small><h3>AsetTrack Android</h3><p>Build distribusi Group, validasi paket, pengujian impor, sinkronisasi, dan notifikasi.</p><footer>Target package <b>com.palapa.toserba.group</b></footer><button data-page="android">Lihat workspace →</button></article><article><div class="project-head web"><span>W</span><i>● Menunggu setup</i></div><small>WEB APPLICATION</small><h3>AsetTrack Website</h3><p>Validasi fungsi website, pemeriksaan rilis, dan publikasi terkontrol dari source terverifikasi.</p><footer>Environment <b>Development → Staging</b></footer><button data-page="website">Lihat workspace →</button></article></div>
+<div class="columns"><article class="panel"><small>GETTING STARTED</small><h2>Tahapan aktivasi</h2><ul><li><b>Identitas dan akses privat</b><span>Firebase Auth dan allow-list disiapkan.</span></li><li><b>Fondasi keamanan</b><span>Session cookie, origin check, dan default-deny diuji.</span></li><li><b>Verifikasi hosting dan storage</b><span>Pastikan batas gratis, vault, dan backup independen.</span></li><li><b>Hubungkan source dan staging</b><span>Setelah backup dan checksum diverifikasi.</span></li></ul></article><article class="panel"><small>POLICY &amp; CONTROL</small><h2>Prinsip operasional</h2><ul class="checks"><li>Gratis sebagai batas tetap <span>Tanpa billing, trial, atau layanan berbayar.</span></li><li>Source tetap privat <span>GitHub publik hanya untuk workflow dan validasi.</span></li><li>Backup sebelum perubahan <span>Checksum dan restore test wajib lulus.</span></li><li>Production perlu persetujuan <span>Environment dipisahkan.</span></li></ul><button data-page="security">Lihat kebijakan keamanan →</button></article></div></section>
+<section class="view" data-view="android"><div class="page-title"><small>PROJECT / MOBILE</small><h1>AsetTrack Android</h1><p>Workspace aplikasi Android PALAPA Toserba Group.</p></div><div class="notice"><b>Belum ada source yang dimuat</b><p>Source Android tetap berada di komputer pemilik. Hubungkan hanya setelah backup independen dan jalur transfer privat diverifikasi.</p></div><div class="details"><article><small>PACKAGE TARGET</small><b>com.palapa.toserba.group</b><p>Target distribusi yang diizinkan</p></article><article><small>BUILD PIPELINE</small><b>Belum aktif</b><p>Public GitHub-hosted runner</p></article><article><small>VERIFIED SOURCE</small><b>Belum diimpor</b><p>Menunggu manifest &amp; checksum</p></article></div><article class="panel"><small>ANDROID WORKFLOW</small><h2>Alur validasi</h2><ul><li>Verifikasi source &amp; manifest <span>SHA-256 dan identitas revisi.</span></li><li>Compile &amp; unit test <span>Flavor Group dan package resmi.</span></li><li>Staging install &amp; regression <span>Impor, sync, notifikasi, dan update.</span></li><li>Review rilis <span>APK, checksum, versi, dan persetujuan.</span></li></ul></article></section>
+<section class="view" data-view="website"><div class="page-title"><small>PROJECT / WEB</small><h1>AsetTrack Website</h1><p>Validasi website dan publikasi dari revisi terverifikasi.</p></div><div class="notice"><b>Workspace website belum menerima source</b><p>Website produksi tetap terpisah. DevStudio tidak mengubah Hosting, Firebase, atau data produksi.</p></div><div class="details"><article><small>BUILD STATUS</small><b>Belum dimulai</b><p>Tidak ada job operasional</p></article><article><small>TEST STATUS</small><b>Menunggu source</b><p>Unit, emulator, browser test</p></article><article><small>DEPLOY TARGET</small><b>Staging dahulu</b><p>Production terkunci</p></article></div><article class="panel"><small>RELEASE CHECKLIST</small><h2>Gerbang publikasi</h2><ul><li>Revisi source dan manifest tervalidasi</li><li>Test website dan pemeriksaan rilis lulus</li><li>Preview Staging disetujui</li><li>Persetujuan produksi diberikan terpisah</li></ul></article></section>
+<section class="view" data-view="build"><div class="page-title"><small>DEVELOPMENT / AUTOMATION</small><h1>Build Center</h1><p>Build dengan target tetap, revisi immutable, dan pemeriksaan otomatis.</p></div><div class="feature"><small>BUILD PIPELINE · LOCKED</small><h2>Build Center sedang dipersiapkan</h2><p>Job build belum dapat dijalankan sampai source privat, runner publik, checksum, dan Staging gate siap.</p></div><div class="details"><article><small>QUEUED JOBS</small><b>00</b></article><article><small>RUNNING</small><b>00</b></article><article><small>ARTIFACTS</small><b>00</b></article></div><article class="panel"><h2>Kontrol wajib</h2><ul><li>Build dari revision ID dan SHA-256 tetap</li><li>Hanya GitHub-hosted public runner</li><li>Build tidak otomatis berarti deploy</li></ul></article></section>
+<section class="view" data-view="code"><div class="page-title"><small>DEVELOPMENT / EDITOR</small><h1>Code Studio</h1><p>Editor, patch, diff review, dan pengujian kode.</p></div><div class="feature"><small>SAFE EDITING · NOT CONNECTED</small><h2>Editor belum terhubung ke source</h2><p>Editor bekerja pada salinan revisi, tidak menimpa source asli di komputer.</p></div><article class="panel"><h2>Aturan perubahan</h2><ul><li>Perubahan dibuat sebagai patch/revisi baru</li><li>Diff ditampilkan sebelum diterapkan</li><li>Test wajib lulus sebelum Staging</li><li>Rollback hanya ke revisi terverifikasi</li></ul></article></section>
+<section class="view" data-view="ai"><div class="page-title"><small>DEVELOPMENT / ASSISTANT</small><h1>AI Assistant</h1><p>Bantuan memahami kode, menyusun patch, dan menyiapkan test.</p></div><div class="feature"><small>PROVIDER AGNOSTIC · NOT CONNECTED</small><h2>AI Assistant belum tersambung</h2><p>Tidak ada provider AI aktif. Tidak ada source atau rahasia yang dikirim ke layanan eksternal.</p></div><article class="panel"><h2>Aturan AI</h2><ul><li>Tanpa biaya; jika opsi gratis aman tidak tersedia, tetap nonaktif</li><li>Hasil berupa patch untuk ditinjau</li><li>Tidak ada upload source otomatis ke model eksternal</li></ul></article></section>
+<section class="view" data-view="backup"><div class="page-title"><small>GOVERNANCE / STORAGE</small><h1>Backup &amp; Restore</h1><p>Salinan independen, manifest, checksum, dan pemulihan teruji.</p></div><div class="notice"><b>Backup vault belum disetujui untuk source</b><p>B2 lulus smoke test, tetapi batas gratis, kontrol biaya, dan cakupan kunci perlu diverifikasi. Kuota Dropbox juga belum dipastikan.</p></div><div class="details"><article><small>PRIMARY VAULT</small><b>B2 · Smoke test</b><p>Belum untuk source</p></article><article><small>INDEPENDENT COPY</small><b>Dropbox</b><p>Kuota belum diverifikasi</p></article><article><small>RESTORE GATE</small><b>Required</b><p>SHA-256 + isolated restore</p></article></div><article class="panel"><h2>Restore policy</h2><ul><li>Simpan manifest dan identitas revisi</li><li>Verifikasi SHA-256 setiap arsip</li><li>Pulihkan ke folder kosong terpisah</li><li>Jalankan acceptance test sebelum dinyatakan pulih</li></ul></article></section>
+<section class="view" data-view="security"><div class="page-title"><small>GOVERNANCE / ACCESS</small><h1>Security Center</h1><p>Identitas, sesi, akses, dan pemisahan environment.</p></div><div class="details"><article><small>AUTHENTICATION</small><b>Firebase Auth</b><p>Dedicated DevStudio project</p></article><article><small>AUTHORIZATION</small><b>Firestore allow-list</b><p>Role checked server-side</p></article><article><small>SESSION</small><b>15 minutes</b><p>Secure · HttpOnly · SameSite</p></article></div><article class="panel"><h2>Protection layers</h2><ul><li>UID harus terdaftar aktif pada allow-list</li><li>Cookie bertanda tangan dan CSRF logout</li><li>DevStudio tidak memakai Firebase produksi AsetTrack</li><li>Firebase Spark dan Cloudflare Workers Free tetap menjadi batas</li></ul></article></section>
+<section class="view" data-view="activity"><div class="page-title"><small>GOVERNANCE / AUDIT</small><h1>Activity Log</h1><p>Jejak perubahan, backup, build, dan aktivitas akses.</p></div><div class="empty"><span>≡</span><h2>Belum ada aktivitas operasional</h2><p>Riwayat akan tampil setelah API audit terhubung. Saat ini backend belum melaporkan event build, perubahan source, backup, atau deployment.</p></div></section>
+</main><footer>© 2026 PALAPA DevStudio <span>● DEVELOPMENT ENVIRONMENT · PRIVATE ACCESS</span><span>PALAPA Toserba</span></footer></div></div><div class="scrim" id="scrim"></div><div class="toast" id="toast" role="status" aria-live="polite"></div></body></html>

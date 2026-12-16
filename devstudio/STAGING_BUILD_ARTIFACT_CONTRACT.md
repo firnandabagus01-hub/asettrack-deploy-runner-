@@ -24,10 +24,11 @@ Build only from an immutable, previously verified source revision on a public Gi
 - Admission is allowed only for a staging job whose revision has a matching immutable `revision_verifications` attestation.
 - The source-download ticket is `build-download`, bound to claim, job, project, revision, target, source and manifest digests, repository ID, workflow SHA, run ID, run attempt, and a five-minute expiry.
 - The source-download ticket is consumed once after exact B2 read-back.
-- A separate `artifact-upload` ticket is issued only for the same running job and same OIDC run identity. It is also single-use and expires after five minutes.
+- A separate `job-failure` ticket is issued atomically at job start for the same run-owned job. It is single-use and expires after one hour so the runner can report build failures even when no artifact bucket is configured.
+- An `artifact-upload` ticket is requested only after a successful sandbox build, for the same running job and OIDC run identity. It is single-use and expires after five minutes.
 - Artifact object names are deterministic and immutable, scoped under `devstudio/artifacts/<project_id>/<job_id>/run-<run_id>-attempt-<run_attempt>-<sha256>.<ext>`. A retry may reuse an existing object only after a complete digest/size read-back proves it is byte-identical. A different object at the same logical identity is a hard conflict, never an overwrite.
 - The Worker atomically consumes the upload ticket, records the artifact object key and digest, transitions the job to `succeeded`, sets `finished_at`, and appends the audit event. Any failure before that transaction leaves the job non-successful.
-- A failure callback must be OIDC-bound and may transition only the same running job for the same run attempt to `failed`; it cannot overwrite a successful job.
+- A failure callback must consume the dedicated `job-failure` ticket, be OIDC-bound, and may transition only the same running job for the same run attempt to `failed`; it cannot overwrite a successful job.
 - A successful staging artifact is a candidate only. Publication remains a separate, explicit approval and manual deploy process.
 
 ## Required artifact metadata

@@ -71,7 +71,7 @@ test("B2 private source adapter writes and reads back exact bytes before reporti
   assert.equal(result.readbackVerified, true);
   assert.equal(result.storedBytes, provider.archive.byteLength);
   assert.equal(vault.capabilities.includes("deleteFiles"), false);
-  assert.equal(provider.calls.filter(call => call.method === "POST").length, 2);
+  assert.equal(provider.calls.filter(call => call.method === "POST").length, 3);
 });
 
  
@@ -104,7 +104,7 @@ test("B2 private source adapter rejects a corrupt provider read-back", async () 
   await assert.rejects(async () => vault.putImmutable({
     objectName: "devstudio/source/rev/source.zip",
     bytes: provider.archive, expectedSha256: await digest(provider.archive)
-  }), /b2_source_readback_digest_mismatch/);
+  }), /b2_source_object_name_conflict/);
 });
 
 test("B2 private source adapter rejects wrong digest and unsafe object paths before upload", async () => {

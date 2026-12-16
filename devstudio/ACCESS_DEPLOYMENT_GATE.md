@@ -1,3 +1,16 @@
+## Current verified addendum — 2026-12-16
+
+This addendum supersedes conflicting statements in the historical sections below.
+
+- The dedicated Worker is reachable at `https://palapa-devstudio.firnanda-bagus01.workers.dev`; its health endpoint reports `status: locked`. Browser navigation to `/` redirects to `/login`, `/login` responds 200, and anonymous `/whoami` plus `/api/v1/security/status` return 401. A fresh authenticated sign-in, session issuance, authenticated dashboard and logout/CSRF acceptance have not been completed in this audit.
+- The production Wrangler config declares D1 binding `DB` and native `API_RATE_LIMITER`. This supersedes the historical statement that D1 is deferred/unbound in config. Remote D1 existence and applied migration ledger remain unverified; do not run provisioning or migrations until account Free/no-billing status, backup/rollback, and exact ledger are confirmed.
+- The checked-in production Worker name is `palapa-devstudio`; the example still says `palapa-devstudio-api`. The latter hostname is not a verified second Worker. Do not create or deploy another Worker to resolve the mismatch.
+- `login.html` currently embeds the owner email mapping in browser JavaScript. It is not a password/token, but exposes the account identifier. Move this mapping server-side in a separately tested patch before broader public exposure; preserve the existing Firebase UID and account recovery behavior.
+- DevStudio Worker unit suite passed 203/203 locally on the refreshed workspace; PR validation runs #49729060674, #49730279944 and #49730478723 completed successfully. CI success is not deployment approval.
+- Cloudflare Workers Free/no-payment status, deployed revision, secret presence (without reading values), remote D1 ledger, B2 spending/key controls, Dropbox quota and authenticated login remain owner-side verification items.
+- AI remains disabled. No deployment, D1 migration, source transfer, storage upload, billing change or AsetTrack production change is authorized by this addendum.
+
+---
 # DevStudio publication and no-payment authentication gate
 
 ## Decision

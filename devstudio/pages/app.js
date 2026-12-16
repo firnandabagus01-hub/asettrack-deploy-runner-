@@ -201,8 +201,8 @@ function renderWorkspaceData(){
     more.addEventListener("click",async()=>{more.disabled=true;more.textContent="Memuat…";try{await loadMoreAuditEvents()}finally{more.disabled=false;more.textContent="Muat aktivitas sebelumnya"}});
     activityPanel.append(more);
   }
-  const generatorPanel=workspacePanel("generator","Generator belum tersedia","Tidak ada template dijalankan atau file dibuat. Semua output wajib melalui preview dan diff review.");
-  appendRows(generatorPanel,[{title:"Template registry",detail:"Belum ada template disetujui."},{title:"Output workspace",detail:"Terisolasi; tidak menulis ke source otoritatif."},{title:"Approval",detail:"Wajib sebelum revisi baru disimpan."}],"");
+  const generatorPanel=workspacePanel("generator","Generator template aman","Preview dokumen dibuat di browser dari template tetap. Tidak ada file source yang ditulis.");
+  appendRows(generatorPanel,[{title:"Registry",detail:"3 template statis versi 1: README, rencana perubahan, acceptance checklist."},{title:"Validasi",detail:"Input dibatasi panjang; template dan nama file tidak dapat diubah pengguna."},{title:"Eksekusi",detail:"Preview saja; tanpa shell, upload, commit, atau overwrite."}],"");
   const stagingPanel=workspacePanel("staging","Gerbang Staging","Status berikut adalah batas operasional, bukan klaim staging sudah berjalan.");
   appendRows(stagingPanel,[{title:"Website",detail:"Manual/default-off; menunggu private artifact vault, OIDC, dan synthetic acceptance."},{title:"Android Group",detail:"Offline-only; menunggu dependency capsule dan digest-pinned sandbox image."},{title:"Production",detail:"Terkunci dan tidak dipanggil oleh staging."}],"");
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
@@ -210,6 +210,34 @@ function renderWorkspaceData(){
   appendRows(backup,[{title:"B2 primary vault ? menunggu verifikasi biaya",detail:"Smoke test objek uji saja; source belum diunggah."},{title:"Dropbox secondary ? kuota belum diverifikasi",detail:"Tidak ada payload backup yang dikirim."},{title:"Restore ? hanya ke direktori kosong baru",detail:"Butuh review independen dan checksum cocok."}],"");
 }
 
+
+function buildGeneratorPreview(template, project, scope){
+  const name=String(project||"").trim();
+  const detail=String(scope||"").trim()||"Belum ditentukan.";
+  if(!name||name.length>80||/[\r\n<>]/.test(name))throw Error("Nama proyek tidak valid.");
+  if(detail.length>1200)throw Error("Ringkasan terlalu panjang.");
+  const registry={
+    readme:{file:"README.md"},
+    "change-plan":{file:"CHANGE_PLAN.md"},
+    acceptance:{file:"ACCEPTANCE_CHECKLIST.md"}
+  };
+  const item=registry[template];
+  if(!item)throw Error("Template tidak terdaftar.");
+  const content=template==="readme"?`# ${name}\n\n## Tujuan\n${detail}\n\n## Batasan\n- Source otoritatif tidak diubah oleh preview.\n- Perubahan harus melalui review dan persetujuan.\n\n## Verifikasi\nCatat pengujian dan hasil sebelum rilis.\n`:
+    template==="change-plan"?`# Rencana Perubahan — ${name}\n\n## Ruang lingkup\n${detail}\n\n## Risiko dan mitigasi\n- Identifikasi file dan dampak sebelum mengubah source.\n- Jangan memasukkan rahasia atau data produksi.\n\n## Verifikasi\n- [ ] Uji otomatis\n- [ ] Diff ditinjau\n- [ ] Rollback disiapkan\n`:`# Acceptance Checklist — ${name}\n\n## Tujuan\n${detail}\n\n## Pemeriksaan\n- [ ] Persyaratan terpenuhi\n- [ ] Uji regresi lulus\n- [ ] Tidak ada rahasia pada artefak\n- [ ] Source revision dan checksum diverifikasi\n- [ ] Persetujuan independen dicatat\n`;
+  return {file:item.file,content};
+}
+$("generator-form").addEventListener("submit",event=>{
+  event.preventDefault();
+  const status=$("generator-status"),output=$("generator-output"),button=$("generator-preview");
+  button.disabled=true;
+  try{
+    const result=buildGeneratorPreview($("generator-template").value,$("generator-project").value,$("generator-scope").value);
+    output.value=result.content;
+    status.textContent="Preview siap · file virtual: "+result.file+" · tidak disimpan.";
+  }catch(error){output.value="";status.textContent=error.message}
+  finally{button.disabled=false}
+});
 
 const aiHistory=[];
 function renderAiMessage(role,content){

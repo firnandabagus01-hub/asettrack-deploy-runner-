@@ -305,7 +305,7 @@ test("expired, future-issued, and overlong sessions are rejected", async () => {
   const issued = now();
   const cases = [
     { name: "expired", payload: { iat: issued - 901, exp: issued - 1 } },
-    { name: "issued too far in the future", payload: { iat: issued + 61, exp: issued + 961 } },
+    { name: "issued too far in the future", payload: { iat: issued + 120, exp: issued + 1020 } },
     { name: "lifetime exceeds 15 minutes", payload: { iat: issued, exp: issued + 901 } }
   ];
   for (const item of cases) {

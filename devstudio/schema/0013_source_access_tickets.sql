@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS source_access_tickets (
     length(ticket_sha256)=64 AND ticket_sha256 NOT GLOB '*[^0-9a-f]*'
   ),
   ticket_kind TEXT NOT NULL CHECK (
-    ticket_kind IN ('verify-download','build-download','artifact-upload')
+    ticket_kind IN ('verify-download','build-download','artifact-upload','job-failure')
   ),
   claim_id TEXT NOT NULL REFERENCES source_intake_claims(claim_id),
   job_id TEXT REFERENCES jobs(job_id),
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS source_access_tickets (
   CHECK (expires_at > created_at),
   CHECK (
     (ticket_kind='verify-download' AND job_id IS NULL)
-    OR (ticket_kind IN ('build-download','artifact-upload') AND job_id IS NOT NULL)
+    OR (ticket_kind IN ('build-download','artifact-upload','job-failure') AND job_id IS NOT NULL)
   ),
   FOREIGN KEY(project_id, revision_id) REFERENCES revisions(project_id, revision_id)
 );
@@ -71,7 +71,7 @@ WHEN NOT EXISTS (
       AND j.status='running' AND j.runner_run_id=NEW.run_id AND e.name='staging'
   )
 ) OR (
-  NEW.ticket_kind='artifact-upload' AND NOT EXISTS (
+  NEW.ticket_kind IN ('artifact-upload','job-failure') AND NOT EXISTS (
     SELECT 1 FROM jobs j
     JOIN environments e ON e.environment_id=j.environment_id AND e.project_id=j.project_id
     JOIN revision_verifications v ON v.project_id=j.project_id AND v.revision_id=j.revision_id

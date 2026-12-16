@@ -257,12 +257,13 @@ test("build-download atomically starts only the matching queued staging job and 
   const payload=await response.json();
   assert.equal(payload.ticket_kind,"build-download");
   assert.equal(payload.ticket.length,43);
-  assert.equal(payload.artifact_ticket.length,43);
+  assert.equal(payload.failure_ticket.length,43);
   const batch=DB.calls.find(call=>call.kind==="batch");
   assert.equal(batch.statements.length,4);
   assert.match(batch.statements[0].sql,/UPDATE jobs SET status='running',runner_run_id=/);
   assert.match(batch.statements[1].sql,/INSERT INTO source_access_tickets/);
   assert.match(batch.statements[2].sql,/INSERT INTO source_access_tickets/);
+  assert.match(batch.statements[2].sql,/job-failure/);
   assert.equal(batch.statements[3].params[2],"job.runner.started");
 });
 

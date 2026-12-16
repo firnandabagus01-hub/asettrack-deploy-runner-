@@ -1,3 +1,4 @@
+import { readBoundedText } from "./bounded-request-body.js";
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const windows = new Map();
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
@@ -28,10 +29,13 @@ export async function handleAiChat(request, session, env, origin) {
     return deny(503, "ai_unavailable");
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json"))
     return deny(415, "invalid_content_type");
-  const raw = await request.text();
-  if (raw.length > 16_000) return deny(413, "request_too_large");
+  const bounded = await readBoundedText(request, 16_000);
+  if (!bounded.ok) {
+    if (bounded.reason === "too_large") return deny(413, "request_too_large");
+    return deny(400, "invalid_request");
+  }
   let body;
-  try { body = JSON.parse(raw); } catch { return deny(400, "invalid_request"); }
+  try { body = JSON.parse(bounded.text); } catch { return deny(400, "invalid_request"); }
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       Object.keys(body).sort().join(",") !== "code,consent,history,question,task" ||
       body.consent !== true ||

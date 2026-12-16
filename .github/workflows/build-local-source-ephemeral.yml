@@ -68,8 +68,15 @@ jobs:
         run: |
           set -euo pipefail
           encrypted="$RUNNER_TEMP/asettrack-local-source.enc"
-          if ! curl --fail --silent --show-error --location --request POST "$SOURCE_BUNDLE_URL" --output "$encrypted" 2>"$RUNNER_TEMP/source-transfer.err"; then
-            echo "::error::The one-time source transfer link could not be downloaded or has expired."
+          http_code="$(curl --silent --show-error --location --request POST \
+            --output "$encrypted" --write-out '%{http_code}' \
+            "$SOURCE_BUNDLE_URL" 2>"$RUNNER_TEMP/source-transfer.err" || true)"
+          if [[ "$http_code" != "200" || ! -s "$encrypted" ]]; then
+            echo "::error::Source transfer failed (HTTP ${http_code:-no-response})."
+            if [[ -s "$RUNNER_TEMP/source-transfer.err" ]]; then
+              # curl diagnostics contain transport/status information; never print the URL or response body.
+              sed -E 's#https?://[^ ]+#<redacted-url>#g' "$RUNNER_TEMP/source-transfer.err" | head -n 3
+            fi
             exit 1
           fi
           actual="$(sha256sum "$encrypted" | awk '{print $1}')"

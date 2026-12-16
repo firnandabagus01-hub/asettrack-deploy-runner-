@@ -1,4 +1,4 @@
-# PALAPA DevStudio — Complete Feature Readiness Matrix
+# PALAPA DevStudio â€” Complete Feature Readiness Matrix
 
 Audit date: 2026-12-16 (Asia/Jakarta)
 Baseline: `main` at `a44b8ae432e88ce5bafd72d483deeea1bc48b3ef`
@@ -21,9 +21,9 @@ Purpose: one authoritative preparation checklist for every visible DevStudio fea
 | Login, identity, session | Firebase Email/Password, Worker token verification, UID allow-list, short-lived HttpOnly session, CSRF/origin controls | Owner reports login and dashboard work; anonymous routes deny access. Logout/CSRF and session expiry have automated coverage, but fresh live logout acceptance is not recorded. | Verify authenticated identity/role, logout revocation, CSRF rejection, expiry, and deployed Worker/source identity. Remove client-side username-to-email mapping without changing UID or recovery behavior. | Keep current login; do not rotate identity or credentials. |
 | Dashboard and navigation | Responsive dashboard, project views, status panels, menus | Live dashboard opens normally. Owner deferred minor damaged symbols for later UI cleanup. | Connect only to verified metadata; distinguish unavailable, locked, empty, and failed states; repair symbols later as a separate UI-only task. | Display truthful locked/empty states; no simulated success. |
 | Project registry | Read-only project and membership API; Android/Website views | Code and tests exist; live API depends on API flag, D1 and rate limiter. | Confirm project rows/memberships and resource-level authorization in a controlled authenticated test after API gates. | Read-only and feature-gated. |
-| Code Studio | Revision metadata and read-only source listing; local isolated editor prototype exists outside authoritative source | No online editor or patch write/review API is active; local editor server is stopped. | Implement disposable workspace, file tree/search, safe create/rename/delete, syntax-aware edit, unified diff, risk labels, patch approval, immutable revision + manifest, tests, and rollback-by-new-revision. Never write directly to source folders. | Read-only; no source connection or write-back. |
+| Code Studio | Revision metadata and read-only source listing; local isolated editor prototype exists outside authoritative source | A read-only, membership-scoped change-request metadata API now exists and is covered by tests; patch write/review endpoints are not active; local editor server is stopped. | Implement disposable workspace, file tree/search, safe create/rename/delete, syntax-aware edit, unified diff, risk labels, patch submission/review endpoints, immutable revision + manifest, tests, and rollback-by-new-revision. Connect the metadata list to the UI only after the schema migrations are approved and applied. Never write directly to source folders. | Read-only; no source connection or write-back. |
 | Generator | Policy for approved templates | No connected generator workflow is active. | Add approved templates, output preview, generated-file inventory, secret/path checks, diff review, tests and immutable revision save. | Draft-only; no arbitrary commands. |
-| Build Center — request and queue | Fixed targets and API job request/metadata path; UI can submit a request when API is enabled | Request admission is implemented, but response explicitly reports dispatch disabled pending private source vault. No real runner job is dispatched end-to-end. | Complete private source intake, immutable verification attestation, one-time ticket flow, runner OIDC trust, artifact-vault write-back, status callbacks, cancellation/timeouts/concurrency and synthetic full lifecycle. | Job dispatch disabled. |
+| Build Center â€” request and queue | Fixed targets and API job request/metadata path; UI can submit a request when API is enabled | Request admission is implemented, but response explicitly reports dispatch disabled pending private source vault. No real runner job is dispatched end-to-end. | Complete private source intake, immutable verification attestation, one-time ticket flow, runner OIDC trust, artifact-vault write-back, status callbacks, cancellation/timeouts/concurrency and synthetic full lifecycle. | Job dispatch disabled. |
 | Website Staging | Manual-only/default-off workflow; immutable source verification and no-network build sandbox contract/tests | Workflow and regression tests exist; no synthetic end-to-end staging acceptance has been run. | Verify live D1 prerequisites, private artifact vault/key, OIDC identities, exact source bundle and a synthetic canary; run staging only after a separate approval. | Manual-only/default-off. Production unaffected. |
 | Android Group Staging | Offline-only isolation contract and source verifier | Blocked: exact-revision offline dependency capsule and independently verified digest-pinned Android sandbox image are missing. | Prepare capsule from the exact local source revision; verify every artifact hash; verify sandbox publisher/digest/SDK/JDK; run offline Group-only build; assert package `com.palapa.toserba.group`; unsigned artifact only. | No Android staging workflow dispatch; no online Gradle resolution. |
 | Backup & Restore | Snapshot manifest/verifier, source packer, B2 test adapter and restore runbook | Harmless B2 object round-trip passed. No paired project source snapshot, Dropbox payload, cross-provider comparison or full restore acceptance. | Review dirty Website working tree; freeze both local source revisions; create paired Android+Website snapshot; verify file/archive hashes; confirm B2 spending caps/key scope and Dropbox free quota; test both copies and restore to new empty directories; simulate interrupted restore. | No source upload; no overwrite of authoritative folders. |
@@ -34,45 +34,45 @@ Purpose: one authoritative preparation checklist for every visible DevStudio fea
 | AI Assistant | Consent-gated UI and Worker handler; per-UID/per-IP rate limiting | AI intentionally disabled; no AI request has been dispatched in current activation cycle. | Verify Cloudflare Workers AI model availability and free quota, data privacy/retention, prompt-history disclosure, per-message consent, daily limit and fail-closed overage behavior; obtain separate owner approval. | `AI_ENABLED=false`; no paid provider/fallback. |
 | Production governance | Role model and approval policy | Production paths are not enabled. | Add independent approver distinct from requester, immediate final confirmation, immutable revision/artifact binding, rollback reference and complete audit trail; test denial cases. | Permanently locked until explicit approval. |
 
-## Dependency order — execute in this sequence
+## Dependency order â€” execute in this sequence
 
-### Gate 1 — Runtime and access acceptance
+### Gate 1 â€” Runtime and access acceptance
 1. Confirm the authenticated owner session resolves to the existing authorized UID and admin role without exposing cookies or tokens.
 2. Test logout revocation, CSRF rejection, session expiry, and anonymous static/API denial.
 3. Reconcile the deployed Worker revision against the reviewed source without deploying merely to force a match.
 4. Remove the browser-visible username-to-email mapping only after a design preserves the existing Firebase UID, verified-email requirement, password reset, verification resend, and recovery paths.
 
-### Gate 2 — Free-tier and storage assurance
+### Gate 2 â€” Free-tier and storage assurance
 1. Confirm Workers Free and Firebase Spark remain active with no payment method or billing activation.
 2. Confirm B2 spending caps/alerts, bucket privacy, Class D exposure and dedicated least-privilege key scope.
 3. Confirm Dropbox free plan and available quota.
 4. If any check requires billing, a payment method, a paid tier, or an upgrade, stop and leave the feature locked.
 
-### Gate 3 — Paired source backup and restore
+### Gate 3 â€” Paired source backup and restore
 1. Inspect the Website working tree and preserve every dirty/untracked file.
 2. Freeze exact Android and Website revisions; record Android source fingerprint and Website commit plus dirty-state record.
 3. Create one paired immutable snapshot with per-file hashes, archive hash, and exclusions.
 4. Test upload/download/hash equality in both independent providers only after Gate 2; restore into new empty directories and test rollback/failure isolation.
 5. Update the single `CURRENT-VERIFIED` pointer only after every check passes. Keep immutable prior revisions for rollback.
 
-### Gate 4 — Private source intake and verified revision
-1. Reconcile live D1 ledger and backup/rollback before considering candidate migrations 0011–0013.
+### Gate 4 â€” Private source intake and verified revision
+1. Reconcile live D1 ledger and backup/rollback before considering candidate migrations 0011â€“0013.
 2. Verify the separate source-vault key has only the required bucket/prefix capabilities and no delete permission.
 3. Run a harmless synthetic canary, verify provider read-back hashes and quota ledger, then prove replay and incomplete inventory are rejected.
 4. Keep the source owner lock and all operational flags disabled until this evidence is complete.
 
-### Gate 5 — Staging pipelines
+### Gate 5 â€” Staging pipelines
 1. Website: validate immutable source, OIDC job admission, no-network sandbox, artifact upload/read-back and cleanup with a synthetic fixture.
 2. Android: produce exact-revision dependency capsule and independently verified sandbox image; prove offline Group-only build and package identity.
 3. Require all tests and artifact hashes to pass. Staging artifacts remain private and unsigned where specified.
 
-### Gate 6 — Code Studio, audit and Release Center
+### Gate 6 â€” Code Studio, audit and Release Center
 1. Implement patch review and immutable revision creation in a disposable workspace.
 2. Add append-only server-generated audit events for each accepted state transition.
 3. Show only verified Staging artifacts in Release Center.
 4. Keep publishing separate from build and require independent approval.
 
-### Gate 7 — AI and production approval
+### Gate 7 â€” AI and production approval
 1. Keep AI off until the free-tier, privacy, retention, quota and consent checks are complete and approved.
 2. Keep Production locked until same-revision Staging acceptance, independent approver, rollback and immediate final approval are implemented and tested.
 

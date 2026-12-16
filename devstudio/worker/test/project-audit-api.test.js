@@ -202,3 +202,27 @@ test("audit events fail closed on missing client IP and hide D1 errors", async (
   assert.equal(failed.status, 503);
   assert.deepEqual(await failed.json(), { error: "service_unavailable" });
 });
+
+test("Code Studio change list returns only member-scoped review metadata", async () => {
+  const cookie = await sessionCookie(); let sql = ""; let values = [];
+  const DB = { prepare(statement) { sql = statement; return { bind(...args) { values = args; return { async all() { return { results: [{
+    change_id: "chg-1", base_revision_id: "rev-1", patch_sha256: "a".repeat(64),
+    diff_sha256: "b".repeat(64), status: "submitted", requested_by: UID,
+    reviewed_by: null, created_at: "2026-12-16T10:00:00Z", submitted_at: "2026-12-16T10:01:00Z"
+  }] }; } }; } }; } };
+  const response = await worker.fetch(req("/api/v1/projects/palapa/code-changes", {
+    headers: { cookie, "cf-connecting-ip": "192.0.2.80" }
+  }), apiEnv(DB, limiter().API_RATE_LIMITER));
+  assert.equal(response.status, 200);
+  assert.deepEqual(values, ["palapa", UID]);
+  assert.match(sql, /INNER JOIN project_memberships/);
+  assert.match(sql, /m\.user_id = \?/);
+  assert.doesNotMatch(sql, /object_key|review_reason|file_path/);
+  assert.equal((await response.json()).changes[0].change_id, "chg-1");
+});
+
+test("Code Studio change list fails closed without metadata infrastructure", async () => {
+  const cookie = await sessionCookie();
+  const response = await worker.fetch(req("/api/v1/projects/palapa/code-changes", { headers: { cookie } }), env());
+  assert.equal(response.status, 503);
+});

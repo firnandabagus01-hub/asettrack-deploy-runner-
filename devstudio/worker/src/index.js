@@ -517,6 +517,40 @@ async function listProjectReleaseCandidates(request, session, env, slug) {
 }
 
 
+async function listProjectCodeChanges(request, session, env, slug) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  try {
+    const ip = request.headers.get("cf-connecting-ip");
+    if (!ip || ip.length > 64) return unavailable();
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "code-changes:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "code-changes:ip:" + ip })
+    ]);
+    if (!uidLimit?.success || !ipLimit?.success) {
+      if (uidLimit?.success === false || ipLimit?.success === false)
+        return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return unavailable();
+    }
+    // Metadata only: never return patch contents, object keys, reviewer comments, or file paths.
+    const result = await env.DB.prepare(
+      "SELECT c.change_id, c.base_revision_id, c.patch_sha256, c.diff_sha256, " +
+      "c.status, c.requested_by, c.reviewed_by, c.created_at, c.submitted_at, c.reviewed_at " +
+      "FROM projects p INNER JOIN project_memberships m ON m.project_id = p.project_id " +
+      "INNER JOIN code_change_requests c ON c.project_id = p.project_id " +
+      "WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active' " +
+      "ORDER BY c.created_at DESC, c.change_id DESC LIMIT 50"
+    ).bind(slug, session.uid).all();
+    if (!result || !Array.isArray(result.results)) return unavailable();
+    return json({ changes: result.results.map(row => ({
+      change_id: row.change_id, base_revision_id: row.base_revision_id,
+      patch_sha256: row.patch_sha256, diff_sha256: row.diff_sha256, status: row.status,
+      requested_by: row.requested_by, reviewed_by: row.reviewed_by || null,
+      created_at: row.created_at, submitted_at: row.submitted_at || null,
+      reviewed_at: row.reviewed_at || null
+    })) });
+  } catch { return unavailable(); }
+}
 async function listProjectAuditEvents(request, session, env, slug) {
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
   let cursor = null;
@@ -638,6 +672,11 @@ export default {
     if (releaseCandidatesMatch) {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
       return listProjectReleaseCandidates(request, session, env, releaseCandidatesMatch[1]);
+    }
+    const codeChangesMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/code-changes$/);
+    if (codeChangesMatch) {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return listProjectCodeChanges(request, session, env, codeChangesMatch[1]);
     }
     const auditMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/audit-events$/);
     if (auditMatch) {

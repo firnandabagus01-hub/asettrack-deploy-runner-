@@ -121,8 +121,8 @@ export async function handleRunnerArtifactUpload({
         !(bytes[0] === 0x50 && bytes[1] === 0x4b)) return reject("website_archive_rejected",422);
 
     const extension = row.target === "android-group" ? "apk" : "zip";
-    const objectName = "devstudio/artifacts/" + row.job_id + "/run-" +
-      claims.runId + "-attempt-" + claims.runAttempt + "." + extension;
+    const objectName = "devstudio/artifacts/" + row.project_id + "/" + row.job_id + "/run-" +
+      claims.runId + "-attempt-" + claims.runAttempt + "-" + actualSha + "." + extension;
     const vault = await vaultFactory({
       applicationKeyId: env.B2_ARTIFACT_APPLICATION_KEY_ID,
       applicationKey: env.B2_ARTIFACT_APPLICATION_KEY,

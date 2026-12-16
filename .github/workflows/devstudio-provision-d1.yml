@@ -11,6 +11,10 @@ on:
         description: Confirm the Cloudflare account is Workers Free and no billing/payment setup is required
         required: true
         type: string
+      migration_reconciliation_confirmation:
+        description: Type D1_LEDGER_RECONCILED_BACKUP_VERIFIED only after checking the live ledger and a recoverable backup
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -24,7 +28,7 @@ jobs:
     name: Create and migrate isolated DevStudio metadata D1
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    if: github.ref == 'refs/heads/main' && inputs.confirm_provision == 'PROVISION_DEVSTUDIO_D1_FREE_ONLY' && inputs.free_tier_confirmation == 'WORKERS_FREE_NO_BILLING_CONFIRMED'
+    if: github.ref == 'refs/heads/main' && inputs.confirm_provision == 'PROVISION_DEVSTUDIO_D1_FREE_ONLY' && inputs.free_tier_confirmation == 'WORKERS_FREE_NO_BILLING_CONFIRMED' && inputs.migration_reconciliation_confirmation == 'D1_LEDGER_RECONCILED_BACKUP_VERIFIED'
     defaults:
       run:
         working-directory: devstudio/worker

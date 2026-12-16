@@ -1,3 +1,5 @@
+> **Current status authority (2026-12-16):** See [CURRENT_PROJECT_STATUS.md](./CURRENT_PROJECT_STATUS.md). This file contains historical checkpoints and/or a feature plan; older statements that conflict with the current status are superseded. Do not treat historical inventory or test claims as live acceptance.
+
 # PALAPA DevStudio + AsetTrack — Execution Plan and Running Log
 
 ## EXECUTION UPDATE — 2026-12-16 (reference-document reconciliation)

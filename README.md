@@ -1,60 +1,35 @@
-# AsetTrack Deploy Runner
+# PALAPA DevStudio — Control Plane
 
-This public repository is the automation entry point for deploying the private AsetTrack website repository. It must contain automation only: never copy application source, Firebase credentials, user data, Firestore exports, APK signing keys, or production backups here.
+This repository contains DevStudio automation, policy, schemas, validation, and control-plane application code. It is **not** an application-source repository and it is not the source of truth for AsetTrack Android or Website.
 
-## Security and cost rules
+## Canonical architecture
 
-- Keep `firnandabagus01-hub/AsetTrack-Web` private.
-- Use GitHub-hosted runners only; do not provision paid or self-hosted compute.
-- Do not enable billing or add a payment method for this project.
-- Deploy only source checked out from the protected `main` branch of AsetTrack-Web.
-- Never deploy code from `pull_request`, fork branches, or unmerged commits.
-- Keep Firebase credentials in Actions Secrets, never in files or logs.
-- Use least-privilege GitHub tokens and restrict them to the required repository.
-- Keep the existing production workflow in AsetTrack-Web unchanged until this runner has passed validation and a controlled cutover is approved.
-- Do not run repeated retries when a job fails before its first step; inspect runner allocation and quota first.
+- Authoritative AsetTrack source remains on the owner's Windows PC: Android `ANDROID\04_PRODUCTION_WORK` and Website `WEBSITE\02_WORKING`.
+- GitHub repository `firnandabagus01-hub/asettrack-deploy-runner-` is the private DevStudio/control plane and automation repository. It must not contain Android/Website application source, source bundles, APKs, signing keys, credentials, user data, or production exports.
+- Builds, when enabled, must use temporary encrypted source transfer from the owner's PC to public GitHub-hosted runners only. No private or self-hosted runners.
+- Firebase must remain Spark; Cloudflare Workers must remain Free; no payment method, billing activation, paid plan, trial, paid add-on, or paid AI. Stop if any provider requires payment.
+- Production AsetTrack Firebase, Firestore, Hosting, Worker, B2 bucket, APK releases, FCM, and data are outside DevStudio change scope unless separately approved.
 
-## Required repository configuration
+## Current verified state — 2026-12-16
 
-The runner workflow will require these Actions Secrets:
+- Local DevStudio control-repository branch: `devstudio-integrated-features-20261216`, HEAD `8c1d23ce6d5edde954566804a20d459905e3269b`; local working tree was clean and branch was three commits ahead of its remote feature branch at last audit. `origin/main` was `4531231`; the branch diverges and must be reconciled before PR. Do not push, merge, or deploy from this branch until reviewed.
+- Android source currently identifies Group package `com.palapa.toserba.group`, versionName `2.1.1`, versionCode `39`. Android source is not a Git repository.
+- Website authoritative working tree is dirty (52 modified/untracked entries) at HEAD `76170edf4eee61141457a2133207084329273142`. Preserve every entry; never reset or clean it.
+- Paired local restore point `ANDROID\04_PRODUCTION_WORK\_BACKUP_VERIFIED\CURRENT-20261214` passed a fresh manifest comparison: 163 included files, 104 Android + 59 Website, with zero missing, added, or changed files against the current source in manifest scope. This verifies the local snapshot only; it is not an offsite backup.
+- Dropbox `/DevStudio-Backups` was listed and is empty. No source archives are uploaded there.
+- B2 bucket `palapa-devstudio-vault` exists and harmless upload/download/SHA-256 smoke evidence exists. No current AsetTrack source archive has been uploaded there. Spending controls, Class D exposure, and current key scope still require owner verification.
+- Live DevStudio Worker `https://palapa-devstudio.firnanda-bagus01.workers.dev`: `/health` returns HTTP 200 with `status: locked`; `/login` returns 200; anonymous `/whoami` and `/api/v1/security/status` return 401. Authenticated owner login/dashboard acceptance and deployed source revision identity remain unverified.
+- Wrangler source declares D1 binding `DB` and native `API_RATE_LIMITER`; this is configuration evidence only. D1 database/ledger state has owner-reported records for database `palapa-devstudio-meta` and migrations 0001–0010, but the current remote ledger was not independently re-read in the latest audit. Candidate migrations remain unapproved/unapplied.
+- AI remains disabled. Staging dispatch, real Build Center dispatch, production publishing, source upload, and Worker deployment remain locked.
+- Latest local DevStudio suite: 213 tests passed; `node --check devstudio/pages/app.js` and `git diff --check` passed. These are local tests, not live acceptance.
 
-- `ASETTRACK_WEB_READ_TOKEN`: fine-grained token with Contents: Read on `AsetTrack-Web` only. Never paste the token into an issue, PR, chat, or commit.
-- `FIREBASE_SERVICE_ACCOUNT_PALAPA_TOSERBA`: existing Firebase deploy service-account JSON for project `palapa-toserba`. Add it only after confirming the runner workflow is protected and trusted.
+## Feature status
 
-The following Actions Variables must also be configured (copy the existing production values from the private website repository; do not put them in this README):
+See [DEVSTUDIO_FEATURE_READINESS_MATRIX.md](./DEVSTUDIO_FEATURE_READINESS_MATRIX.md) for the current feature-by-feature readiness state and [EXECUTION_PLAN.md](./EXECUTION_PLAN.md) for ordered blockers. Read [CURRENT_PROJECT_STATUS.md](./CURRENT_PROJECT_STATUS.md) first when older documents disagree. Older execution logs are historical evidence, not current status.
 
-- `VITE_FIREBASE_API_KEY`
-- `VITE_FIREBASE_APP_ID`
-- `VITE_FIREBASE_AUTH_DOMAIN`
-- `VITE_FIREBASE_MESSAGING_SENDER_ID`
-- `VITE_FIREBASE_PROJECT_ID`
-- `VITE_FIREBASE_STORAGE_BUCKET`
-- `VITE_FIREBASE_APPCHECK_SITE_KEY`
+## Safety rules
 
-Expected production identity:
-- Firebase project: `palapa-toserba`
-- Firebase Web App ID: `1:852507681620:web:f2dbcba4183984b4651ec1`
-- Hosting URL: https://palapa-toserba.web.app/
-
-## Safe migration sequence
-
-1. Add and review the runner workflow on a feature branch.
-2. Validate that it checks out the exact current `AsetTrack-Web/main` commit and runs all existing tests before any deployment.
-3. Confirm the Group release manifest, package identity, App Check bundle checks, and Firebase project identity.
-4. Test a non-production validation run without exposing deploy credentials.
-5. Add the Firebase deploy secret only after the workflow is reviewed.
-6. Run one controlled production deployment and verify the live website.
-7. Only then disable the old scheduled deploy trigger. Keep the old workflow available for rollback until the new path is proven.
-
-## Required regression gates
-
-- Asset status behavior.
-- Exact nine-column Excel import template: `Nama Aset`, `Kode Aset`, `Kategori`, `Lantai`, `Area / Ruangan`, `Merek/Tipe`, `Kondisi`, `Interval Hari`, `Catatan`.
-- Excel import.
-- Firestore emulator rules and browser end-to-end tests.
-- Group Android release manifest: package `com.palapa.toserba.group`, valid version code, APK URL, and SHA-256.
-- App Check site key and SDK endpoint embedded in the production bundle.
-
-## Current status
-
-Bootstrap documentation only. No production workflow has been moved, no secrets have been copied, and no deployment has been triggered. The existing production deployment workflow remains authoritative until the migration gates above are completed.
+- No source upload, D1 migration, Worker deployment, Staging dispatch, AI activation, APK publication, FCM send, or production action without its own verified prerequisites and explicit approval.
+- Preserve local authoritative source and verified backups. Never use GitHub as source storage.
+- Keep only one current verified backup pointer; retain previous immutable restore points for rollback.
+- Never print or request secrets in chat, source, commits, or logs.

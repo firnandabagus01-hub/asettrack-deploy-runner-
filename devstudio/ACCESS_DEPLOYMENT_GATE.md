@@ -23,7 +23,7 @@ Use the dedicated Firebase Authentication email/password identity plus Firestore
 - Cloudflare must remain on Workers Free. If the account asks for a payment method or billing activation, stop.
 - No payment method, billing activation, or paid trial is authorized.
 - DevStudio uses only its separate Firebase project palapa-devstudio; never reuse AsetTrack production project palapa-toserba.
-- D1 is deferred; initial login/session does not require D1.
+- Historical design note: initial login/session does not require D1. The current Wrangler source declares D1 binding `DB`; remote D1 ledger and live binding health are tracked in [CURRENT_PROJECT_STATUS.md](./CURRENT_PROJECT_STATUS.md).
 
 ## Authentication flow
 1. User enters the PALAPA DevStudio username and password on the private login page.

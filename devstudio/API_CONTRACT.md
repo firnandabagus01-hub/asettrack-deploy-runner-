@@ -155,7 +155,7 @@ The current Worker has no D1 or R2 binding. Therefore all planned API paths rema
 As of this contract:
 - Firebase login/session and private dashboard access have a tested foundation.
 - The dashboard's nine sections are navigation/presentation surfaces.
-- D1 schema exists and has passed in-memory SQLite integrity/append-only tests, but is not bound to the Worker.
+- Historical statement superseded: the checked-in production Wrangler configuration declares D1 binding `DB` and native `API_RATE_LIMITER`. Remote D1 ledger, live binding health, and deployed Worker revision still require verification.
 - No operational project, build, code-edit, backup/restore, AI, or persistent Activity Log API is enabled.
 - Build Center, Code Studio, AI, Backup & Restore, and Activity Log must not display simulated operational success.
 

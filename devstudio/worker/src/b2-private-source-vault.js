@@ -156,6 +156,39 @@ export async function createB2PrivateSourceVault({
           typeof contentType !== "string" || !/^(application\/zip|application\/json)$/.test(contentType))
         throw new Error("b2_source_payload_digest_or_size_rejected");
 
+      // Idempotent retry: never create a second B2 version for an existing object name.
+      // A pre-existing object is reusable only when its unique file version, size, and
+      // independently read-back SHA-256 all match the caller's immutable identity.
+      const existingListing = await apiJson("b2_list_file_names", {
+        bucketId: expectedBucketId, startFileName: name, prefix: name, maxFileCount: 100
+      });
+      const existingMatches = Array.isArray(existingListing.files)
+        ? existingListing.files.filter(file => file?.fileName === name && file.action !== "hide")
+        : [];
+      if (existingMatches.length > 1)
+        throw new Error("b2_source_object_name_conflict");
+      if (existingMatches.length === 1) {
+        const existing = existingMatches[0];
+        if (typeof existing.fileId !== "string" || !existing.fileId ||
+            Number(existing.size) !== bytes.byteLength)
+          throw new Error("b2_source_object_name_conflict");
+        const existingUrl = new URL(downloadBase + "/b2api/v2/b2_download_file_by_id");
+        existingUrl.searchParams.set("fileId", existing.fileId);
+        const existingResponse = await fetchImpl(existingUrl.toString(), {
+          method: "GET", headers: { authorization: authToken },
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        const existingBytes = await boundedBytes(existingResponse, MAX_ARCHIVE_BYTES);
+        if (existingBytes.byteLength !== bytes.byteLength ||
+            await digestHex("SHA-256", existingBytes) !== expectedSha256)
+          throw new Error("b2_source_object_name_conflict");
+        return Object.freeze({
+          fileId: existing.fileId, objectName: name,
+          storedBytes: existingBytes.byteLength, sha256: expectedSha256,
+          readbackVerified: true, reusedExisting: true
+        });
+      }
+
       const upload = await apiJson("b2_get_upload_url", { bucketId: expectedBucketId });
       if (typeof upload.uploadUrl !== "string" || typeof upload.authorizationToken !== "string")
         throw new Error("b2_source_upload_url_invalid");

@@ -143,7 +143,7 @@ export async function handleRunnerArtifactUpload({
         "AND ticket_sha256=? AND consumed_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')")
         .bind(finishedAt,row.ticket_id,hash),
       env.DB.prepare("UPDATE jobs SET status='succeeded',runner_run_id=?,artifact_object_key=?,artifact_sha256=?,finished_at=? "+
-        "WHERE job_id=? AND project_id=? AND status='running' AND (runner_run_id IS NULL OR runner_run_id=?) "+
+        "WHERE job_id=? AND project_id=? AND status='running' AND runner_run_id=? "+
         "AND artifact_object_key IS NULL AND artifact_sha256 IS NULL AND finished_at IS NULL")
         .bind(claims.runId,objectName,actualSha,finishedAt,row.job_id,row.project_id,claims.runId),
       env.DB.prepare("INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) "+

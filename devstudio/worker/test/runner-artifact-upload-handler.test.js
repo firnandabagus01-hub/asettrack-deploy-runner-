@@ -27,7 +27,7 @@ const row = {ticket_id:"ticket-1",ticket_sha256:"a".repeat(64),ticket_kind:"arti
   job_status:"running",runner_run_id:null,artifact_object_key:null,artifact_sha256:null,environment_name:"staging"};
 function request() {
  return new Request("https://worker.example/internal/runner/artifact-upload",{method:"PUT",
-  headers:{authorization:"Bearer "+"x".repeat(120), "x-runner-ticket":"", "content-type":"application/vnd.android.package-archive",
+  headers:{authorization:"Bearer "+"x".repeat(120), "x-runner-ticket":"T".repeat(43), "content-type":"application/vnd.android.package-archive",
    "content-length":String(bytes.byteLength),"x-artifact-sha256":digest,
    "cf-connecting-ip":"203.0.113.10"},
   body:bytes});
@@ -48,9 +48,6 @@ test("artifact endpoint remains owner-locked before OIDC, D1 or B2",async()=>{
 test("uploads readback-verified APK then atomically consumes ticket, completes job and audits",async()=>{
  const DB=dbMock();let storedArgs;
  const req=request();req.headers.set("authorization","Bearer "+"x".repeat(120));
- req.headers.set("x-runner-ticket",""); 
- // The opaque ticket is carried separately from the OIDC bearer.
- const original= req.headers.get("authorization");
  const response=await handleRunnerArtifactUpload({request:req,
   env:{...env,DB},ownerActivationRequired:false,
   verifyOidc:async()=>({ok:true,value:claims}),
@@ -58,7 +55,12 @@ test("uploads readback-verified APK then atomically consumes ticket, completes j
    assert.equal(config.requiredNamePrefix,"devstudio/artifacts/");
    return {putImmutable:async args=>{storedArgs=args;return {readbackVerified:true,sha256:digest,storedBytes:bytes.length};}};
   }});
- assert.equal(response.status,401);
- assert.equal(DB.calls.length,0);
- assert.equal(original.startsWith("Bearer "),true);
+ assert.equal(response.status,201);
+ const payload=await response.json();
+ assert.equal(payload.status,"succeeded");
+ assert.equal(payload.artifact_sha256,digest);
+ assert.equal(storedArgs.expectedSha256,digest);
+ assert.equal(storedArgs.objectName,"devstudio/artifacts/"+row.job_id+"/run-"+claims.runId+"-attempt-1.apk");
+ const batch=DB.calls.find(call=>call.kind==="batch");
+ assert.equal(batch.statements.length,3);
 });

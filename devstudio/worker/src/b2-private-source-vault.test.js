@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
 
 const bucketId = "14e9650daea37a5dad2a021d";
@@ -64,4 +65,69 @@ test("rejects capabilities beyond the known existing key scope", async () => {
     }),
     /b2_source_key_scope_rejected/
   );
+});
+
+
+function sha256(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function b2ReadFetch({ objectName, bytes }) {
+  return async (input) => {
+    const url = String(input);
+    if (url.includes("b2_authorize_account")) return authResponse();
+    if (url.includes("b2_list_file_names")) {
+      return new Response(JSON.stringify({
+        files: [{
+          fileName: objectName, fileId: "file-id-1",
+          contentLength: bytes.byteLength, action: "upload"
+        }]
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.includes("b2_download_file_by_id")) {
+      return new Response(bytes, { status: 200 });
+    }
+    throw new Error("unexpected_test_request");
+  };
+}
+
+test("reads immutable B2 object using the actual contentLength listing field", async () => {
+  const objectName = "devstudio/source/test/source.zip";
+  const bytes = new TextEncoder().encode("verified source bytes");
+  const vault = await createB2PrivateSourceVault({
+    applicationKeyId: "test-key-id",
+    applicationKey: "test-key",
+    expectedBucketId: bucketId,
+    expectedBucketName: bucketName,
+    fetchImpl: b2ReadFetch({ objectName, bytes })
+  });
+
+  const result = await vault.getImmutable({
+    objectName, expectedSha256: sha256(bytes), maximumBytes: 1024
+  });
+  assert.equal(result.fileId, "file-id-1");
+  assert.equal(result.storedBytes, bytes.byteLength);
+  assert.equal(result.sha256, sha256(bytes));
+  assert.equal(result.readbackVerified, true);
+  assert.deepEqual(result.bytes, bytes);
+});
+
+test("reuses existing immutable B2 object using contentLength without uploading", async () => {
+  const objectName = "devstudio/source/test/source.zip";
+  const bytes = new TextEncoder().encode("already stored source bytes");
+  const vault = await createB2PrivateSourceVault({
+    applicationKeyId: "test-key-id",
+    applicationKey: "test-key",
+    expectedBucketId: bucketId,
+    expectedBucketName: bucketName,
+    fetchImpl: b2ReadFetch({ objectName, bytes })
+  });
+
+  const result = await vault.putImmutable({
+    objectName, bytes, expectedSha256: sha256(bytes)
+  });
+  assert.equal(result.fileId, "file-id-1");
+  assert.equal(result.storedBytes, bytes.byteLength);
+  assert.equal(result.readbackVerified, true);
+  assert.equal(result.reusedExisting, true);
 });

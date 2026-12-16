@@ -28,6 +28,9 @@ database_name = "palapa-devstudio-meta"
 database_id = "c906dd7a-8758-4f41-b894-f64138e02fc4"
 migrations_dir = "../schema"
 
+[observability.logs]
+enabled = true
+
 [previews]
 
 # Binding may exist, but the Worker rejects requests while AI_ENABLED is false.

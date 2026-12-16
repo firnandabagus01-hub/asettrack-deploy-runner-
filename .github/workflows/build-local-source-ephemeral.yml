@@ -47,6 +47,11 @@ jobs:
       VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
 
     steps:
+      - name: Checkout DevStudio control scripts only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Validate one-time transfer and free-tier credentials
         shell: bash
         run: |
@@ -182,26 +187,9 @@ jobs:
           BUNDLE_PASSPHRASE: ${{ secrets.LOCAL_SOURCE_BUNDLE_PASSPHRASE }}
         run: |
           set -euo pipefail
-          node <<'NODE'
-          const fs = require('node:fs');
-          const crypto = require('node:crypto');
-          const input = process.env.ENCRYPTED_BUNDLE_PATH;
-          const output = process.env.RUNNER_TEMP + '/asettrack-local-source.zip';
-          const data = fs.readFileSync(input);
-          if (data.subarray(0, 4).toString('ascii') !== 'ATB1' || data.length < 48) {
-            throw new Error('Unsupported encrypted source bundle format.');
-          }
-          const salt = data.subarray(4, 20);
-          const iv = data.subarray(20, 32);
-          const tag = data.subarray(32, 48);
-          const ciphertext = data.subarray(48);
-          const key = crypto.scryptSync(process.env.BUNDLE_PASSPHRASE, salt, 32);
-          const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-          decipher.setAAD(Buffer.from('ASETTRACK-LOCAL-SOURCE-V1'));
-          decipher.setAuthTag(tag);
-          const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-          fs.writeFileSync(output, plaintext, { mode: 0o600 });
-          NODE
+          node --test devstudio/scripts/test_source_bundle_crypto.mjs
+          node devstudio/scripts/decrypt_source_bundle.mjs \
+            "$ENCRYPTED_BUNDLE_PATH" "$RUNNER_TEMP/asettrack-local-source.zip"
           unzip -Z1 "$RUNNER_TEMP/asettrack-local-source.zip" > "$RUNNER_TEMP/archive-list.txt"
           if grep -Eq '(^/|(^|/)\.\.(/|$))' "$RUNNER_TEMP/archive-list.txt"; then
             echo "::error::Unsafe path found in source archive."

@@ -79,12 +79,13 @@ def validate_page():
 
 def validate_login():
     html = LOGIN.read_text(encoding="utf-8")
-    for marker in ("firebase-app.js", "firebase-auth.js", "signInWithEmailAndPassword",
-                   "firnanda.bagus01@gmail.com", 'id="username"', 'id="password"', "/session", "__FIREBASE_API_KEY__",
-                   "__FIREBASE_PROJECT_ID__", "__FIREBASE_APP_ID__"):
-        require(marker in html, f"Firebase login page marker missing: {marker}")
-    require("client_secret" not in html.lower() and "SESSION_SECRET" not in html,
-            "Login page must not contain server secrets")
+    for marker in ('id="username"', 'id="password"', '"/auth/login"', '"/auth/password-reset"',
+                   '"/auth/resend-verification"', '"/auth/change-email"'):
+        require(marker in html, f"Server-side owner login marker missing: {marker}")
+    require("firebase-auth.js" not in html and "signInWithEmailAndPassword" not in html,
+            "Firebase credentials must be proxied server-side")
+    require("OWNER_EMAIL" not in html and "SESSION_SECRET" not in html,
+            "Login page must not expose owner identity or server secrets")
 
 def validate_firestore_rules():
     rules = RULES.read_text(encoding="utf-8")
@@ -97,13 +98,16 @@ def validate_worker():
     source = WORKER.read_text(encoding="utf-8")
     for marker in ('url.pathname === "/health"', 'url.pathname === "/login"',
         'url.pathname === "/session"', 'url.pathname === "/whoami"',
-        'url.pathname === "/logout"', "FIREBASE_PROJECT_ID", "FIREBASE_API_KEY",
+        'url.pathname === "/logout"', "FIREBASE_PROJECT_ID", "FIREBASE_API_KEY", "handleOwnerAuthRequest",
         "SESSION_SECRET", "securetoken@system.gserviceaccount.com",
         "https://securetoken.google.com/", "email_verified !== true",
         "checkFirestoreAllowlist", "devstudio_users/", 'crypto.subtle.sign("HMAC"',
         'crypto.subtle.verify("HMAC"', "env.ASSETS.fetch(request)", "return unauthorized()",
         "return forbidden()", '/api/v1/ai/chat', "handleAiChat"):
         require(marker in source, f"Worker Firebase/session control missing: {marker}")
+    owner_auth = (ROOT / "worker" / "src" / "owner-auth.js").read_text(encoding="utf-8")
+    for marker in ("DEVSTUDIO_OWNER_EMAIL", "AUTH_RATE_LIMITER", "signInWithPassword", "PASSWORD_RESET", "VERIFY_EMAIL", "VERIFY_AND_CHANGE_EMAIL"):
+        require(marker in owner_auth, f"Server-side owner authentication control missing: {marker}")
     require('status: "locked"' in source, "Health endpoint must reveal no infrastructure details")
     handler = (ROOT / "worker" / "src" / "vault-reconciliation-http-handler.js").read_text(encoding="utf-8")
     require('url.pathname === "/internal/vault/reconcile"' in source,
@@ -150,7 +154,7 @@ def main():
     validate_no_application_source()
     print("PASS: D1 schema, cross-project integrity, and append-only audit")
     print("PASS: dashboard privacy headers, content, and navigation")
-    print("PASS: Firebase username/password sign-in page and public-only config")
+    print("PASS: server-side owner login proxy and no client-side owner identity")
     print("PASS: Firestore user self-read allow-list with client writes denied")
     print("PASS: Firebase ID token verification, Firestore authorization, signed sessions")
     print("PASS: all static assets pass through Worker authentication")

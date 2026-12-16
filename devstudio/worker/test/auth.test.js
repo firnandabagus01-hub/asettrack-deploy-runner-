@@ -52,22 +52,22 @@ test("health is generic and missing Firebase configuration fails closed", async 
   assert.equal((await worker.fetch(req("/"), {})).status, 503);
 });
 
-test("login page is served with injected public Firebase config and restrictive CSP", async () => {
-  const bindings = env({ ASSETS: { fetch: async () => new Response('<!doctype html><form id="login-form"><input id="username"><input id="password"></form><script type="module">const cfg = { projectId: "__FIREBASE_PROJECT_ID__", apiKey: "__FIREBASE_API_KEY__" }; const email = "firnanda.bagus01@gmail.com"; signInWithEmailAndPassword();</script>') } });
+test("login page uses server-side owner authentication and restrictive same-origin CSP", async () => {
+  const bindings = env({ ASSETS: { fetch: async () => new Response('<!doctype html><form id="login-form"><input id="username"><input id="password"></form><script type="module">fetch("/auth/login");</script>') } });
   const response = await worker.fetch(req("/login"), bindings);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.ok(html.includes('"palapa-devstudio-test"'));
-  assert.ok(html.includes("signInWithEmailAndPassword"));
-  assert.ok(html.includes("firnanda.bagus01@gmail.com"));
   assert.ok(html.includes('id="username"'));
   assert.ok(html.includes('id="password"'));
+  assert.ok(html.includes('/auth/login'));
+  assert.doesNotMatch(html, /@gmail\.com|OWNER_EMAIL|signInWithEmailAndPassword|firebase-auth\.js|__FIREBASE_/);
   assert.doesNotMatch(html, /GithubAuthProvider|signInWithPopup|github/i);
   const nonce = html.match(/<script type="module" nonce="([^"]+)">/)?.[1];
   assert.ok(nonce, "Firebase module must receive a per-response CSP nonce");
   assert.match(response.headers.get("content-security-policy"), new RegExp("script-src 'nonce-" + nonce + "'"));
   assert.doesNotMatch(response.headers.get("content-security-policy"), /script-src[^;]*'unsafe-inline'/);
-  assert.match(response.headers.get("content-security-policy"), /securetoken\.googleapis\.com/);
+  assert.match(response.headers.get("content-security-policy"), /connect-src 'self'/);
+  assert.doesNotMatch(response.headers.get("content-security-policy"), /identitytoolkit|securetoken|gstatic/);
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
@@ -299,4 +299,83 @@ test("duplicate session cookies are rejected rather than choosing one", async ()
     headers: { cookie: cookie + "; " + cookie }
   }), env());
   assert.equal(response.status, 401);
+});
+
+
+function ownerAuthBindings(extra = {}) {
+  return env({
+    DEVSTUDIO_OWNER_EMAIL: EMAIL,
+    AUTH_RATE_LIMITER: { async limit({ key }) { return { success: true }; } },
+    ...extra
+  });
+}
+function ownerAuthRequest(path, body, headers = {}) {
+  return req(path, { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json",
+    "cf-connecting-ip": "203.0.113.10", ...headers }, body: JSON.stringify(body) });
+}
+
+test("owner login proxies Firebase credentials and issues only the HttpOnly DevStudio session", async () => {
+  const { token, jwk } = await signedToken();
+  const originalFetch = globalThis.fetch;
+  const rateKeys = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const value = String(url);
+    if (value.includes("identitytoolkit.googleapis.com") && value.includes("signInWithPassword"))
+      return Response.json({ idToken: token, emailVerified: true });
+    if (value.includes("service_accounts/v1/jwk/"))
+      return Response.json({ keys: [jwk] }, { headers: { "cache-control": "public, max-age=3600" } });
+    if (value.includes("/documents/devstudio_users/"))
+      return Response.json({ fields: { active: { booleanValue: true }, role: { stringValue: "admin" }, email: { stringValue: EMAIL } } });
+    throw new Error("unexpected upstream");
+  };
+  const bindings = ownerAuthBindings({ AUTH_RATE_LIMITER: { async limit({ key }) { rateKeys.push(key); return { success: true }; } } });
+  try {
+    const response = await worker.fetch(ownerAuthRequest("/auth/login", { username: "palapa", password: "test-password" }), bindings);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { authenticated: true, role: "admin" });
+    assert.match(response.headers.get("set-cookie"), /HttpOnly/);
+    assert.ok(rateKeys.includes("owner-auth:ip:203.0.113.10"));
+    assert.ok(rateKeys.includes("owner-auth:action:login"));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("owner login sends verification for an unverified existing identity without returning its email", async () => {
+  const { token } = await signedToken();
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const value = String(url); const body = JSON.parse(options.body || "{}"); calls.push({ value, body });
+    if (value.includes("signInWithPassword")) return Response.json({ idToken: token, emailVerified: false });
+    if (value.includes("sendOobCode")) return Response.json({ email: EMAIL });
+    throw new Error("unexpected upstream");
+  };
+  try {
+    const response = await worker.fetch(ownerAuthRequest("/auth/login", { username: "palapa", password: "test-password" }), ownerAuthBindings());
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { error: "email_not_verified" });
+    assert.equal(calls.filter(call => call.value.includes("sendOobCode"))[0].body.requestType, "VERIFY_EMAIL");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("owner password reset is proxied and never returns the destination email", async () => {
+  const originalFetch = globalThis.fetch; let requestBody;
+  globalThis.fetch = async (url, options = {}) => { requestBody = JSON.parse(options.body); return Response.json({ email: EMAIL }); };
+  try {
+    const response = await worker.fetch(ownerAuthRequest("/auth/password-reset", { username: "palapa" }), ownerAuthBindings());
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { sent: true });
+    assert.equal(requestBody.requestType, "PASSWORD_RESET");
+    assert.equal(requestBody.email, EMAIL);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("owner authentication fails closed without its dedicated limiter or owner secret", async () => {
+  const request = ownerAuthRequest("/auth/login", { username: "palapa", password: "test-password" });
+  assert.equal((await worker.fetch(request, env({ DEVSTUDIO_OWNER_EMAIL: EMAIL }))).status, 503);
+  assert.equal((await worker.fetch(request, env({ AUTH_RATE_LIMITER: { async limit() { return { success: true }; } } }))).status, 503);
+});
+
+test("owner authentication rejects cross-origin requests before provider access", async () => {
+  const response = await worker.fetch(ownerAuthRequest("/auth/login", { username: "palapa", password: "test-password" }, { origin: "https://evil.example" }), ownerAuthBindings());
+  assert.equal(response.status, 403);
 });

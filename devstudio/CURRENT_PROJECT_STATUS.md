@@ -6,10 +6,10 @@ Last reconciled: 2026-12-16 16:47 Asia/Jakarta. This document supersedes older s
 
 - **Target:** cloud-first. B2 private vault is intended to hold authoritative Android and Website source revisions after migration acceptance. DevStudio is the online workspace to browse, edit, diff, review/approve, build, test, back up and manage releases from any internet-connected device, including Android. PC is intended only for initial source intake/migration and emergency recovery, not routine ongoing work.
 - **Transition status:** migration is NOT complete. Until B2 inventory/checksum/read-back/restore, independent Dropbox backup, authenticated DevStudio online editing, and PC-independent build acceptance all pass, preserve the PC source and local restore point as transition/recovery copies. Do not call the PC the permanent architecture or claim the cloud is already authoritative.
-- **GitHub:** `firnandabagus01-hub/asettrack-deploy-runner-` is the private DevStudio control-plane/automation repository, not the permanent source vault. No application source in public GitHub. Public GitHub-hosted runners only; no self-hosted/private runner.
-- Android source path: `C:\Users\Palapa\Documents\01. FIRNANDA\ASETTRACK_BARU\ANDROID\04_PRODUCTION_WORK`. Verified Group identity: `com.palapa.toserba.group`, versionName `2.1.1`, versionCode `39`. Android source is not a Git repository.
-- Website source path: `C:\Users\Palapa\Documents\01. FIRNANDA\ASETTRACK_BARU\WEBSITE\02_WORKING`. HEAD `76170edf4eee61141457a2133207084329273142`; 52 modified/untracked entries. Preserve the entire dirty tree; no reset/clean/overwrite.
-- DevStudio control repo local branch `devstudio-integrated-features-20261216`, HEAD includes the local cloud-first documentation reconciliation; the working tree is being validated. The feature branch remains ahead of its remote and diverges from `main`. `origin/main` was `4531231`; branch divergence remains. Do not push/merge until reconciled and reviewed.
+- **GitHub:** `firnandabagus01-hub/asettrack-deploy-runner-` is the DevStudio control-plane/automation repository (GitHub currently reports it as public), not the permanent AsetTrack source vault. Never place AsetTrack Android/Website source, bundles, secrets, signing keys, or user data here. Public GitHub-hosted runners only; no self-hosted/private runner.
+- Android source remains in the owner-controlled local intake location (exact local path intentionally omitted from this public control-plane repository). Verified Group identity: `com.palapa.toserba.group`, versionName `2.1.1`, versionCode `39`. Android source is not a Git repository.
+- Website source remains in the owner-controlled local intake location (exact local path intentionally omitted from this public control-plane repository). HEAD `76170edf4eee61141457a2133207084329273142`; 52 modified/untracked entries at the last verified snapshot. Preserve the entire dirty tree; no reset/clean/overwrite.
+- DevStudio control repo local branch `devstudio-integrated-features-20261216` has locally merged `origin/main` at `4531231`; current local merge commit is tracked in Git history. The branch is ahead of its remote. Local privacy scan found no AsetTrack source, local source paths, owner email literal, or Cloudflare account identifier in the current working tree. Worker tests (218), foundation validation, rate-limit config validation, syntax checks, and diff check pass. The GitHub repository is public, so only reviewed DevStudio control-plane material may be pushed; AsetTrack source and local identifying paths are excluded.
 
 ## 2. Backup and external storage
 
@@ -22,7 +22,7 @@ Last reconciled: 2026-12-16 16:47 Asia/Jakarta. This document supersedes older s
 ## 3. DevStudio runtime and backend
 
 - Live Worker URL: `https://palapa-devstudio.firnanda-bagus01.workers.dev`. Latest probe: `/health` HTTP 200, body status `locked`; `/login` HTTP 200; anonymous `/whoami` and `/api/v1/security/status` HTTP 401. These are expected anonymous-gate results, not proof of authenticated owner acceptance.
-- Fresh authenticated login, session issuance, dashboard, logout/CSRF acceptance, and deployed Worker source-commit identity remain unverified. Do not claim DevStudio fully operational.
+- Fresh authenticated live login, dashboard, logout/CSRF acceptance, and deployed Worker source-commit identity remain unverified. Local owner-auth proxy is implemented and tested, but live Worker still requires the `DEVSTUDIO_OWNER_EMAIL` secret and reviewed deployment. Do not claim DevStudio fully operational.
 - Production Wrangler source declares D1 binding `DB` for `palapa-devstudio-meta` and native `API_RATE_LIMITER`. These declarations do not prove remote binding health or deployed revision.
 - Owner-reported D1 state: database `palapa-devstudio-meta` exists and migration ledger contains 0001–0010. Latest remote ledger was not independently re-read. Candidate migrations 0011–0015 must not be applied without fresh ledger reconciliation, backup/rollback, no-billing verification, and separate explicit approval.
 - AI remains disabled (`AI_ENABLED=false`). Do not invoke or enable it.
@@ -42,7 +42,7 @@ Last reconciled: 2026-12-16 16:47 Asia/Jakarta. This document supersedes older s
 
 ## 5. Tests and safety
 
-- Latest local DevStudio suite: 213 passed, 0 failed. `node --check devstudio/pages/app.js` and `git diff --check` passed.
+- Latest local DevStudio Worker suite: 218 passed, 0 failed. `node --check` passed for Worker entry, owner-auth module and dashboard JS; foundation validation and rate-limiter configuration validation passed; `git diff --check` passed.
 - Prior source audit verified Android Group release compile/unit tests, Website tests/lint/build, Firestore/Auth emulator tests, and restore test; those are recorded in the paired backup manifest and are not a substitute for current production acceptance.
 - No changes to AsetTrack source/data, Firebase/Firestore, production Worker, Hosting, APK release, FCM, or production were made by this documentation reconciliation.
 - No Worker deployment, D1 migration, source upload, B2/Dropbox source backup upload, billing action, AI activation, Staging dispatch, or PR push/merge is performed by this status record.
@@ -52,8 +52,8 @@ Last reconciled: 2026-12-16 16:47 Asia/Jakarta. This document supersedes older s
 1. Finish B2 credential repair in its existing workflow; verify only non-secret success, bucket/key scope, spending controls and no-billing state.
 2. Verify Dropbox free plan/quota without upgrade or trial.
 3. If both providers pass free-only gates, create and independently read-back/restore a new paired source snapshot; otherwise retain the existing local verified restore point and do not upload.
-4. Reconcile the feature branch against latest `main` without touching Android/Website source or dirty working tree; run all tests; only then prepare a reviewable PR (no push/merge without approval).
-5. Resolve authenticated DevStudio login acceptance and source-commit identity before any Worker deploy or operational API activation.
+4. Feature branch has locally merged latest `main`; complete public-repository privacy review, full validation and CI before creating a PR. Do not publish AsetTrack source, local source paths or secrets.
+5. Set the `DEVSTUDIO_OWNER_EMAIL` Worker secret through the owner-controlled Cloudflare dashboard, then deploy the reviewed Worker only after the no-billing gate and live source identity check.
 6. Continue feature implementation in dependency order; keep all production actions locked.
 
 ## 7. Non-negotiable constraints

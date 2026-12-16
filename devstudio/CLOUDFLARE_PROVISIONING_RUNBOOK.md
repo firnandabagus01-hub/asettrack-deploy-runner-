@@ -16,7 +16,7 @@ Status: dedicated DevStudio Worker is deployed and currently locked. The checked
 
 ## Account and integration
 - Cloudflare SentinelX integration: `palapa-devstudio-cloudflare-20261215`
-- Cloudflare account ID: `06b28e45713177090053640cf34f8219`
+- Cloudflare account ID: stored only in the owner-controlled secret/configuration; intentionally omitted from this public repository.
 - Never print, log, commit, or request API tokens.
 
 ## Historical Cloudflare inventory (2026-12-14) — superseded where noted above
@@ -81,7 +81,7 @@ Official references:
 
 ## Implementation order
 1. Verify the account dashboard shows Workers Free; Cloudflare documents this as the default plan and advertises no credit card required. Stop if the account asks for payment/billing activation.
-2. Firebase email/password sign-in, Firestore UID allow-list, HMAC session cookie, logout, CSRF, and strict same-origin handling are implemented and covered by automated tests.
+2. Firebase email/password sign-in is proxied server-side through the Worker; the owner email is supplied only as the `DEVSTUDIO_OWNER_EMAIL` Worker secret. `AUTH_RATE_LIMITER` is a dedicated native binding capped at 10 requests/minute per IP/action. Firestore UID allow-list, HMAC session cookie, logout, CSRF, and strict same-origin handling remain in place and are covered by automated tests.
 3. Worker-first routing for all static and API paths is configured in `wrangler.toml.example`; CI must verify the Worker bundle and tests. Confirm no unauthenticated request can fetch `index.html` or any asset.
 4. Configure the owner-created GitHub OAuth App and secrets only after CI passes. Deploy only the dedicated Worker after the user explicitly approves; no Pages, Access, DNS, or existing Worker changes.
 5. Confirm the Cloudflare dashboard shows Workers Free and does not request billing/payment. Then run `.github/workflows/devstudio-provision-d1.yml` on `main` only after a recoverable backup and live migration ledger have been independently reconciled. It requires three separate exact confirmations: `PROVISION_DEVSTUDIO_D1_FREE_ONLY`, `WORKERS_FREE_NO_BILLING_CONFIRMED`, and `D1_LEDGER_RECONCILED_BACKUP_VERIFIED`. The workflow preflights that the remote ledger is an exact prefix of the immutable schema before applying anything, then requires an exact post-apply name match. It creates/reuses only `palapa-devstudio-meta` and reports the non-secret database ID in the workflow summary. It never writes repository files directly; updating `wrangler.toml` requires a separate reviewed pull request. It does not deploy the Worker or enable the API.

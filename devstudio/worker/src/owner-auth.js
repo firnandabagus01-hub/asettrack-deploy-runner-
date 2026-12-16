@@ -1,0 +1,103 @@
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
+    "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" }
+});
+const unavailable = () => json({ error: "service_unavailable" }, 503);
+const forbidden = () => json({ error: "forbidden" }, 403);
+const unauthorized = () => json({ error: "unauthorized" }, 401);
+
+async function readBody(request) {
+  if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json"))
+    return { response: json({ error: "invalid_content_type" }, 415) };
+  const raw = await request.text();
+  if (raw.length > 4096) return { response: json({ error: "request_too_large" }, 413) };
+  try {
+    const body = JSON.parse(raw);
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).some(key => !["username", "password", "newEmail"].includes(key)))
+      return { response: json({ error: "invalid_request" }, 400) };
+    return { body };
+  } catch { return { response: json({ error: "invalid_request" }, 400) }; }
+}
+
+async function rateLimit(request, env, action) {
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!ip || ip.length > 64 || !env.AUTH_RATE_LIMITER) return false;
+  const [ipLimit, actionLimit] = await Promise.all([
+    env.AUTH_RATE_LIMITER.limit({ key: "owner-auth:ip:" + ip }),
+    env.AUTH_RATE_LIMITER.limit({ key: "owner-auth:action:" + action })
+  ]);
+  if (ipLimit?.success === false || actionLimit?.success === false) return "limited";
+  return ipLimit?.success === true && actionLimit?.success === true;
+}
+
+async function firebaseRequest(config, action, body) {
+  try {
+    const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:" + action +
+      "?key=" + encodeURIComponent(config.apiKey), {
+      method: "POST", headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(8000)
+    });
+    let data = null;
+    try { data = await response.json(); } catch { /* Provider response is never exposed. */ }
+    return { ok: response.ok, data };
+  } catch { return { ok: false, data: null }; }
+}
+
+export async function handleOwnerAuthRequest({ request, env, config, action, createSession }) {
+  if (request.headers.get("origin") !== config.origin) return forbidden();
+  if (!new Set(["login", "resend-verification", "password-reset", "change-email"]).has(action))
+    return json({ error: "not_found" }, 404);
+  const rate = await rateLimit(request, env, action).catch(() => false);
+  if (rate === "limited") return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+  if (rate !== true) return unavailable();
+  const email = String(env.DEVSTUDIO_OWNER_EMAIL || "").trim();
+  if (!/^[^\s@]{1,128}@[^\s@]{1,190}\.[A-Za-z]{2,}$/.test(email) || !config.apiKey) return unavailable();
+  const parsed = await readBody(request);
+  if (parsed.response) return parsed.response;
+  const body = parsed.body;
+  if (body.username !== "palapa") return unauthorized();
+
+  if (action === "password-reset") {
+    if (Object.keys(body).some(key => key !== "username")) return json({ error: "invalid_request" }, 400);
+    const sent = await firebaseRequest(config, "sendOobCode", { requestType: "PASSWORD_RESET", email });
+    return sent.ok ? json({ sent: true }) : unavailable();
+  }
+
+  if (typeof body.password !== "string" || body.password.length < 1 || body.password.length > 256)
+    return unauthorized();
+  const signedIn = await firebaseRequest(config, "signInWithPassword", {
+    email, password: body.password, returnSecureToken: true
+  });
+  if (!signedIn.ok || typeof signedIn.data?.idToken !== "string" || signedIn.data.idToken.length < 100)
+    return unauthorized();
+
+  if (action === "change-email") {
+    if (typeof body.newEmail !== "string" || !/^[^\s@]+@gmail\.com$/i.test(body.newEmail))
+      return json({ error: "invalid_email" }, 400);
+    if (signedIn.data.emailVerified !== true) {
+      await firebaseRequest(config, "sendOobCode", { requestType: "VERIFY_EMAIL", idToken: signedIn.data.idToken });
+      return json({ error: "email_not_verified" }, 403);
+    }
+    const changed = await firebaseRequest(config, "sendOobCode", {
+      requestType: "VERIFY_AND_CHANGE_EMAIL", idToken: signedIn.data.idToken, newEmail: body.newEmail.trim().toLowerCase()
+    });
+    return changed.ok ? json({ verification_sent: true }) : unavailable();
+  }
+
+  if (signedIn.data.emailVerified !== true) {
+    const verification = await firebaseRequest(config, "sendOobCode", {
+      requestType: "VERIFY_EMAIL", idToken: signedIn.data.idToken
+    });
+    return verification.ok ? json({ error: "email_not_verified" }, 403) : unavailable();
+  }
+  if (action === "resend-verification") return json({ sent: true });
+  if (Object.keys(body).some(key => key !== "username" && key !== "password"))
+    return json({ error: "invalid_request" }, 400);
+
+  const sessionRequest = new Request(config.origin + "/session", {
+    method: "POST", headers: { origin: config.origin, "content-type": "application/json" },
+    body: JSON.stringify({ idToken: signedIn.data.idToken })
+  });
+  return createSession(sessionRequest, config);
+}

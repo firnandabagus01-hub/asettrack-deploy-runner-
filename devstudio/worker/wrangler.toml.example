@@ -23,7 +23,8 @@ FIREBASE_APP_ID = "SET_PUBLIC_FIREBASE_WEB_APP_ID"
 AI_ENABLED = "false"
 AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 
-# Set SESSION_SECRET as a Worker secret (minimum 32 random characters).
+# Set SESSION_SECRET (minimum 32 random characters) and DEVSTUDIO_OWNER_EMAIL as Worker secrets.
+# DEVSTUDIO_OWNER_EMAIL is never injected into the login page or returned to the browser.
 # No service-account key, GitHub OAuth client secret, Cloudflare Access, D1,
 # paid add-on, billing binding, or AsetTrack production credential is required.
 
@@ -41,4 +42,13 @@ namespace_id = "20261216011601"
 
 [ratelimits.simple]
 limit = 60
+period = 60
+
+# Dedicated low-volume login limiter; no external paid service.
+[[ratelimits]]
+name = "AUTH_RATE_LIMITER"
+namespace_id = "20261216011602"
+
+[ratelimits.simple]
+limit = 10
 period = 60

@@ -8,14 +8,14 @@
 - Current runtime/security addenda were added to `ACCESS_DEPLOYMENT_GATE.md`, `CLOUDFLARE_PROVISIONING_RUNBOOK.md`, `API_CONTRACT.md`, and `SECURITY_AND_ACCESS_MODEL.md` to mark old D1/Worker inventory statements as historical and align current checked-in configuration with live probes.
 - Private DevStudio workspace branch `devstudio-sync-main-20261216` was fast-forwarded and verified clean at the same `266a3b45d3839dd39fa88b075e4d22e0969cf8ea` commit as `origin/main`. No Android/Website authoritative source files were changed.
 - Current verified docs PRs #184, #185, #186 and #187 are merged. No deployment, D1 migration, storage upload, billing activation, AI activation, Staging dispatch, AsetTrack source/data change, APK publication, or FCM send occurred.
-- Outstanding implementation/security task: move the username-to-Firebase-email mapping out of public `login.html` while preserving the existing Firebase UID, password reset, verification and account recovery behavior. This needs a separately tested code change; no login flow was changed in these documentation PRs.
+- The username-to-Firebase-email mapping has been removed from the local login page source. A Worker-side Firebase Identity Toolkit proxy now handles login and recovery using `DEVSTUDIO_OWNER_EMAIL` plus a dedicated 10/minute `AUTH_RATE_LIMITER`; local suite passes 218/218. Live deployment and Worker-secret setup remain outstanding, so do not claim the live login flow is remediated yet.
 
 ---
 
 ## EXECUTION UPDATE — 2026-12-16 (after baseline audit)
 
 - PR #184 (authoritative baseline and blockers) merged after its final validation run #49729060674 completed SUCCESS. Merge commit: `f3094a280c324b3316a71173349fa330ebfe3e4c`.
-- PR #185 (README correction) merged after validation run #49730279944 completed SUCCESS. Merge commit: `c97cfa35c99a250ea33d2e479d202e6e693ec8c1`. The README now distinguishes configured D1 binding from unverified remote D1 state, records the locked Worker and hostname mismatch, and documents the client-side owner-email mapping exposure as a remediation item.
+- PR #185 (README correction) merged after validation run #49730279944 completed SUCCESS. Merge commit: `c97cfa35c99a250ea33d2e479d202e6e693ec8c1`. The README distinguishes configured D1 binding from unverified remote D1 state and records the locked Worker. The client-side owner-email mapping remediation is now implemented locally as a server-side proxy; deployment remains gated.
 - Private DevStudio repository workspace on SPVLT2 was refreshed from canonical `origin/main` onto branch `devstudio-sync-main-20261216`. Final local HEAD and `origin/main` both equal `c97cfa35c99a250ea33d2e479d202e6e693ec8c1`; working tree is clean. This refresh changed only the isolated DevStudio control-repository workspace. Authoritative Android and Website source folders were not changed.
 - Re-ran the DevStudio Worker unit suite from the refreshed workspace: 203 tests passed, 0 failed.
 - SHA-256 fingerprints of the refreshed production and example Wrangler files were recorded locally: production config `E1C4943FEA94B8003B6B88C16B33B80097A0A447CC44009F4B361AA21C76CDA8`; example config `744E521B576F1504734B972FED2AA8FD9AB7E71ADCB28162217486E1D2614B17`.

@@ -132,6 +132,7 @@ def main():
            (job_id,project_id,revision_id,environment_id,target,status,requested_by)
            VALUES('job-1','p1','rev-1','stage','website','queued','operator')"""
     )
+    db.execute("UPDATE jobs SET status='running',runner_run_id='100000000003' WHERE job_id='job-1'")
     ticket(db, ticket_id="build-ticket", ticket_hash="5" * 64,
            kind="build-download", job_id="job-1", run_id="100000000003")
     rejected(db,
@@ -152,16 +153,21 @@ def main():
         ("7" * 64, "a" * 64, "b" * 64, "a" * 40, FUTURE),
         "build ticket for unrelated job",
     )
+    db.execute(
+        """INSERT INTO jobs
+           (job_id,project_id,revision_id,environment_id,target,status,requested_by)
+           VALUES('job-queued','p1','rev-1','stage','website','queued','operator')"""
+    )
     rejected(db,
         """INSERT INTO source_access_tickets
            (ticket_id,ticket_sha256,ticket_kind,claim_id,job_id,project_id,revision_id,target,
             source_sha256,manifest_sha256,repository_id,workflow_sha,run_id,run_attempt,expires_at)
-           VALUES('artifact-before-running',?,'artifact-upload','claim-1','job-1','p1','rev-1','website',
+           VALUES('artifact-before-running',?,'artifact-upload','claim-1','job-queued','p1','rev-1','website',
             ?,?,'1488826638',?,'100000000006',1,?)""",
         ("8" * 64, "a" * 64, "b" * 64, "a" * 40, FUTURE),
         "artifact ticket before staging job is running",
     )
-    db.execute("UPDATE jobs SET status='running' WHERE job_id='job-1'")
+    db.execute("UPDATE jobs SET runner_run_id='100000000007' WHERE job_id='job-1'")
     ticket(db, ticket_id="artifact-ticket", ticket_hash="9" * 64,
            kind="artifact-upload", job_id="job-1", run_id="100000000007")
     assert db.execute("SELECT COUNT(*) FROM source_access_tickets").fetchone()[0] == 3

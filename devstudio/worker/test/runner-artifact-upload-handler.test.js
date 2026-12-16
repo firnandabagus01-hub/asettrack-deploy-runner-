@@ -24,7 +24,7 @@ const row = {ticket_id:"ticket-1",ticket_sha256:"a".repeat(64),ticket_kind:"arti
   run_id:claims.runId,run_attempt:1,repository_id:claims.repositoryId,workflow_sha:claims.workflowSha,
   project_id:"project-1",revision_id:"revision-1",target:"android-group",source_sha256:"b".repeat(64),
   manifest_sha256:"c".repeat(64),job_id:"11111111-1111-4111-8111-111111111111",
-  job_status:"running",runner_run_id:null,artifact_object_key:null,artifact_sha256:null,environment_name:"staging"};
+  job_status:"running",runner_run_id:claims.runId,artifact_object_key:null,artifact_sha256:null,environment_name:"staging"};
 function request() {
  return new Request("https://worker.example/internal/runner/artifact-upload",{method:"PUT",
   headers:{authorization:"Bearer "+"x".repeat(120), "x-runner-ticket":"T".repeat(43), "content-type":"application/vnd.android.package-archive",
@@ -72,7 +72,7 @@ test("uploads readback-verified APK then atomically consumes ticket, completes j
  assert.equal(payload.status,"succeeded");
  assert.equal(payload.artifact_sha256,digest);
  assert.equal(storedArgs.expectedSha256,digest);
- assert.equal(storedArgs.objectName,"devstudio/artifacts/"+row.job_id+"/run-"+claims.runId+"-attempt-1.apk");
+ assert.equal(storedArgs.objectName,"devstudio/artifacts/"+row.project_id+"/"+row.job_id+"/run-"+claims.runId+"-attempt-1-"+digest+".apk");
  const batch=DB.calls.find(call=>call.kind==="batch");
  assert.equal(batch.statements.length,3);
 });

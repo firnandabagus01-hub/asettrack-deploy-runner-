@@ -25,20 +25,14 @@ Build only from an immutable, previously verified source revision on a public Gi
 - The source-download ticket is `build-download`, bound to claim, job, project, revision, target, source and manifest digests, repository ID, workflow SHA, run ID, run attempt, and a five-minute expiry.
 - The source-download ticket is consumed once after exact B2 read-back.
 - A separate `artifact-upload` ticket is issued only for the same running job and same OIDC run identity. It is also single-use and expires after five minutes.
-- Artifact object names are deterministic and immutable, scoped under `devstudio/artifacts/<project>/<job>/<run-attempt>/<sha256>.<ext>`. A retry may reuse an existing object only after a complete digest/size read-back proves it is byte-identical. A different object at the same logical identity is a hard conflict, never an overwrite.
+- Artifact object names are deterministic and immutable, scoped under `devstudio/artifacts/<project_id>/<job_id>/run-<run_id>-attempt-<run_attempt>-<sha256>.<ext>`. A retry may reuse an existing object only after a complete digest/size read-back proves it is byte-identical. A different object at the same logical identity is a hard conflict, never an overwrite.
 - The Worker atomically consumes the upload ticket, records the artifact object key and digest, transitions the job to `succeeded`, sets `finished_at`, and appends the audit event. Any failure before that transaction leaves the job non-successful.
 - A failure callback must be OIDC-bound and may transition only the same running job for the same run attempt to `failed`; it cannot overwrite a successful job.
 - A successful staging artifact is a candidate only. Publication remains a separate, explicit approval and manual deploy process.
 
 ## Required artifact metadata
 
-The upload envelope must have an exact schema and reject unknown keys:
-- `job_id`, `claim_id`, `target`
-- `source_sha256`, `manifest_sha256`
-- `artifact_sha256`, `artifact_size`, `artifact_format`
-- `run_id`, `run_attempt`, `workflow_sha`
-
-The Worker derives project/revision identity from D1, not from caller-supplied metadata. It compares every supplied identity field with the consumed ticket and immutable revision. The artifact digest is calculated independently by the Worker from received bytes and then checked again against B2 read-back.
+The upload request carries no caller-controlled identity envelope. It sends the one-time ticket in `x-runner-ticket`, exact target MIME in `Content-Type`, byte count in `Content-Length`, and SHA-256 in `x-artifact-sha256`. The Worker derives job, claim, project, revision, target, source/manifest hashes, and run identity from D1 plus the verified OIDC claims. It computes the artifact digest itself and verifies B2 read-back before job completion.
 
 ## Build target policy
 
@@ -51,8 +45,8 @@ The Worker derives project/revision identity from D1, not from caller-supplied m
 1. Confirm the exact current D1 migration ledger and reconcile candidate migrations `0004`, `0005`, and `0011`–`0013`; never apply them based only on repository files.
 2. Provision and verify a private artifact-vault bucket/key on the free tier, with no billing/payment prompt, and exact `devstudio/artifacts/` prefix scope. Do not ask the owner to paste secrets into chat.
 3. Select and pin independently verified build sandbox images by immutable digest for both Website and Android Group. Do not invent image digests or use floating tags.
-4. Implement and test the artifact-upload Worker route, ticket admission/consumption, failure callback, immutable object naming, idempotent read-back, D1 atomic job completion, and audit events.
-5. Implement the staging workflow with no GitHub artifact/cache/source persistence, no secrets in the sandbox, bounded artifact sizes, cleanup traps, and OIDC workflow-SHA pinning.
+4. Implement and test the artifact-upload Worker route, ticket admission/consumption, failure callback, immutable object naming, idempotent read-back, D1 atomic job completion, and audit events. The route and synthetic tests are merged; staging admission now atomically moves a queued job to running and binds it to the exact OIDC run.
+5. Implement the staging workflow with no GitHub artifact/cache/source persistence, no secrets in the sandbox, bounded artifact sizes, cleanup traps, and OIDC workflow-SHA pinning. This remains blocked until a no-secret sandbox strategy can support reproducible dependency resolution without giving untrusted Gradle/npm scripts unrestricted network egress.
 6. Run synthetic end-to-end tests against isolated test resources before owner activation.
 7. Keep `OWNER_ACTIVATION_REQUIRED` hard-locked and all operational flags disabled until the owner explicitly authorizes the separate activation/deployment step.
 

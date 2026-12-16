@@ -68,7 +68,7 @@ WHEN NOT EXISTS (
       AND v.source_sha256=NEW.source_sha256 AND v.manifest_sha256=NEW.manifest_sha256
     WHERE j.job_id=NEW.job_id AND j.project_id=NEW.project_id
       AND j.revision_id=NEW.revision_id AND j.target=NEW.target
-      AND j.status IN ('queued','running') AND e.name='staging'
+      AND j.status='running' AND j.runner_run_id=NEW.run_id AND e.name='staging'
   )
 ) OR (
   NEW.ticket_kind='artifact-upload' AND NOT EXISTS (
@@ -78,7 +78,7 @@ WHEN NOT EXISTS (
       AND v.source_sha256=NEW.source_sha256 AND v.manifest_sha256=NEW.manifest_sha256
     WHERE j.job_id=NEW.job_id AND j.project_id=NEW.project_id
       AND j.revision_id=NEW.revision_id AND j.target=NEW.target
-      AND j.status='running' AND e.name='staging'
+      AND j.status='running' AND j.runner_run_id=NEW.run_id AND e.name='staging'
   )
 ) OR NEW.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')
 BEGIN

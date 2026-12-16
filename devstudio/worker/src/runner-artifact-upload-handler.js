@@ -100,7 +100,7 @@ export async function handleRunnerArtifactUpload({
         row.repository_id !== claims.repositoryId || row.workflow_sha !== claims.workflowSha)
       return reject("runner_identity_mismatch",403);
     if (row.job_status !== "running" || row.environment_name !== "staging" ||
-        (row.runner_run_id && row.runner_run_id !== claims.runId))
+        row.runner_run_id !== claims.runId)
       return reject("job_not_uploadable",409);
 
     const type = row.target === "android-group"
@@ -121,8 +121,8 @@ export async function handleRunnerArtifactUpload({
         !(bytes[0] === 0x50 && bytes[1] === 0x4b)) return reject("website_archive_rejected",422);
 
     const extension = row.target === "android-group" ? "apk" : "zip";
-    const objectName = "devstudio/artifacts/" + row.job_id + "/run-" +
-      claims.runId + "-attempt-" + claims.runAttempt + "." + extension;
+    const objectName = "devstudio/artifacts/" + row.project_id + "/" + row.job_id + "/run-" +
+      claims.runId + "-attempt-" + claims.runAttempt + "-" + actualSha + "." + extension;
     const vault = await vaultFactory({
       applicationKeyId: env.B2_ARTIFACT_APPLICATION_KEY_ID,
       applicationKey: env.B2_ARTIFACT_APPLICATION_KEY,
@@ -143,7 +143,7 @@ export async function handleRunnerArtifactUpload({
         "AND ticket_sha256=? AND consumed_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')")
         .bind(finishedAt,row.ticket_id,hash),
       env.DB.prepare("UPDATE jobs SET status='succeeded',runner_run_id=?,artifact_object_key=?,artifact_sha256=?,finished_at=? "+
-        "WHERE job_id=? AND project_id=? AND status='running' AND (runner_run_id IS NULL OR runner_run_id=?) "+
+        "WHERE job_id=? AND project_id=? AND status='running' AND runner_run_id=? "+
         "AND artifact_object_key IS NULL AND artifact_sha256 IS NULL AND finished_at IS NULL")
         .bind(claims.runId,objectName,actualSha,finishedAt,row.job_id,row.project_id,claims.runId),
       env.DB.prepare("INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) "+
@@ -219,7 +219,7 @@ export async function handleRunnerJobFailure({
         row.repository_id !== claims.repositoryId || row.workflow_sha !== claims.workflowSha)
       return reject("runner_identity_mismatch",403);
     if (row.job_status !== "running" || row.environment_name !== "staging" ||
-        (row.runner_run_id && row.runner_run_id !== claims.runId))
+        row.runner_run_id !== claims.runId)
       return reject("job_not_failible",409);
     const finishedAt = new Date().toISOString();
     const actor = "github-actions:"+claims.repositoryId+":"+claims.runId+":"+claims.runAttempt;

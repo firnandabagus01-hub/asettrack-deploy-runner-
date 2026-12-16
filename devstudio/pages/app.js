@@ -1,6 +1,6 @@
 (()=>{"use strict";
 const $=id=>document.getElementById(id),views=[...document.querySelectorAll("[data-view]")],nav=[...document.querySelectorAll(".nav")];
-const titles={dashboard:"Dashboard",android:"AsetTrack Android",website:"AsetTrack Website",build:"Build Center",code:"Code Studio",ai:"AI Assistant",backup:"Backup & Restore",security:"Security",activity:"Activity Log"};
+const titles={dashboard:"Dashboard",android:"AsetTrack Android",website:"AsetTrack Website",build:"Build Center",code:"Code Studio",generator:"Generator",staging:"Staging",ai:"AI Assistant",backup:"Backup & Restore",security:"Security",activity:"Activity Log",release:"Release Center"};
 let session=null,expiry=null,toastTimer=null;
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),3000)}
 function closeMenu(){$("sidebar").classList.remove("open");$("scrim").classList.remove("show");$("menu").setAttribute("aria-expanded","false")}
@@ -185,10 +185,10 @@ function renderWorkspaceData(){
     title:item.target+" · "+item.status,
     detail:"Revision: "+item.revision_id+" · Artifact SHA-256: "+item.artifact_sha256+" · Publication: "+item.publication
   }));
-  const releasePanel=element("section","release-center");
-  releasePanel.append(element("h3","","Release Center"),element("p","live-empty","Kandidat hanya berasal dari build staging yang sukses dan revision attestation cocok. Publikasi tetap terkunci dan memerlukan persetujuan terpisah."));
+  const releasePanel=workspacePanel("release","Kandidat rilis terverifikasi","Hanya kandidat staging yang lolos attestation revisi dan checksum artefak. Publikasi memerlukan persetujuan terpisah.");
+
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
-  buildPanel.append(releasePanel);
+
   const revisionRows=allRevisions.map(revision=>({title:"Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" ? Source SHA-256: "+revision.source_sha256+" ? Manifest: "+revision.manifest_sha256+" ? "+dateLabel(revision.created_at)}));
   const codePanel=workspacePanel("code","Revisi source terdaftar","Mode hanya-baca. Tidak ada editor yang menulis ke source lokal atau membuat patch otomatis.");
   appendRows(codePanel,revisionRows,"Belum ada revisi source terdaftar. Editor dan penyimpanan patch masih terkunci.");
@@ -201,6 +201,11 @@ function renderWorkspaceData(){
     more.addEventListener("click",async()=>{more.disabled=true;more.textContent="Memuat…";try{await loadMoreAuditEvents()}finally{more.disabled=false;more.textContent="Muat aktivitas sebelumnya"}});
     activityPanel.append(more);
   }
+  const generatorPanel=workspacePanel("generator","Generator belum tersedia","Tidak ada template dijalankan atau file dibuat. Semua output wajib melalui preview dan diff review.");
+  appendRows(generatorPanel,[{title:"Template registry",detail:"Belum ada template disetujui."},{title:"Output workspace",detail:"Terisolasi; tidak menulis ke source otoritatif."},{title:"Approval",detail:"Wajib sebelum revisi baru disimpan."}],"");
+  const stagingPanel=workspacePanel("staging","Gerbang Staging","Status berikut adalah batas operasional, bukan klaim staging sudah berjalan.");
+  appendRows(stagingPanel,[{title:"Website",detail:"Manual/default-off; menunggu private artifact vault, OIDC, dan synthetic acceptance."},{title:"Android Group",detail:"Offline-only; menunggu dependency capsule dan digest-pinned sandbox image."},{title:"Production",detail:"Terkunci dan tidak dipanggil oleh staging."}],"");
+  appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
   const backup=workspacePanel("backup","Status kesiapan backup","Tidak ada operasi upload atau restore yang dijalankan dari dashboard.");
   appendRows(backup,[{title:"B2 primary vault ? menunggu verifikasi biaya",detail:"Smoke test objek uji saja; source belum diunggah."},{title:"Dropbox secondary ? kuota belum diverifikasi",detail:"Tidak ada payload backup yang dikirim."},{title:"Restore ? hanya ke direktori kosong baru",detail:"Butuh review independen dan checksum cocok."}],"");
 }

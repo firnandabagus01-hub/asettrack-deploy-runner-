@@ -6,6 +6,7 @@ on:
       - "devstudio/**"
       - ".github/workflows/devstudio-*.yml"
       - ".github/workflows/deploy-devstudio-cloudflare.yml"
+      - ".github/workflows/asettrack-apk-notifications.yml"
       - ".github/workflows/validate-public-runner-migration.yml"
       - ".github/workflows/validate-palapa-main-public.yml"
       - ".github/workflows/approve-production-sync.yml"
@@ -87,4 +88,4 @@ jobs:
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Lint all DevStudio workflows
-        run: actionlint -color .github/workflows/devstudio-*.yml .github/workflows/deploy-devstudio-cloudflare.yml .github/workflows/validate-public-runner-migration.yml
+        run: actionlint -color .github/workflows/devstudio-*.yml .github/workflows/deploy-devstudio-cloudflare.yml .github/workflows/validate-public-runner-migration.yml .github/workflows/asettrack-apk-notifications.yml

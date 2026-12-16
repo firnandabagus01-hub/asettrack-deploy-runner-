@@ -1,0 +1,146 @@
+name: DevStudio B2 read-only source inventory
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devstudio-b2-readonly-source-inventory
+  cancel-in-progress: false
+
+jobs:
+  inventory:
+    name: Two-pass read-only inventory of DevStudio source prefix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify inventory-only B2 scope and compare two bounded listings
+        shell: bash
+        env:
+          B2_KEY_ID: ${{ secrets.DEVSTUDIO_B2_INVENTORY_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.DEVSTUDIO_B2_INVENTORY_APPLICATION_KEY }}
+          EXPECTED_BUCKET_ID: 14e9650daea37a5dad2a021d
+          EXPECTED_BUCKET_NAME: palapa-devstudio-vault
+          SOURCE_PREFIX: devstudio/source/
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { createHash } from "node:crypto";
+
+          const required = ["B2_KEY_ID", "B2_APPLICATION_KEY"];
+          for (const name of required) {
+            if (!process.env[name]) throw new Error("missing_secret:" + name);
+          }
+          const prefix = process.env.SOURCE_PREFIX;
+          const bucketId = process.env.EXPECTED_BUCKET_ID;
+          const bucketName = process.env.EXPECTED_BUCKET_NAME;
+          if (prefix !== "devstudio/source/" || !/^[a-f0-9]{24}$/i.test(bucketId))
+            throw new Error("fixed_inventory_scope_rejected");
+
+          async function jsonRequest(url, options = {}) {
+            const response = await fetch(url, { ...options, signal: AbortSignal.timeout(15000) });
+            if (!response.ok) throw new Error("b2_request_failed_http_" + response.status);
+            return response.json();
+          }
+
+          const auth = await jsonRequest("https://api.backblazeb2.com/b2api/v4/b2_authorize_account", {
+            method: "GET",
+            headers: {
+              authorization: "Basic " + Buffer.from(
+                process.env.B2_KEY_ID + ":" + process.env.B2_APPLICATION_KEY
+              ).toString("base64"),
+              accept: "application/json"
+            }
+          });
+          const allowed = auth?.apiInfo?.storageApi?.allowed;
+          const storage = auth?.apiInfo?.storageApi;
+          const capabilities = allowed?.capabilities;
+          if (!auth.authorizationToken || !storage?.apiUrl ||
+              !Array.isArray(capabilities) || capabilities.length !== 1 ||
+              capabilities[0] !== "listFiles" ||
+              !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
+              allowed.buckets[0]?.id !== bucketId || allowed.buckets[0]?.name !== bucketName ||
+              (allowed.namePrefix ?? "") !== "") {
+            throw new Error("inventory_key_scope_rejected");
+          }
+          const api = new URL(storage.apiUrl);
+          if (api.protocol !== "https:" || !/^api[0-9]+\.backblazeb2\.com$/i.test(api.hostname))
+            throw new Error("b2_api_endpoint_rejected");
+
+          async function scan() {
+            const hash = createHash("sha256");
+            const totals = { objects: 0, bytes: 0, zip: 0, json: 0, encrypted: 0, other: 0 };
+            let startFileName;
+            let startFileId;
+            let pages = 0;
+            while (true) {
+              if (++pages > 20) throw new Error("inventory_page_limit_exceeded");
+              const url = new URL(api.origin + "/b2api/v4/b2_list_file_names");
+              url.searchParams.set("bucketId", bucketId);
+              url.searchParams.set("prefix", prefix);
+              url.searchParams.set("maxFileCount", "1000");
+              if (startFileName) url.searchParams.set("startFileName", startFileName);
+              if (startFileId) url.searchParams.set("startFileId", startFileId);
+              const page = await jsonRequest(url, {
+                method: "GET",
+                headers: { authorization: auth.authorizationToken, accept: "application/json" }
+              });
+              if (!Array.isArray(page.files)) throw new Error("inventory_response_invalid");
+              for (const file of page.files) {
+                if (typeof file.fileName !== "string" || !file.fileName.startsWith(prefix) ||
+                    typeof file.fileId !== "string" || !Number.isSafeInteger(file.size) || file.size < 0 ||
+                    file.action !== "upload") {
+                  throw new Error("inventory_object_metadata_rejected");
+                }
+                totals.objects++;
+                totals.bytes += file.size;
+                if (!Number.isSafeInteger(totals.bytes) || totals.objects > 20000)
+                  throw new Error("inventory_object_limit_exceeded");
+                const lower = file.fileName.toLowerCase();
+                if (lower.endsWith(".zip")) totals.zip++;
+                else if (lower.endsWith(".json")) totals.json++;
+                else if (lower.endsWith(".enc")) totals.encrypted++;
+                else totals.other++;
+                hash.update(file.fileName).update("\0").update(file.fileId).update("\0")
+                  .update(String(file.size)).update("\0").update(String(file.uploadTimestamp ?? 0)).update("\n");
+              }
+              if (!page.nextFileName) break;
+              if (typeof page.nextFileId !== "string" || !page.nextFileId)
+                throw new Error("inventory_pagination_cursor_invalid");
+              startFileName = page.nextFileName;
+              startFileId = page.nextFileId;
+            }
+            return { ...totals, pages, fingerprint: hash.digest("hex") };
+          }
+
+          const first = await scan();
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          const second = await scan();
+          if (first.fingerprint !== second.fingerprint ||
+              first.objects !== second.objects || first.bytes !== second.bytes) {
+            throw new Error("inventory_changed_between_scans");
+          }
+          console.log("B2_SOURCE_INVENTORY_PASS");
+          console.log(JSON.stringify({
+            bucket: bucketName,
+            prefix,
+            stableTwoPassScan: true,
+            objects: second.objects,
+            totalBytes: second.bytes,
+            zipArchives: second.zip,
+            jsonObjects: second.json,
+            encryptedObjects: second.encrypted,
+            otherObjects: second.other,
+            pagesPerScan: second.pages,
+            inventoryFingerprintSha256: second.fingerprint,
+            capabilityUsed: "listFiles",
+            sourceContentRead: false,
+            downloadPerformed: false,
+            uploadPerformed: false,
+            deletePerformed: false,
+            decryptPerformed: false,
+            databaseChanged: false
+          }, null, 2));
+          NODE

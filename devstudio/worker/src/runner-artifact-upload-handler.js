@@ -21,16 +21,20 @@ function expectedOidc(env) {
     ref: "refs/heads/main", workflowRef: env.DEVSTUDIO_STAGING_WORKFLOW_REF,
     workflowSha: env.DEVSTUDIO_STAGING_WORKFLOW_SHA, environment: "staging" };
 }
-function configured(env) {
+function configuredRunner(env) {
   return env.DEVSTUDIO_API_ENABLED === "true" && env.DEVSTUDIO_RUNNER_ENABLED === "true" &&
     env.SOURCE_ACCESS_TICKETS_READY === "true" && env.DB &&
     typeof env.DB.prepare === "function" && typeof env.DB.batch === "function" &&
     typeof env.API_RATE_LIMITER?.limit === "function" &&
-    ["B2_ARTIFACT_APPLICATION_KEY_ID","B2_ARTIFACT_APPLICATION_KEY",
-      "B2_ARTIFACT_EXPECTED_BUCKET_ID","B2_ARTIFACT_EXPECTED_BUCKET_NAME",
-      "DEVSTUDIO_OIDC_AUDIENCE","DEVSTUDIO_GITHUB_REPOSITORY",
+    ["DEVSTUDIO_OIDC_AUDIENCE","DEVSTUDIO_GITHUB_REPOSITORY",
       "DEVSTUDIO_GITHUB_REPOSITORY_ID","DEVSTUDIO_GITHUB_OWNER_ID",
       "DEVSTUDIO_STAGING_WORKFLOW_REF","DEVSTUDIO_STAGING_WORKFLOW_SHA"]
+      .every(key => typeof env[key] === "string" && env[key].length > 0);
+}
+function configuredArtifactVault(env) {
+  return configuredRunner(env) &&
+    ["B2_ARTIFACT_APPLICATION_KEY_ID","B2_ARTIFACT_APPLICATION_KEY",
+      "B2_ARTIFACT_EXPECTED_BUCKET_ID","B2_ARTIFACT_EXPECTED_BUCKET_NAME"]
       .every(key => typeof env[key] === "string" && env[key].length > 0);
 }
 function ticket(request) {
@@ -66,7 +70,7 @@ export async function handleRunnerArtifactUpload({
   if (request.method !== "PUT") return reject("method_not_allowed", 405);
   const url = new URL(request.url);
   if (url.pathname !== PATH || url.search || url.hash) return reject("not_found", 404);
-  if (ownerActivationRequired || !configured(env)) return reject("service_unavailable", 503);
+  if (ownerActivationRequired || !configuredArtifactVault(env)) return reject("service_unavailable", 503);
 
   const token = (request.headers.get("authorization") || "").match(/^Bearer ([A-Za-z0-9_-]{100,8192})$/)?.[1];
   if (!token) return reject("unauthorized", 401);
@@ -178,7 +182,7 @@ export async function handleRunnerJobFailure({
   if (request.method !== "POST") return reject("method_not_allowed",405);
   const url = new URL(request.url);
   if (url.pathname !== FAILURE_PATH || url.search || url.hash) return reject("not_found",404);
-  if (ownerActivationRequired || !configured(env)) return reject("service_unavailable",503);
+  if (ownerActivationRequired || !configuredRunner(env)) return reject("service_unavailable",503);
   const token = (request.headers.get("authorization") || "").match(/^Bearer ([A-Za-z0-9_-]{100,8192})$/)?.[1];
   if (!token) return reject("unauthorized",401);
   const identity = await verifyOidc({token,expected:expectedOidc(env)});

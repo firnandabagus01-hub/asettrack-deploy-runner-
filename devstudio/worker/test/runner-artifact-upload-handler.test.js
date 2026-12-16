@@ -90,3 +90,19 @@ test("runner failure callback atomically fails the running staging job and audit
  const batch=DB.calls.find(call=>call.kind==="batch");
  assert.equal(batch.statements.length,3);
 });
+
+test("runner failure callback remains available when the dedicated artifact vault is not configured",async()=>{
+ const DB=dbMock();
+ const envWithoutArtifactVault={...env,DB};
+ delete envWithoutArtifactVault.B2_ARTIFACT_APPLICATION_KEY_ID;
+ delete envWithoutArtifactVault.B2_ARTIFACT_APPLICATION_KEY;
+ delete envWithoutArtifactVault.B2_ARTIFACT_EXPECTED_BUCKET_ID;
+ delete envWithoutArtifactVault.B2_ARTIFACT_EXPECTED_BUCKET_NAME;
+ const req=new Request("https://worker.example/internal/runner/job-failure",{method:"POST",
+  headers:{authorization:"Bearer "+"x".repeat(120),"x-runner-ticket":"T".repeat(43),
+   "content-type":"application/json","cf-connecting-ip":"203.0.113.12"},
+  body:JSON.stringify({failure_code:"build_failed"})});
+ const response=await handleRunnerJobFailure({request:req,env:envWithoutArtifactVault,
+  ownerActivationRequired:false,verifyOidc:async()=>({ok:true,value:claims})});
+ assert.equal(response.status,200);
+});

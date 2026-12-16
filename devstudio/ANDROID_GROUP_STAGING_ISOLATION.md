@@ -1,0 +1,70 @@
+# Android Group staging isolation contract
+
+Status: **security design complete; executable Android staging remains blocked by missing verified dependency capsule and source evidence.** This document does not authorize source transfer, build dispatch, D1 migration, Worker deployment, signing, or production release.
+
+## Non-negotiable target
+
+- Build exactly the Group application: `com.palapa.toserba.group`.
+- Reject debug/staging/alternate flavors, legacy application IDs, dynamic dependency versions, unpinned Gradle distributions, and missing dependency integrity metadata.
+- Produce an **unsigned staging APK only**. Signing and release publication are separate owner-approved processes.
+- Run only on public `ubuntu-24.04` GitHub-hosted runners. No self-hosted/private runner, paid runner, billing, or payment method.
+- Keep local PC folders as the sole source of truth. GitHub stores workflow code and validation results only, never Android source or APK build artifacts.
+
+## Required two-stage trust boundary
+
+### A. Dependency capsule preparation (must happen before a runner build)
+
+Gradle cannot safely resolve dependencies from an untrusted project while it has network access: settings scripts, plugins, build scripts, and dependency substitution hooks are executable code. Therefore **do not run Gradle online on the public runner**, even with OIDC temporarily unset.
+
+The owner-controlled source intake process must provide a separate, immutable dependency capsule alongside the exact source revision. The capsule must be created from the same Gradle wrapper, Gradle version, Android Gradle Plugin, Kotlin plugin, dependency lock state, and repository policy as the source revision. It must include all plugin marker artifacts, plugin implementations, buildscript dependencies, module dependencies, Android Gradle Plugin artifacts, Kotlin compiler artifacts, and transitive metadata required for a fully offline build.
+
+The capsule manifest must bind:
+- project/revision ID and exact source SHA-256;
+- Gradle wrapper distribution URL, version, and verified distribution SHA-256;
+- Android Gradle Plugin and Kotlin plugin versions;
+- dependency lockfile digest(s);
+- Gradle dependency verification metadata digest;
+- repository allow-list used during trusted preparation;
+- sorted artifact path, byte length, and SHA-256 for every cached artifact;
+- capsule format version and total byte count.
+
+Reject a capsule if any artifact is missing, duplicated, path-unsafe, mutable/unversioned, checksum-mismatched, or outside the manifest. Never accept a generic pre-existing Gradle home, user home, build cache, or cache copied from an unrelated revision. No credentials, signing keys, local properties, Gradle init scripts, or executable init hooks may be included.
+
+The dependency capsule is a reproducible, content-addressed input, not an Actions cache. It is uploaded only through the private source-intake/vault path and is never stored in GitHub artifacts, cache, release, or repository.
+
+### B. Offline build sandbox
+
+Only after source and capsule verification pass:
+1. Admit the exact staging job using the one-time OIDC-bound ticket lifecycle already implemented.
+2. Download source and capsule into runner temporary storage; verify both manifests and every SHA-256 before extraction.
+3. Start a digest-pinned Android SDK/JDK sandbox image only after its publisher, platform, SDK/build-tools, JDK version, and immutable digest have been independently verified. Do not use the unverified candidate image digest in the previous design notes.
+4. Run Gradle with `--offline --no-daemon --no-build-cache`, isolated `GRADLE_USER_HOME`, and no network. The sandbox receives no OIDC token, GitHub token, Worker credentials, B2 credentials, signing material, host home, Docker socket, or host Gradle cache.
+5. Mount source read-only; mount only a dedicated output directory writable. Drop Linux capabilities, disable privilege escalation, use an unprivileged UID, read-only root filesystem, bounded CPU/memory/PIDs/time, and `--network=none`.
+6. Assert the selected Gradle task is the Group release variant only. Assert the produced APK package ID is exactly `com.palapa.toserba.group`; reject any debug, staging, or alternate APK output.
+7. Verify the APK structure and package identity using Android SDK tooling in the sandbox. Produce a small attestation binding source digest, capsule digest, workflow SHA, run ID/attempt, APK SHA-256, byte length, and application ID.
+8. Request a separate short-lived artifact-upload ticket only after successful build. Upload the unsigned APK to the private artifact vault. Worker verifies exact bytes, read-back digest, job/run identity, and atomically records success.
+9. On failure use the separate job-failure ticket. Delete source, capsule, caches, APK, and ticket material on every exit path.
+
+## Fail-closed readiness gate
+
+No Android workflow is permitted until all are true:
+- exact current Android source revision has passed the existing source-bundle verifier;
+- source includes dependency locking and Gradle dependency verification metadata covering plugin and module artifacts;
+- a complete dependency capsule has been produced for that exact source digest and independently verified;
+- an Android sandbox image has a reviewed immutable digest and documented SDK/JDK/build-tools versions;
+- offline Group release task and APK package-ID verification have passed against a synthetic non-production fixture;
+- Worker OIDC workflow identity, artifact ticket, B2 artifact bucket/key, D1 schema state, and synthetic write/read-back lifecycle have been reconciled;
+- CI security tests prove the workflow cannot run online Gradle, use a cache, mount credentials, sign APKs, or publish a release.
+
+A missing dependency capsule is a hard stop, not a reason to relax network isolation or allow source-controlled Gradle scripts to access the internet.
+
+## Explicitly prohibited
+
+- Online Gradle dependency resolution on the runner.
+- Gradle execution on the host runner.
+- GitHub Actions cache or artifacts for source, dependency capsule, Gradle home, or APK.
+- Floating container tags or unverified image digests.
+- Any signing key or release credential in the build job.
+- Debug, staging, legacy, or non-Group package variants.
+- Production APK publication or automatic deployment.
+- Any paid runner, billing activation, or payment method.

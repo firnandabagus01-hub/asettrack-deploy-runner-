@@ -1,3 +1,15 @@
+## Current verified security addendum — 2026-12-16
+
+This addendum supersedes older statements below where they conflict.
+
+- The live Worker is reachable at `palapa-devstudio.firnanda-bagus01.workers.dev` and reports `status: locked`. Anonymous routing checks passed, but fresh authenticated owner login, session issuance, dashboard/API access and logout/CSRF acceptance remain unverified.
+- Production Wrangler config declares D1 `DB` and native `API_RATE_LIMITER`; remote D1 existence, applied migration ledger and deployed revision are not verified. No D1 migration or Worker deployment is authorized.
+- AI is intentionally disabled with `AI_ENABLED=false`. No AI provider call or paid fallback is allowed until separately verified and approved.
+- The login page currently contains the owner email mapping in client-side JavaScript. It is an account identifier, not an authentication secret, but should be moved server-side before broader public exposure. Preserve the existing Firebase UID and recovery flow.
+- Current CI validation run #49730478723 and local Worker suite (203/203) passed. These do not replace live authenticated runtime acceptance or account/billing verification.
+- Do not connect AsetTrack production Firebase, Workers, B2, Dropbox, DNS, source or operational data. Do not activate billing, upload source, or deploy as part of documentation work.
+
+---
 # PALAPA DevStudio — Security and Access Model
 
 Status: The separate Firebase project `palapa-devstudio` is provisioned on Spark; GitHub Authentication is enabled, the Firebase Web App is registered, Firestore rules are published, and the owner allow-list document exists with `active: true` and `role: admin`. A dedicated Cloudflare Worker deployment is recorded as active, but its health endpoint reports `status: locked`. This is not proof that login or the dashboard is ready; current deployment identity, `SESSION_SECRET`, login, allow-list, and private-asset runtime tests remain to be verified before the URL is treated as operational. AsetTrack production Firebase remains untouched.

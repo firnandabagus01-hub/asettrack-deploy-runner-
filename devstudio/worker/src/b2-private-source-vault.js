@@ -121,6 +121,15 @@ export async function createB2PrivateSourceVault({
 
   return Object.freeze({
     capabilities: Object.freeze(["listFiles", "readFiles", "writeFiles"]),
+    // A bounded, read-only live connectivity probe. It never returns object names
+    // and cannot list outside the fixed bucket/prefix or mutate provider state.
+    async probe() {
+      const listing = await apiJson("b2_list_file_names", {
+        bucketId: expectedBucketId, prefix: requiredNamePrefix, maxFileCount: 1
+      });
+      if (!Array.isArray(listing.files)) throw new Error("b2_source_probe_response_invalid");
+      return Object.freeze({ connected: true, prefixScoped: true });
+    },
     async getImmutable({ objectName, expectedSha256, maximumBytes = MAX_ARCHIVE_BYTES }) {
       const name = safeObjectName(objectName, requiredNamePrefix);
       if (!SHA256.test(expectedSha256 || "") || !Number.isSafeInteger(maximumBytes) ||

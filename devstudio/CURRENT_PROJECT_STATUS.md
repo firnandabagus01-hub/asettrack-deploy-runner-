@@ -14,8 +14,8 @@ Last reconciled: 2026-12-16 16:47 Asia/Jakarta. This document supersedes older s
 ## 2. Backup and external storage
 
 - Local paired restore point `ANDROID\04_PRODUCTION_WORK\_BACKUP_VERIFIED\CURRENT-20261214` exists. Fresh manifest comparison: 163 files total (104 Android + 59 Website), missing 0, added 0, changed 0. The local restore verification record is PASS. This is the current verified local backup.
-- B2 `palapa-devstudio-vault` exists and harmless smoke upload/download/SHA-256 plus encrypted-object read-back evidence exists. This is not proof that the current paired AsetTrack source archives are present. No current source archive upload has been verified.
-- Dropbox `/DevStudio-Backups` exists and is empty. No source payload uploaded. Plan/quota remains unknown.
+- Owner reports current encrypted bundle visible at `palapa-devstudio-vault/source-transfer/CURRENT-source-bundle.enc`, displayed as 3.5 MB at 2026-12-16 14:52. This confirms object listing and approximate size only; remote SHA-256 read-back and restore are not verified. Worker prefix/scope mismatch remains; do not weaken its gate or create a new key.
+- Dropbox upload completed to `/DevStudio-Backups/CURRENT-source-bundle.enc` (3,506,531 bytes; 2026-12-16 11:07:57Z). Download-back SHA-256 and clean restore remain pending; plan/quota remains unknown.
 - B2 spending controls, Class D exposure, current application-key scope and repaired credential acceptance remain outstanding. Do not access/modify the credential file during the separate repair in progress.
 - Therefore local backup is verified; independent B2+Dropbox paired backup is NOT complete.
 

@@ -209,7 +209,7 @@ function renderWorkspaceData(){
   appendRows(stagingPanel,[{title:"Website",detail:"Manual/default-off; menunggu private artifact vault, OIDC, dan synthetic acceptance."},{title:"Android Group",detail:"Offline-only; menunggu dependency capsule dan digest-pinned sandbox image."},{title:"Production",detail:"Terkunci dan tidak dipanggil oleh staging."}],"");
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
   const backup=workspacePanel("backup","Status kesiapan backup","Tidak ada operasi upload atau restore yang dijalankan dari dashboard.");
-  appendRows(backup,[{title:"B2 primary vault · LOCKED",detail:"Key saat ini memiliki deleteFiles dan prefix tidak cocok; sesuai instruksi tidak membuat key baru, source belum diunggah."},{title:"Dropbox secondary · PENDING",detail:"/DevStudio-Backups masih kosong; belum ada payload backup eksternal."},{title:"Restore · LOCAL PASS",detail:"Snapshot lokal terverifikasi; external restore menunggu salinan B2 dan Dropbox."}],"");
+  appendRows(backup,[{title:"B2 object observed - VERIFY",detail:"Owner reports palapa-devstudio-vault/source-transfer/CURRENT-source-bundle.enc visible (3.5 MB; 16 Dec 2026 14:52). Remote SHA-256 read-back and restore remain unverified; Worker scope gate stays locked."},{title:"Dropbox secondary - UPLOADED / VERIFY",detail:"/DevStudio-Backups/CURRENT-source-bundle.enc upload completed (3,506,531 bytes); download-back SHA-256 and clean restore pending."},{title:"Restore - LOCAL PASS",detail:"Local snapshot verified; external copies have not passed checksum and clean-restore acceptance."}],"");
 }
 
 

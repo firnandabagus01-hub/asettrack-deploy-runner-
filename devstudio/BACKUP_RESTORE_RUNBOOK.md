@@ -72,3 +72,20 @@ After a source migration is approved, maintain one clearly identified `CURRENT-V
 - Worker automated test suite: 219 passed, 0 failed. GitHub public-runner validation workflow #201 completed successfully for commit `c11a2ff0dcfe1b4a6465b85af4ca0bbd84a8a1b1`.
 - No production deployment, D1 migration, production AsetTrack change, or production restore was performed.
 - Python-based verifier suite was not run on the PC because no Python runtime is installed. Do not report those Python tests as passed.
+
+## 2026-12-16 B2 encrypted source restore acceptance — PASS
+
+Owner-provided execution results for the encrypted Android + Website source archive:
+- Source Android and Website were archived; the encrypted archive was uploaded to the private B2 vault.
+- B2 download/read-back produced bytes identical to the local encrypted archive.
+- SHA-256 verification: MATCH.
+- HMAC verification: MATCH.
+- Authenticated archive decryption: PASS.
+- Clean restore extraction: Android 125 files; Website 178 files.
+- Overall restore test: PASS (reported at approximately 2026-12-16 21:21 Asia/Jakarta).
+- Restore-test output was isolated at the owner's local `Downloads/DevStudio-RESTORE-TEST-20261216-212123` directory. This local path is intentionally not published in this public control-plane repository.
+- The original local source folders remain intact; no in-place restore or overwrite was performed.
+
+Acceptance interpretation: the owner reports successful B2 encrypted-object read-back integrity and a successful authenticated decrypt/extraction test. The SHA-256/HMAC digest values and a machine-generated restore log were not included in the evidence supplied for this record, so this entry records the reported MATCH/PASS outcomes without inventing digest values. This does not by itself prove the online DevStudio restore UI, cloud-authoritative migration, or PC-independent build workflow is operational.
+
+No AsetTrack source, archive, credential, secret, signing key, or private local path is stored in this control-plane repository. No production deployment, D1 migration, AI activation, billing action, or source overwrite was performed.

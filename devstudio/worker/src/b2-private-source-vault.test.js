@@ -5,7 +5,7 @@ import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
 const bucketId = "14e9650daea37a5dad2a021d";
 const bucketName = "palapa-devstudio-vault";
 
-function authResponse(capabilities = ["listFiles", "readFiles", "writeFiles", "deleteFiles"], namePrefix = "source-transfer/") {
+function authResponse(capabilities = ["listFiles", "readFiles", "writeFiles", "deleteFiles"], namePrefix = "devstudio/source/") {
   return new Response(JSON.stringify({
     authorizationToken: "test-token",
     apiInfo: {
@@ -22,7 +22,7 @@ function authResponse(capabilities = ["listFiles", "readFiles", "writeFiles", "d
   }), { status: 200, headers: { "content-type": "application/json" } });
 }
 
-test("accepts the existing source-transfer key while exposing no delete operation", async () => {
+test("accepts the existing devstudio/source key while exposing no delete operation", async () => {
   const vault = await createB2PrivateSourceVault({
     applicationKeyId: "test-key-id",
     applicationKey: "test-key",
@@ -37,7 +37,7 @@ test("accepts the existing source-transfer key while exposing no delete operatio
   assert.equal("hideFile" in vault, false);
 });
 
-test("rejects a prefix other than the existing source-transfer scope", async () => {
+test("rejects a prefix other than the existing devstudio/source scope", async () => {
   let fetchCalled = false;
   await assert.rejects(
     createB2PrivateSourceVault({
@@ -45,7 +45,7 @@ test("rejects a prefix other than the existing source-transfer scope", async () 
       applicationKey: "test-key",
       expectedBucketId: bucketId,
       expectedBucketName: bucketName,
-      requiredNamePrefix: "devstudio/source/",
+      requiredNamePrefix: "source-transfer/",
       fetchImpl: async () => { fetchCalled = true; return authResponse(); }
     }),
     /b2_private_source_vault_configuration_invalid/

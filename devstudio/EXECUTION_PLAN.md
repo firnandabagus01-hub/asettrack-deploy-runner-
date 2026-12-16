@@ -1,5 +1,18 @@
 # PALAPA DevStudio + AsetTrack — Execution Plan and Running Log
 
+## EXECUTION UPDATE — 2026-12-16 (after baseline audit)
+
+- PR #184 (authoritative baseline and blockers) merged after its final validation run #49729060674 completed SUCCESS. Merge commit: `f3094a280c324b3316a71173349fa330ebfe3e4c`.
+- PR #185 (README correction) merged after validation run #49730279944 completed SUCCESS. Merge commit: `c97cfa35c99a250ea33d2e479d202e6e693ec8c1`. The README now distinguishes configured D1 binding from unverified remote D1 state, records the locked Worker and hostname mismatch, and documents the client-side owner-email mapping exposure as a remediation item.
+- Private DevStudio repository workspace on SPVLT2 was refreshed from canonical `origin/main` onto branch `devstudio-sync-main-20261216`. Final local HEAD and `origin/main` both equal `c97cfa35c99a250ea33d2e479d202e6e693ec8c1`; working tree is clean. This refresh changed only the isolated DevStudio control-repository workspace. Authoritative Android and Website source folders were not changed.
+- Re-ran the DevStudio Worker unit suite from the refreshed workspace: 203 tests passed, 0 failed.
+- SHA-256 fingerprints of the refreshed production and example Wrangler files were recorded locally: production config `E1C4943FEA94B8003B6B88C16B33B80097A0A447CC44009F4B361AA21C76CDA8`; example config `744E521B576F1504734B972FED2AA8FD9AB7E71ADCB28162217486E1D2614B17`.
+- No Worker deployment, D1 provisioning/migration, storage upload/deletion, billing change, AI activation, Staging dispatch, AsetTrack source/data change, APK publication, or FCM send occurred.
+- Next safe implementation item: design and test a server-side username-to-Firebase-identity mapping so the owner email is no longer embedded in `devstudio/pages/login.html`. Preserve existing Firebase UID and recovery behavior; do not deploy until runtime and no-billing gates are verified.
+- Owner-side evidence still needed before infrastructure operations: Cloudflare Workers Free/no-payment and deployed revision; remote D1 existence/migration ledger; B2 spending cap/Class D/key scope; Dropbox plan/quota; authenticated Firebase login/session acceptance.
+
+---
+
 ## CURRENT AUTHORITATIVE BASELINE — audited 2026-12-16 (Asia/Jakarta)
 
 This section supersedes older status statements below wherever they conflict. Older checkpoints are retained as historical evidence; do not use them as the current state without re-verification.

@@ -1,15 +1,16 @@
 # PALAPA DevStudio — Backup and Restore Runbook
 
-Status: operational design. B2 connectivity smoke test passed for a harmless test object; end-to-end source backup and restore have NOT been tested. Dropbox free quota has NOT been verified and no backup payload has been uploaded.
+Status: implementation in progress. The local paired-source snapshot and its extracted archives have passed byte-for-byte verification. The encrypted Dropbox bundle has passed an independent download/read-back SHA-256 comparison. End-to-end decryption/restore of that encrypted bundle and live B2 vault access remain blocked and are not claimed as complete.
 
 ## Storage roles
 - Primary: private Backblaze B2 bucket `palapa-devstudio-vault`.
 - Secondary: Dropbox folder `/DevStudio-Backups`, independent from B2.
 - Never use the AsetTrack production B2 bucket or Dropbox `/AsetTrack-Backups`.
 - GitHub Actions artifacts are temporary CI outputs, not authoritative backups.
+- GitHub control repository stores automation and verification records only; never commit AsetTrack application source.
 
 ## Snapshot contents
-A source snapshot is a single immutable revision package plus a manifest. The manifest records:
+A source snapshot is a paired Android + website revision package plus a manifest. The manifest records:
 - project identifier and source revision ID;
 - Android and website commit identities, where applicable;
 - relative file paths, byte sizes, and SHA-256 per file;
@@ -29,7 +30,7 @@ Never include secret files or production data. Reject symlinks that escape the s
 8. Mark the snapshot `VERIFIED` only when both independent copies match. Otherwise mark it `FAILED` and block source migration/builds that depend on it.
 
 ## Current verified backup policy
-After a source migration is approved, maintain one clearly identified `CURRENT-VERIFIED` pointer/manifest per project, updated only after a new immutable revision has passed verification. Retain the immutable revision objects needed for rollback; do not create a pile of ambiguous timestamp-named “latest backup” files. Review B2 lifecycle/version settings before any repeated writes because the bucket currently keeps all versions.
+After a source migration is approved, maintain one clearly identified `CURRENT-VERIFIED` pointer/manifest per project, updated only after a new immutable revision has passed verification. Retain the immutable revision objects needed for rollback; do not create a pile of ambiguous timestamp-named "latest backup" files. Review B2 lifecycle/version settings before any repeated writes because the bucket currently keeps all versions.
 
 ## Restore protocol
 1. Select an immutable revision ID and verify its manifest signature/hash before extraction.
@@ -37,29 +38,37 @@ After a source migration is approved, maintain one clearly identified `CURRENT-V
 3. Verify archive SHA-256, manifest SHA-256, every file hash, and expected file count.
 4. Reject path traversal, unexpected files, and missing required files.
 5. Restore into a new empty directory; do not overwrite the current verified source in place.
-6. Run project-specific validation and compare Android + website commit identity and checksum as a single snapshot.
+6. Run project-specific validation and compare Android + website source identity and checksum as a single snapshot.
 7. Record who requested, who approved, source revision, hashes, destination, test result, and time.
 8. Promote the restored directory only after review. Production restoration always requires separate explicit approval.
 
 ## Recovery acceptance tests
-- B2 upload/download round trip with matching SHA-256.
-- Dropbox upload/download round trip with matching SHA-256.
-- Cross-provider comparison proves both copies contain identical bytes.
-- Corrupted or truncated copy is rejected.
-- Wrong project/revision manifest is rejected.
-- Restore to a new directory succeeds without modifying the previous verified directory.
-- A failed restore leaves the current source untouched.
+- Local paired snapshot manifest verification: PASS (163 source files; zero missing or changed files against the recorded manifest).
+- Local archive restore: PASS (Android 104 files and website 59 files extracted to separate empty temporary directories; archive SHA-256, file counts, every extracted file size/hash, and ZIP path safety all matched).
+- Dropbox encrypted-bundle read-back: PASS (3,506,531 bytes downloaded from Dropbox; raw SHA-256 matched the pre-upload local bundle exactly).
+- Encrypted-bundle decryption and restore: NOT YET TESTED; pending completion of the separately managed decryption credential repair. Do not access or modify that credential file from this workflow.
+- B2 source-object upload/download round trip through the DevStudio Worker: BLOCKED. The currently available application key does not meet the Worker's exact least-privilege prefix/capability contract. Do not bypass validation or create/replace a B2 application key without explicit authorization.
+- Cross-provider B2/Dropbox byte comparison: NOT YET TESTED.
+- Corrupted or truncated copy rejection: covered by automated verifier tests; live provider corruption drill not performed.
+- Wrong project/revision manifest rejection: covered by automated verifier tests; live provider rejection drill not performed.
+- Restore to a new directory without modifying the previous source: PASS for the local archive restore test.
+- A failed restore leaves the current source untouched: isolated restore design and automated tests; no production restore attempted.
 
 ## Cost and quota guardrails
 - Do not add a payment method, activate billing, start a trial, or exceed verified free allowances.
 - B2 caps and alerts are guardrails, not a guarantee against charges. Stop before any configured cap is reached and review Class D transaction exposure.
-- Dropbox account quota and remaining free space must be checked before any upload. If unknown or insufficient, stop; do not upgrade.
+- Dropbox account quota and remaining free space must be checked before any additional upload. Do not upgrade.
 - Do not enable event notifications or unnecessary polling that may create billable transactions.
 - Do not delete test objects or historical versions without a reviewed cleanup plan and explicit authorization.
+- Never create a new B2 application key or weaken the Worker's scope validation unless the user explicitly authorizes the change.
 
-## Current status
-- B2 connectivity test: upload, download, and SHA-256 verification passed for a harmless text object only.
-- B2 bucket: private `palapa-devstudio-vault`; version policy reported as “Keep all versions”; Object Lock disabled.
-- Dropbox: `/DevStudio-Backups` folder exists, but remaining free quota is not confirmed; no payload upload.
-- Source snapshot: not created.
-- End-to-end restore: not tested.
+## Current status (verified 2026-12-16)
+- Local source roots exist on the user's PC. The current paired snapshot is `ANDROID/04_PRODUCTION_WORK/_BACKUP_VERIFIED/CURRENT-20261214`.
+- Snapshot manifest contains 163 files: Android 104 and website 59. Current local source was rechecked against all 163 manifest entries: 0 missing, 0 changed.
+- Android source has no Git metadata; its identity is the manifest file-hash fingerprint. Website snapshot records HEAD `76170edf4eee61141457a2133207084329273142` and a dirty working tree with 52 status entries. Preserve that dirty source; do not reset or overwrite it.
+- Local extracted archive verification passed for both projects as recorded above.
+- Dropbox `/DevStudio-Backups/CURRENT-source-bundle.enc`: 3,506,531 bytes. Independent download/read-back SHA-256: `0eb912f0d9a4a2ae5be4033bfcfca7459dd9f6e0430679f46a277c6fd8caafd3`; exact match with the pre-upload local file. This proves stored-byte integrity only, not decryption or source restore.
+- B2 bucket `palapa-devstudio-vault` is private. Worker health reports locked. The available key's prefix/capabilities do not satisfy the Worker's exact source-prefix and least-privilege contract. No B2 source-vault operation was attempted with that unauthorized key.
+- Worker automated test suite: 219 passed, 0 failed. GitHub public-runner validation workflow #201 completed successfully for commit `c11a2ff0dcfe1b4a6465b85af4ca0bbd84a8a1b1`.
+- No production deployment, D1 migration, production AsetTrack change, or production restore was performed.
+- Python-based verifier suite was not run on the PC because no Python runtime is installed. Do not report those Python tests as passed.

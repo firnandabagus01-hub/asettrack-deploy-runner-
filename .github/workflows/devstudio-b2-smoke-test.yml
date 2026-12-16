@@ -1,70 +1,73 @@
-name: DevStudio B2 Storage Smoke Test # Credential refresh verification
+name: DevStudio B2 Read-only Preflight
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - '.github/workflows/devstudio-b2-smoke-test.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: devstudio-b2-smoke-test
+  group: devstudio-b2-read-only-preflight
   cancel-in-progress: false
 
 jobs:
-  b2-smoke-test:
-    name: Verify private B2 upload and download
+  inspect:
+    name: Verify B2 read-only inventory access
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Install Backblaze B2 SDK
-        run: python -m pip install --disable-pip-version-check b2sdk
-
-      - name: Upload and download a harmless test object
+      - name: Authenticate and verify exact read-only scope
+        shell: bash
         env:
-          B2_KEY_ID: ${{ secrets.DEVSTUDIO_B2_KEY_ID }}
-          B2_APPLICATION_KEY: ${{ secrets.DEVSTUDIO_B2_APPLICATION_KEY }}
-          B2_BUCKET: palapa-devstudio-vault
+          B2_KEY_ID: ${{ secrets.DEVSTUDIO_B2_INVENTORY_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.DEVSTUDIO_B2_INVENTORY_APPLICATION_KEY }}
+          B2_EXPECTED_BUCKET_ID: ${{ vars.DEVSTUDIO_B2_BUCKET_ID }}
         run: |
           set -euo pipefail
-          test -n "$B2_KEY_ID" || { echo "Missing DEVSTUDIO_B2_KEY_ID"; exit 1; }
-          test -n "$B2_APPLICATION_KEY" || { echo "Missing DEVSTUDIO_B2_APPLICATION_KEY"; exit 1; }
-          python - <<'PY'
-          import hashlib
-          import io
-          import os
-          from b2sdk.v3 import B2Api, InMemoryAccountInfo
+          test -n "${B2_KEY_ID}" || { echo "::error::Missing DEVSTUDIO_B2_INVENTORY_KEY_ID"; exit 1; }
+          test -n "${B2_APPLICATION_KEY}" || { echo "::error::Missing DEVSTUDIO_B2_INVENTORY_APPLICATION_KEY"; exit 1; }
+          [[ "${B2_EXPECTED_BUCKET_ID}" =~ ^[a-fA-F0-9]{24}$ ]] || { echo "::error::Missing or invalid DEVSTUDIO_B2_BUCKET_ID variable"; exit 1; }
 
-          key_id = os.environ["B2_KEY_ID"]
-          app_key = os.environ["B2_APPLICATION_KEY"]
-          bucket_name = os.environ["B2_BUCKET"]
-          object_key = f"devstudio-test/preflight/connection-check-{os.environ['GITHUB_RUN_ID']}.txt"
-          payload = b"Palapa DevStudio B2 connectivity test. No project data.\\n"
-          expected = hashlib.sha256(payload).hexdigest()
+          basic="$(printf '%s:%s' "${B2_KEY_ID}" "${B2_APPLICATION_KEY}" | base64 -w0)"
+          auth="$(curl --fail --silent --show-error \
+            --request GET "https://api.backblazeb2.com/b2api/v4/b2_authorize_account" \
+            --header "Authorization: Basic ${basic}" \
+            --header "Accept: application/json")"
+          api_url="$(jq -r '.apiInfo.storageApi.apiUrl // .apiUrl // empty' <<<"${auth}")"
+          token="$(jq -r '.authorizationToken // .apiInfo.storageApi.apiAuthToken // empty' <<<"${auth}")"
+          bucket_count="$(jq -r '(.apiInfo.storageApi.allowed.buckets // []) | length' <<<"${auth}")"
+          bucket_id="$(jq -r '.apiInfo.storageApi.allowed.buckets[0].id // empty' <<<"${auth}")"
+          bucket_name="$(jq -r '.apiInfo.storageApi.allowed.buckets[0].name // empty' <<<"${auth}")"
+          name_prefix="$(jq -r '.apiInfo.storageApi.allowed.namePrefix // empty' <<<"${auth}")"
+          capabilities="$(jq -c '(.apiInfo.storageApi.allowed.capabilities // []) | sort' <<<"${auth}")"
 
-          info = InMemoryAccountInfo()
-          api = B2Api(info)
-          api.authorize_account(key_id, app_key, realm="production")
-          bucket = api.get_bucket_by_name(bucket_name)
+          [[ "${api_url}" =~ ^https://api[0-9]+\.backblazeb2\.com$ ]] || { echo "::error::B2 API URL rejected"; exit 1; }
+          test -n "${token}" || { echo "::error::B2 authorization token missing"; exit 1; }
+          [[ "${bucket_count}" == "1" && "${bucket_id}" == "${B2_EXPECTED_BUCKET_ID}" ]] || { echo "::error::B2 bucket scope mismatch"; exit 1; }
+          if [[ -n "${bucket_name}" && "${bucket_name}" != "palapa-devstudio-vault" ]]; then echo "::error::Unexpected B2 bucket name"; exit 1; fi
+          [[ -z "${name_prefix}" ]] || { echo "::error::Inventory key must be bucket-wide with no filename prefix"; exit 1; }
+          [[ "${capabilities}" == '["listFiles"]' ]] || { echo "::error::Inventory key must have exactly listFiles capability"; exit 1; }
+          echo "B2 authentication: PASS"
+          echo "B2 bucket scope: PASS"
+          echo "B2 capability scope: listFiles only"
 
-          bucket.upload_bytes(payload, object_key)
-          downloaded = bucket.download_file_by_name(object_key)
-          output = io.BytesIO()
-          downloaded.save(output)
-          actual_bytes = output.getvalue()
-          actual = hashlib.sha256(actual_bytes).hexdigest()
+          versions="$(curl --fail --silent --show-error \
+            --request GET "${api_url}/b2api/v4/b2_list_file_versions?bucketId=${B2_EXPECTED_BUCKET_ID}&maxFileCount=1" \
+            --header "Authorization: ${token}" \
+            --header "Accept: application/json")"
+          jq -e '.files | type == "array"' <<<"${versions}" >/dev/null
 
-          print("B2 upload: OK")
-          print("B2 download: OK")
-          print(f"Bucket: {bucket_name}")
-          print(f"Test object: {object_key}")
-          print(f"SHA-256: {actual}")
-          if actual != expected:
-              raise SystemExit("Checksum verification: FAILED")
-          print("Checksum verification: PASSED")
-          print("No project source, APK, or production data was accessed.")
-          PY
+          unfinished="$(curl --fail --silent --show-error \
+            --request GET "${api_url}/b2api/v4/b2_list_unfinished_large_files?bucketId=${B2_EXPECTED_BUCKET_ID}&maxFileCount=1" \
+            --header "Authorization: ${token}" \
+            --header "Accept: application/json")"
+          unfinished_count="$(jq -r '(.files // []) | length' <<<"${unfinished}")"
+          next_unfinished="$(jq -r '.nextFileId // empty' <<<"${unfinished}")"
+          if [[ "${unfinished_count}" != "0" || -n "${next_unfinished}" ]]; then
+            echo "::error::Unfinished large-file upload detected; inventory must remain degraded and uploads blocked."
+            exit 1
+          fi
+          echo "B2 file-version listing: PASS (read-only first-page check)"
+          echo "B2 unfinished-upload check: PASS (none observed)"
+          echo "No object was uploaded, downloaded, hidden, overwritten, or deleted."
+          echo "B2_READ_ONLY_PREFLIGHT=PASS"

@@ -149,9 +149,9 @@ export async function handleRunnerTicketRequest({
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       Object.keys(body).sort().join(",") !== "claim_id,job_id,ticket_kind" ||
       typeof body.claim_id !== "string" || !/^[A-Za-z0-9-]{16,64}$/.test(body.claim_id) ||
-      !["verify-download", "build-download", "artifact-upload"].includes(body.ticket_kind) ||
+      !["verify-download", "build-download", "artifact-upload", "job-failure"].includes(body.ticket_kind) ||
       (body.ticket_kind === "verify-download" && body.job_id !== null) ||
-      (["build-download", "artifact-upload"].includes(body.ticket_kind) &&
+      (["build-download", "artifact-upload", "job-failure"].includes(body.ticket_kind) &&
         (typeof body.job_id !== "string" || !/^[A-Za-z0-9-]{16,64}$/.test(body.job_id))))
     return reject("invalid_ticket_request");
 
@@ -183,7 +183,7 @@ export async function handleRunnerTicketRequest({
       if (body.ticket_kind === "build-download" &&
           (job.status !== "queued" || job.runner_run_id !== null))
         return reject("staging_job_not_queued",409);
-      if (body.ticket_kind === "artifact-upload" &&
+      if (["artifact-upload", "job-failure"].includes(body.ticket_kind) &&
           (job.status !== "running" || job.runner_run_id !== claims.runId))
         return reject("staging_job_not_owned_by_run",409);
     }
@@ -203,19 +203,20 @@ export async function handleRunnerTicketRequest({
       claims.runId, Number(claims.runAttempt), expiresAt
     );
 
-    let artifactToken = null;
+    let failureToken = null;
     if (body.ticket_kind === "build-download") {
-      artifactToken = randomTicket();
-      const artifactHash = await sha256Hex(new TextEncoder().encode(artifactToken));
-      const insertArtifactTicket = env.DB.prepare(
+      failureToken = randomTicket();
+      const failureHash = await sha256Hex(new TextEncoder().encode(failureToken));
+      const failureExpiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      const insertFailureTicket = env.DB.prepare(
         "INSERT INTO source_access_tickets " +
         "(ticket_id,ticket_sha256,ticket_kind,claim_id,job_id,project_id,revision_id,target," +
         "source_sha256,manifest_sha256,repository_id,workflow_sha,run_id,run_attempt,expires_at) " +
-        "VALUES(?,?,'artifact-upload',?,?,?,?,?,?,?,?,?,?,?,?)"
+        "VALUES(?,?,'job-failure',?,?,?,?,?,?,?,?,?,?,?,?)"
       ).bind(
-        crypto.randomUUID(),artifactHash,claim.claim_id,body.job_id,claim.project_id,
+        crypto.randomUUID(),failureHash,claim.claim_id,body.job_id,claim.project_id,
         claim.revision_id,claim.target,claim.source_sha256,claim.manifest_sha256,
-        claims.repositoryId,claims.workflowSha,claims.runId,Number(claims.runAttempt),expiresAt
+        claims.repositoryId,claims.workflowSha,claims.runId,Number(claims.runAttempt),failureExpiresAt
       );
       const startedAt = new Date().toISOString();
       const actor = "github-actions:"+claims.repositoryId+":"+claims.runId+":"+claims.runAttempt;
@@ -225,7 +226,7 @@ export async function handleRunnerTicketRequest({
           "AND revision_id=? AND target=? AND status='queued' AND runner_run_id IS NULL"
         ).bind(claims.runId,body.job_id,claim.project_id,claim.revision_id,claim.target),
         insertTicket,
-        insertArtifactTicket,
+        insertFailureTicket,
         env.DB.prepare(
           "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) " +
           "VALUES(?,?,?,?,?,?,?)"
@@ -247,7 +248,7 @@ export async function handleRunnerTicketRequest({
     return json(201, {
       ticket: token, ticket_kind: body.ticket_kind, expires_at: expiresAt,
       run_id: claims.runId, run_attempt: Number(claims.runAttempt),
-      ...(artifactToken ? { artifact_ticket: artifactToken } : {})
+      ...(failureToken ? { failure_ticket: failureToken } : {})
     });
   } catch { return unavailable(); }
 }

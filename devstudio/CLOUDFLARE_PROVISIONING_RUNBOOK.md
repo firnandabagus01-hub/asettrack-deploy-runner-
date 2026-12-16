@@ -1,25 +1,25 @@
-## Current verified addendum — 2026-12-16
+## Current verified addendum — 2026-12-16 (reconciled)
 
-This addendum supersedes older inventory and status statements below where they conflict. The 2026-12-14 API inventory is historical, not a current account inventory.
+This addendum and `CURRENT_PROJECT_STATUS.md` supersede older inventory and status statements below where they conflict. The 2026-12-14 API inventory and the later paragraphs explicitly labelled historical are not current account inventories.
 
 - Live Worker hostname: `palapa-devstudio.firnanda-bagus01.workers.dev`. `/health` returns service label `palapa-devstudio-api` with status `locked`; browser root redirects to `/login`; login returns 200. The alternate `palapa-devstudio-api.firnanda-bagus01.workers.dev` hostname returned Cloudflare error 1042. Do not create a second Worker.
-- Production `devstudio/worker/wrangler.toml` declares Worker name `palapa-devstudio`, D1 binding `DB` for `palapa-devstudio-meta`, AI binding with `AI_ENABLED=false`, and native `API_RATE_LIMITER`. These are checked-in configuration declarations only. Remote D1 existence, migration ledger, actual deployed revision, and live binding health remain unverified.
-- Historical inventory result of zero D1 databases on 2026-12-14 must not be treated as the current remote D1 ledger. Do not provision D1 or apply migrations until the owner confirms Workers Free/no-billing, remote ledger, recoverable backup and rollback.
-- SPVLT2 was online during the 2026-12-16 audit. The private DevStudio control-repository workspace was refreshed to `devstudio-sync-main-20261216`, clean and equal to canonical main at `b9389b17b8dcd786ea3a76e03d96eeec9656db70`. Authoritative Android/Website folders were not modified.
-- B2 smoke and encrypted-object read-back evidence exists, but current spending caps, Class D exposure and key scope still need owner verification. Dropbox `/DevStudio-Backups` remains empty and quota is not exposed by the connector.
+- Production `devstudio/worker/wrangler.toml` declares Worker name `palapa-devstudio`, D1 binding `DB` for `palapa-devstudio-meta`, AI binding with `AI_ENABLED=false`, and native `API_RATE_LIMITER`. Owner-reported D1 state is that `palapa-devstudio-meta` exists with migrations 0001–0010 applied; the current remote ledger has not been independently re-read. Current deployed revision and live binding health remain unverified.
+- Historical inventory result of zero D1 databases on 2026-12-14 must not be treated as the current remote D1 ledger. Do not provision another D1 database. Do not apply candidate migrations 0011–0015 until the exact remote ledger, recoverable backup/rollback, Workers Free/no-billing, and separate approval are verified.
+- Latest audited DevStudio workspace is branch `devstudio-integrated-features-20261216`, local HEAD `66f02cb` after documentation reconciliation; it is four commits ahead of its remote feature branch and diverges from `origin/main` (`4531231`). Reconcile before PR; do not push/merge/deploy.
+- B2 `palapa-devstudio-vault` exists and harmless smoke/encrypted-object read-back evidence exists; current spending caps, Class D exposure, key scope and credential repair remain outstanding. Dropbox `/DevStudio-Backups` exists and is empty; quota is not exposed by the connector. Local paired backup `CURRENT-20261214` passes 163-file source comparison and local restore, but no verified paired source payload exists in B2/Dropbox.
 - No Worker deployment, D1 provisioning/migration, B2/Dropbox source upload, billing activation, AI activation, Staging dispatch or production action occurred.
 
 ---
 # DevStudio provisioning runbook — no-payment Cloudflare Worker, B2 storage, Dropbox backup
 
-Status: a dedicated DevStudio Worker deployment is recorded as active but locked; current runtime readiness and Workers Free/no-payment status must be re-verified. B2 and Dropbox destinations exist. D1 provisioning is prepared behind a manual Free-only workflow; it is not yet created.
+Status: dedicated DevStudio Worker is deployed and currently locked. The checked-in Wrangler config declares D1 and rate-limiter bindings. Owner reports D1 `palapa-devstudio-meta` exists with ledger 0001–0010; exact remote ledger and deployed revision are not freshly verified. B2 and Dropbox destinations exist. No current paired AsetTrack source payload has been uploaded.
 
 ## Account and integration
 - Cloudflare SentinelX integration: `palapa-devstudio-cloudflare-20261215`
 - Cloudflare account ID: `06b28e45713177090053640cf34f8219`
 - Never print, log, commit, or request API tokens.
 
-## Verified Cloudflare inventory (2026-12-14)
+## Historical Cloudflare inventory (2026-12-14) — superseded where noted above
 - D1 API: read succeeded; 0 databases visible.
 - Workers Scripts API: read succeeded; 2 scripts visible. Do not assume they are DevStudio resources; do not modify them.
 - Pages API: read succeeded; 0 projects visible.
@@ -28,8 +28,8 @@ Status: a dedicated DevStudio Worker deployment is recorded as active but locked
 
 ## DevStudio resource names and verified status
 - Dedicated Worker: `palapa-devstudio` — deployment exists (last verified record: 2026-12-14), health status `locked`; do not replace or deploy again until current revision, secret configuration, and no-payment status are checked.
-- D1 database: `palapa-devstudio-meta` — planned; created only by the guarded workflow after explicit Workers Free/no-billing confirmation.
-- D1 migrations: `devstudio/schema/0001` through `0013` (current repository state); CI validates the ordered SQLite-compatible chain, and the guarded provisioning workflow derives the expected migration names from the immutable checked-out schema and requires an exact match with the remote `d1_migrations` ledger. Future migrations are included automatically; no fixed count is assumed.
+- D1 database: `palapa-devstudio-meta` — owner-reported as existing; latest owner-reported ledger contains 0001–0010. Do not provision a duplicate. Re-read exact remote ledger before any migration.
+- D1 migrations: `devstudio/schema/0001` through `0015` (current local repository state); CI validates the ordered SQLite-compatible chain, and the guarded provisioning workflow derives the expected migration names from the immutable checked-out schema and requires an exact match with the remote `d1_migrations` ledger. Future migrations are included automatically; no fixed count is assumed.
 - Rate limiter: native Workers Rate Limiting binding `API_RATE_LIMITER`, namespace `20261216011601`, 60 calls per 60 seconds per key; no Durable Object or separately provisioned server.
 - Worker Static Assets bundle — configured in the deployment source; runtime access remains locked pending verified authentication readiness.
 - Cloudflare Pages and Zero Trust Access — not part of the selected design.
@@ -101,13 +101,13 @@ Official references:
 - No GitHub secrets for B2 or signing until runner workflow review and a successful no-secret validation.
 - Do not merge the foundation PR into `main` or deploy as part of this storage decision.
 
-## Current execution blockers
-- Cloudflare integration is saved, but zone inventory returns zero zones. Pages/D1 inventory showed no projects/databases and Workers inventory showed two scripts that must not be repurposed.
-- The SentinelX Windows host `SPVLT2` is enrolled but currently offline. No operation can be run against an offline host.
+## Historical execution blockers snapshot — re-evaluate against the current addendum
+- Historical 2026-12-14 integration inventory: zone inventory returned zero zones, Pages/D1 inventory showed no projects/databases, and Workers inventory showed two scripts. This is superseded for D1 existence by the owner-reported database/ledger above; do not treat it as current.
+- Historical host-offline note is superseded: SentinelX host is currently connected for the documentation reconciliation session.
 - The connected Cloudflare dashboard integration does not expose account-level D1 create/write operations. D1 provisioning is therefore exposed only through a guarded GitHub Actions workflow using the existing `DEVSTUDIO_CLOUDFLARE_API_TOKEN` and `DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID` secrets. The token must have D1 Read and D1 Write permissions; if it does not, the workflow stops without creating a database. Do not paste tokens into chat.
 - Rate limiting uses the native Workers binding and does not require a separate Durable Object namespace.
 - The existing Firebase owner account and Worker SESSION_SECRET require owner-controlled configuration; never ask the user to paste secrets into chat.
-- Firebase Auth/session middleware, automated tests, Worker-first Static Assets configuration, and the modern login/dashboard UI are merged to main. They are not yet deployed; successful CI, Workers Free/no-payment verification, and owner-controlled SESSION_SECRET configuration remain required.
+- Firebase Auth/session middleware, automated tests, Worker-first Static Assets configuration, and the modern login/dashboard UI are present in the reviewed source. A live Worker is deployed but locked; authenticated owner acceptance and deployed source-commit identity remain unverified. Do not redeploy without the no-billing gate and separate approval.
 
 ## Tooling limitation
 No DevStudio resources were created or deployed by this runbook. B2 connectivity test passed for a harmless test object only. Dropbox folder is present but empty, and actual Dropbox quota remains unverified. Never claim provisioning or a live website until independently verified.

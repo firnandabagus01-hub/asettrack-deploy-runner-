@@ -117,17 +117,22 @@ test("D1 audit handles a database without a migration ledger", async () => {
   assert.equal(db.statements.length, 1);
 });
 
-test("D1 audit rate-limits, rejects query parameters, and hides database errors", async () => {
+test("D1 audit rate-limits, ignores unused query parameters, and hides database errors", async () => {
   const cookie = await sessionCookie("admin");
   const limited = await worker.fetch(req("/api/v1/admin/d1-readonly-audit", {
     headers: { cookie, "cf-connecting-ip": "192.0.2.83" }
   }), env({ DB: { prepare() { throw new Error("rate-limited request must not query D1"); } }, API_RATE_LIMITER: limiter(async key => ({ success: !key.endsWith(":ip:192.0.2.83") })).API_RATE_LIMITER }));
   assert.equal(limited.status, 429);
 
+  const queryDb = database();
   const query = await worker.fetch(req("/api/v1/admin/d1-readonly-audit?sql=DROP", {
     headers: { cookie, "cf-connecting-ip": "192.0.2.84" }
-  }), env({ API_RATE_LIMITER: limiter().API_RATE_LIMITER }));
-  assert.equal(query.status, 404);
+  }), env({ DB: queryDb.DB, API_RATE_LIMITER: limiter().API_RATE_LIMITER }));
+  assert.equal(query.status, 200);
+  assert.deepEqual(queryDb.statements, [
+    "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY type, name",
+    "SELECT id, name, applied_at FROM d1_migrations ORDER BY id"
+  ]);
 
   const failed = await worker.fetch(req("/api/v1/admin/d1-readonly-audit", {
     headers: { cookie, "cf-connecting-ip": "192.0.2.85" }

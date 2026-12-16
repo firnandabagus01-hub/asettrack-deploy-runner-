@@ -30,7 +30,10 @@ export async function handleD1ReadonlyAudit({ request, env, session }) {
     return json(405, { error: "method_not_allowed" }, { allow: "GET" });
 
   const url = new URL(request.url);
-  if (url.pathname !== PATH || url.search || url.hash)
+  // Ignore URL query parameters: this endpoint never reads request parameters and
+  // executes only the fixed SELECT statements below. This also makes harmless
+  // browser-added query strings unable to turn the owner audit into a 404.
+  if (url.pathname !== PATH)
     return json(404, { error: "not_found" });
   if (session.role !== "admin")
     return json(403, { error: "forbidden" });

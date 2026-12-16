@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { handleRunnerArtifactUpload } from "../src/runner-artifact-upload-handler.js";
+import { handleRunnerArtifactUpload, handleRunnerJobFailure } from "../src/runner-artifact-upload-handler.js";
 import { sha256Hex } from "../src/source-intake-contract.js";
 globalThis.crypto ??= webcrypto;
 
@@ -61,6 +61,20 @@ test("uploads readback-verified APK then atomically consumes ticket, completes j
  assert.equal(payload.artifact_sha256,digest);
  assert.equal(storedArgs.expectedSha256,digest);
  assert.equal(storedArgs.objectName,"devstudio/artifacts/"+row.job_id+"/run-"+claims.runId+"-attempt-1.apk");
+ const batch=DB.calls.find(call=>call.kind==="batch");
+ assert.equal(batch.statements.length,3);
+});
+
+test("runner failure callback atomically fails the running staging job and audits a fixed code",async()=>{
+ const DB=dbMock();
+ const req=new Request("https://worker.example/internal/runner/job-failure",{method:"POST",
+  headers:{authorization:"Bearer "+"x".repeat(120),"x-runner-ticket":"T".repeat(43),
+   "content-type":"application/json","cf-connecting-ip":"203.0.113.11"},
+  body:JSON.stringify({failure_code:"build_failed"})});
+ const response=await handleRunnerJobFailure({request:req,env:{...env,DB},ownerActivationRequired:false,
+  verifyOidc:async()=>({ok:true,value:claims})});
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).status,"failed");
  const batch=DB.calls.find(call=>call.kind==="batch");
  assert.equal(batch.statements.length,3);
 });

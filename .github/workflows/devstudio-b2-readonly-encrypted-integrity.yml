@@ -33,7 +33,8 @@ jobs:
           test -n "$BUNDLE_PASSPHRASE"
           [[ "$BUNDLE_PASSPHRASE" =~ ^.{32,}$ ]]
           work="$RUNNER_TEMP/devstudio-b2-integrity"
-          mkdir -m 700 -p "$work"
+          mkdir -p "$work"
+          chmod 700 "$work"
           trap 'rm -rf "$work"' EXIT
           export WORKDIR="$work"
 

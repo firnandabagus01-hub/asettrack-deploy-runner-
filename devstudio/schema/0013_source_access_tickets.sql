@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS source_access_tickets (
   CHECK (expires_at > created_at),
   CHECK (
     (ticket_kind='verify-download' AND job_id IS NULL)
-    OR (ticket_kind IN ('build-download','artifact-upload') AND job_id IS NOT NULL)
+    OR (ticket_kind IN ('build-download','artifact-upload','job-failure') AND job_id IS NOT NULL)
   ),
   FOREIGN KEY(project_id, revision_id) REFERENCES revisions(project_id, revision_id)
 );

@@ -1,3 +1,5 @@
+> **Current source-authority rule (2026-12-16):** The user's local Android and Website working folders remain the sole canonical source of truth. B2 is a verified encrypted backend mirror/revision store and Dropbox is an independent backup; neither may automatically overwrite local source. This rule supersedes any older cloud-first wording below. Worker-side B2 intake/read integration remains code-prepared but activation-locked pending live D1/schema and canary acceptance.
+
 # DevStudio storage decision — B2 primary, Dropbox independent copy
 
 Last reconciled: 2026-12-16 (Asia/Jakarta)

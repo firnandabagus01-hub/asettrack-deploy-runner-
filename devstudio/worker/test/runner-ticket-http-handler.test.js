@@ -263,7 +263,7 @@ test("build-download atomically starts only the matching queued staging job and 
   assert.match(batch.statements[0].sql,/UPDATE jobs SET status='running',runner_run_id=/);
   assert.match(batch.statements[1].sql,/INSERT INTO source_access_tickets/);
   assert.match(batch.statements[2].sql,/INSERT INTO source_access_tickets/);
-  assert.match(batch.statements[3].sql,/job.runner.started/);
+  assert.equal(batch.statements[3].params[2],"job.runner.started");
 });
 
 test("artifact-upload ticket is refused unless the job is already owned by this exact run", async () => {

@@ -1,8 +1,8 @@
 # PALAPA DevStudio + AsetTrack — Execution Plan and Running Log
 
-Updated: 2026-12-15 (Asia/Jakarta)
+Updated: 2026-12-16 (Asia/Jakarta)
 Control repository: `firnandabagus01-hub/asettrack-deploy-runner-`
-Baseline main commit: `2bc07918fe0fb8138550417aea306c22f1d26988`
+Baseline main commit: `b3e29d465699f703c0d64937bf3bc0985255cce7`
 
 Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795daf73d472bc31978b033ecbf597e5ae6`.
 
@@ -16,6 +16,24 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - Never expose secrets in chat, repository, logs, or artifacts.
 - Do not modify AsetTrack production data/services during DevStudio work.
 - Production deployment, source migration, and release publication remain behind their own explicit approval and security gates.
+
+## Latest consolidated progress — 2026-12-16
+
+- [x] PR #163 merged: atomic staging job admission, OIDC run binding, and private artifact upload identity.
+- [x] PR #164 merged: runner failure reporting no longer depends on artifact-vault configuration.
+- [x] PR #165 merged: dedicated one-hour job-failure ticket; source and artifact tickets remain short-lived.
+- [x] PR #166 merged: manual-only, default-off Website staging workflow with digest-pinned, no-network build sandbox and private Worker artifact write-back.
+- [x] PR #167 merged: exact Website staging OIDC workflow identity documented.
+- [x] PR #168 merged as `4340b05dc59d29c1e7b23a93f33c5d4824197ca9`; CI run #49690295132 passed. Android Group offline isolation contract and fail-closed CI gate are now in main. No Android workflow is created until an exact-revision dependency capsule and independently verified Android sandbox image exist.
+- [x] PR #169 merged as `b3e29d465699f703c0d64937bf3bc0985255cce7`; CI run #49691230509 passed. Workers AI now requires native edge rate limiting by both authenticated UID and client IP, in addition to the existing per-isolate user limit; missing/failed limiter denies inference. AI login documentation was reconciled to Email/Password.
+- [x] Latest main commit verified: `b3e29d465699f703c0d64937bf3bc0985255cce7`.
+- [ ] Do not describe DevStudio as fully operational: Worker deployment of latest main has not been authorized or performed; current live deployment identity, Workers Free/no-payment state, and live session/AI behavior still need owner-dashboard/runtime verification.
+- [ ] D1 migrations 0004, 0005, and 0011–0013 remain unreconciled against live D1; do not apply them automatically.
+- [ ] Private artifact-vault bucket/key remains unprovisioned and unverified. Existing `palapa-devstudio-vault` is the source vault; do not reuse its credentials for the artifact prefix.
+- [ ] Website staging workflow remains manual-only and default-off. Do not set `DEVSTUDIO_STAGING_BUILD_ENABLED` or dispatch a job before D1, artifact-vault, OIDC, and synthetic end-to-end gates pass.
+- [ ] Android Group staging remains blocked by the dependency-capsule and sandbox-image prerequisites. Do not enable online Gradle resolution.
+- [ ] Local PC source remains sole source of truth. No source ZIP, dependency capsule, APK, or website source has been uploaded to GitHub.
+- [ ] No billing/payment method, paid service, production deployment, D1 migration, source transfer, or AsetTrack production change was performed in this work.
 
 ## Phase 0 — Verify completed work
 - [x] PR #46 merged into `main`; merge commit `2bc07918fe0fb8138550417aea306c22f1d26988`.

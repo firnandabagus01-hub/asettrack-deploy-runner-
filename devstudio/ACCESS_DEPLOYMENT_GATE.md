@@ -2,13 +2,14 @@
 
 This addendum supersedes conflicting statements in the historical sections below.
 
-- The dedicated Worker is reachable at `https://palapa-devstudio.firnanda-bagus01.workers.dev`; its health endpoint reports `status: locked`. Browser navigation to `/` redirects to `/login`, `/login` responds 200, and anonymous `/whoami` plus `/api/v1/security/status` return 401. A fresh authenticated sign-in, session issuance, authenticated dashboard and logout/CSRF acceptance have not been completed in this audit.
-- The production Wrangler config declares D1 binding `DB` and native `API_RATE_LIMITER`. This supersedes the historical statement that D1 is deferred/unbound in config. Remote D1 existence and applied migration ledger remain unverified; do not run provisioning or migrations until account Free/no-billing status, backup/rollback, and exact ledger are confirmed.
-- The checked-in production Worker name is `palapa-devstudio`; the example still says `palapa-devstudio-api`. The latter hostname is not a verified second Worker. Do not create or deploy another Worker to resolve the mismatch.
-- `login.html` currently embeds the owner email mapping in browser JavaScript. It is not a password/token, but exposes the account identifier. Move this mapping server-side in a separately tested patch before broader public exposure; preserve the existing Firebase UID and account recovery behavior.
-- DevStudio Worker unit suite passed 203/203 locally on the refreshed workspace; PR validation runs #49729060674, #49730279944 and #49730478723 completed successfully. CI success is not deployment approval.
-- Cloudflare Workers Free/no-payment status, deployed revision, secret presence (without reading values), remote D1 ledger, B2 spending/key controls, Dropbox quota and authenticated login remain owner-side verification items.
-- AI remains disabled. No deployment, D1 migration, source transfer, storage upload, billing change or AsetTrack production change is authorized by this addendum.
+- The dedicated Worker is reachable at `https://palapa-devstudio.firnanda-bagus01.workers.dev`; `/health` reports `status: locked`, `/` redirects to `/login`, `/login` responds 200, and anonymous `/whoami` plus `/api/v1/security/status` return 401. Fresh authenticated sign-in, session issuance, dashboard access and logout/CSRF acceptance remain unverified.
+- The owner confirmed Cloudflare Workers Free is Active. The Paid tier shown in the dashboard is only an upgrade offer; do not subscribe, add billing, or add a payment method.
+- The owner confirmed D1 `palapa-devstudio-meta` exists and its ledger contains migrations `0001`-`0010`. Candidate migrations `0011`-`0013` are intentionally unapplied. Do not provision another database or run migrations without backup, rollback, a fresh no-billing check and separate explicit approval.
+- The latest owner-observed Ready deployment version is `b81a7767`, but the deployment record does not identify its source commit. Do not claim it matches `main`, and do not redeploy merely to reconcile the identity. The checked-in Worker name is `palapa-devstudio`; the example name `palapa-devstudio-api` is not a verified second Worker.
+- `login.html` currently contains the username-to-email mapping in browser JavaScript. Firebase Email/Password sign-in requires an email address; a lookup endpoint that returns the email would not solve the exposure. Any redesign must avoid returning the address to the browser and preserve the existing Firebase UID, verified-email gate, password reset, verification resend and account recovery. No authentication code or Firebase identity has been changed.
+- Local DevStudio Worker tests passed 203/203 and `git diff --check` passed for the documentation-only change. Public-runner validation run #49733963972 completed successfully across workflow lint, Worker/website/emulator/browser checks, and Android Group release compile/unit/lint checks.
+- Fresh authenticated owner login, deployed source identity, B2 spending/key controls, Dropbox quota and end-to-end backup/restore acceptance remain unverified. AI remains disabled.
+- No Worker deployment, D1 migration, Firebase change, source upload, storage upload, billing action, or AsetTrack production change is authorized by this addendum.
 
 ---
 # DevStudio publication and no-payment authentication gate

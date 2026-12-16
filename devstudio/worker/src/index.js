@@ -8,6 +8,7 @@ import {
 import { handleRunnerVerificationReport } from "./runner-verification-report-handler.js";
 import { handleRunnerArtifactUpload, handleRunnerJobFailure } from "./runner-artifact-upload-handler.js";
 import { readBoundedText } from "./bounded-request-body.js";
+import { handleD1ReadonlyAudit } from "./d1-readonly-audit.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
@@ -674,6 +675,8 @@ export default {
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });
+    if (url.pathname === "/api/v1/admin/d1-readonly-audit")
+      return handleD1ReadonlyAudit({ request, env, session });
     if (url.pathname === "/api/v1/security/status") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
       return getSecurityPosture(request, session, env);

@@ -81,7 +81,7 @@ This section supersedes older status statements below wherever they conflict. Ol
 
 Updated: 2026-12-16 (Asia/Jakarta)
 Control repository: `firnandabagus01-hub/asettrack-deploy-runner-`
-Baseline main commit: `a1c39b458c3cd8163e9e84dde79d98a975e5ab1e`
+Historical baseline main commit at the 2026-12-15 checkpoint: `a1c39b458c3cd8163e9e84dde79d98a975e5ab1e` (superseded by the authoritative 2026-12-16 baseline above).
 
 Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795daf73d472bc31978b033ecbf597e5ae6`.
 

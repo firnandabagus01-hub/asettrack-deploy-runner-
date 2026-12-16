@@ -66,5 +66,8 @@ The responsive dashboard includes project workspaces, Build Center, Code Studio,
 
 No paid AI provider or billing is permitted. Code generation must produce reviewable patches and never apply directly to authoritative source. Build targets are fixed and compatibility checks must block invalid releases.
 
+## Product feature blueprint
+See [DEVSTUDIO_PRODUCT_FEATURE_BLUEPRINT.md](./DEVSTUDIO_PRODUCT_FEATURE_BLUEPRINT.md) for the complete target behavior, acceptance criteria, security boundaries, and phased implementation sequence for every user-facing module. See [DEVSTUDIO_FEATURE_READINESS_MATRIX.md](./DEVSTUDIO_FEATURE_READINESS_MATRIX.md) for current verified status; the blueprint is not evidence that locked features are operational.
+
 ## Canonical execution record
 See [EXECUTION_PLAN.md](./EXECUTION_PLAN.md) for the current audited baseline, verified evidence, blockers, and ordered next steps. Older status notes are historical unless re-verified.

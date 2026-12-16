@@ -63,6 +63,43 @@ jobs:
           test "$VITE_FIREBASE_PROJECT_ID" = "palapa-toserba"
           echo "Transfer, B2 and website build configuration are present."
 
+      - name: Classify source URL safely (never print secret URL)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+          raw = os.environ.get("SOURCE_BUNDLE_URL", "")
+          try:
+              u = urlsplit(raw)
+              host = (u.hostname or "").lower()
+              path = u.path or "/"
+              if u.scheme != "https":
+                  scheme_class = "not-https"
+              else:
+                  scheme_class = "https"
+              host_class = "palapa-devstudio-worker" if host == "palapa-devstudio.firnanda-bagus01.workers.dev" else ("cloudflare-worker" if host.endswith(".workers.dev") else "other-host")
+              if path == "/internal/runner/source-bundle":
+                  path_class = "runner-source-bundle"
+              elif path == "/internal/runner/tickets":
+                  path_class = "runner-ticket"
+              elif path == "/":
+                  path_class = "root"
+              else:
+                  path_class = "other-path"
+              print("Source URL diagnostic (sanitized; no URL/token/path printed):")
+              print("scheme=" + scheme_class)
+              print("host_class=" + host_class)
+              print("path_class=" + path_class)
+              print("query_present=" + str(bool(u.query)).lower())
+              print("userinfo_present=" + str(bool(u.username or u.password)).lower())
+              print("path_depth=" + str(len([p for p in path.split("/") if p])))
+          except Exception:
+              print("Source URL diagnostic: invalid URL format (value hidden).")
+              raise SystemExit(1)
+          PY
+
       - name: Download encrypted source once and verify SHA-256
         shell: bash
         run: |

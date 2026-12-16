@@ -2,11 +2,11 @@
 
 This addendum supersedes older statements below where they conflict.
 
-- The live Worker is reachable at `palapa-devstudio.firnanda-bagus01.workers.dev` and reports `status: locked`. Anonymous routing checks passed, but fresh authenticated owner login, session issuance, dashboard/API access and logout/CSRF acceptance remain unverified.
-- Production Wrangler config declares D1 `DB` and native `API_RATE_LIMITER`; remote D1 existence, applied migration ledger and deployed revision are not verified. No D1 migration or Worker deployment is authorized.
+- The live Worker is reachable at `palapa-devstudio.firnanda-bagus01.workers.dev` and reports `status: locked`. The owner observed latest deployment version `b81a7767` in Ready state; its source commit identity is not exposed in that record. Anonymous routing checks passed, but fresh authenticated owner login, session issuance, dashboard/API access and logout/CSRF acceptance remain unverified.
+- Production Wrangler config declares D1 `DB` and native `API_RATE_LIMITER`. Owner-provided evidence confirms D1 `palapa-devstudio-meta` exists and migrations `0001`-`0010` are applied. Candidate migrations `0011`-`0013` remain unapplied by design. No D1 migration or Worker deployment is authorized.
 - AI is intentionally disabled with `AI_ENABLED=false`. No AI provider call or paid fallback is allowed until separately verified and approved.
-- The login page currently contains the owner email mapping in client-side JavaScript. It is an account identifier, not an authentication secret, but should be moved server-side before broader public exposure. Preserve the existing Firebase UID and recovery flow.
-- Current CI validation run #49730478723 and local Worker suite (203/203) passed. These do not replace live authenticated runtime acceptance or account/billing verification.
+- The login page currently contains the owner username-to-email mapping in client-side JavaScript. It is an account identifier, not an authentication secret, but it exposes the owner account identifier. A safe refactor is not yet implemented: Firebase Email/Password sign-in and password-reset APIs require an email address, so simply moving the mapping behind a lookup endpoint would still disclose it to the browser. Any replacement must avoid returning the email, preserve the existing Firebase UID, verified-email requirement, password reset, verification resend and account recovery, and must be tested without changing the production Worker.
+- Cloudflare Workers Free is confirmed Active by the owner; the Paid plan is only an upgrade offer. No payment action is required. Current CI validation run #49730478723 and local Worker suite (203/203) passed; rerun the suite for every code change. These do not replace live authenticated runtime acceptance.
 - Do not connect AsetTrack production Firebase, Workers, B2, Dropbox, DNS, source or operational data. Do not activate billing, upload source, or deploy as part of documentation work.
 
 ---

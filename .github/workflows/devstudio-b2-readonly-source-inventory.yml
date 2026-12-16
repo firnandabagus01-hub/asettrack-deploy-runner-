@@ -23,7 +23,6 @@ jobs:
           B2_APPLICATION_KEY: ${{ secrets.DEVSTUDIO_B2_INVENTORY_APPLICATION_KEY }}
           EXPECTED_BUCKET_ID: 14e9650daea37a5dad2a021d
           EXPECTED_BUCKET_NAME: palapa-devstudio-vault
-          SOURCE_PREFIX: devstudio/source/
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
@@ -33,10 +32,10 @@ jobs:
           for (const name of required) {
             if (!process.env[name]) throw new Error("missing_secret:" + name);
           }
-          const prefix = process.env.SOURCE_PREFIX;
+          const prefixes = ["devstudio/source/", "devstudio-test/"];
           const bucketId = process.env.EXPECTED_BUCKET_ID;
           const bucketName = process.env.EXPECTED_BUCKET_NAME;
-          if (prefix !== "devstudio/source/" || !/^[a-f0-9]{24}$/i.test(bucketId))
+          if (!/^[a-f0-9]{24}$/i.test(bucketId) || new Set(prefixes).size !== 2)
             throw new Error("fixed_inventory_scope_rejected");
 
           async function jsonRequest(url, options = {}) {
@@ -69,7 +68,7 @@ jobs:
           if (api.protocol !== "https:" || !/^api[0-9]+\.backblazeb2\.com$/i.test(api.hostname))
             throw new Error("b2_api_endpoint_rejected");
 
-          async function scan() {
+          async function scan(scopePrefix) {
             const hash = createHash("sha256");
             const totals = { objects: 0, bytes: 0, zip: 0, json: 0, encrypted: 0, other: 0 };
             let startFileName;
@@ -79,7 +78,7 @@ jobs:
               if (++pages > 20) throw new Error("inventory_page_limit_exceeded");
               const body = {
                 bucketId,
-                prefix,
+                prefix: scopePrefix,
                 maxFileCount: 1000,
                 ...(startFileName ? { startFileName, startFileId } : {})
               };
@@ -96,7 +95,7 @@ jobs:
               for (const file of page.files) {
                 const rejected = {
                   fileNameType: typeof file.fileName,
-                  prefixMatch: typeof file.fileName === "string" ? file.fileName.startsWith(prefix) : false,
+                  prefixMatch: typeof file.fileName === "string" ? file.fileName.startsWith(scopePrefix) : false,
                   fileIdType: typeof file.fileId,
                   contentLengthType: typeof file.contentLength,
                   contentLengthSafeInteger: Number.isSafeInteger(file.contentLength),
@@ -132,26 +131,50 @@ jobs:
             return { ...totals, pages, fingerprint: hash.digest("hex") };
           }
 
-          const first = await scan();
-          await new Promise(resolve => setTimeout(resolve, 3000));
-          const second = await scan();
-          if (first.fingerprint !== second.fingerprint ||
-              first.objects !== second.objects || first.bytes !== second.bytes) {
-            throw new Error("inventory_changed_between_scans");
+          async function scanAll() {
+            const results = [];
+            for (const scopePrefix of prefixes) results.push({ prefix: scopePrefix, ...(await scan(scopePrefix)) });
+            return results;
           }
+          const first = await scanAll();
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          const second = await scanAll();
+          const stable = first.length === second.length && first.every((item, i) =>
+            item.prefix === second[i].prefix &&
+            item.fingerprint === second[i].fingerprint &&
+            item.objects === second[i].objects && item.bytes === second[i].bytes
+          );
+          if (!stable) throw new Error("inventory_changed_between_scans");
+          const totals = second.reduce((acc, item) => {
+            for (const key of ["objects", "bytes", "zip", "json", "encrypted", "other", "pages"])
+              acc[key] += item[key];
+            return acc;
+          }, { objects: 0, bytes: 0, zip: 0, json: 0, encrypted: 0, other: 0, pages: 0 });
+          const combinedFingerprint = createHash("sha256")
+            .update(second.map(item => item.prefix + "\0" + item.fingerprint).join("\n")).digest("hex");
           console.log("B2_SOURCE_INVENTORY_PASS");
           console.log(JSON.stringify({
             bucket: bucketName,
-            prefix,
+            prefixInventories: second.map(item => ({
+              prefix: item.prefix,
+              objects: item.objects,
+              totalBytes: item.bytes,
+              zipArchives: item.zip,
+              jsonObjects: item.json,
+              encryptedObjects: item.encrypted,
+              otherObjects: item.other,
+              pages: item.pages,
+              inventoryFingerprintSha256: item.fingerprint
+            })),
             stableTwoPassScan: true,
-            objects: second.objects,
-            totalBytes: second.bytes,
-            zipArchives: second.zip,
-            jsonObjects: second.json,
-            encryptedObjects: second.encrypted,
-            otherObjects: second.other,
-            pagesPerScan: second.pages,
-            inventoryFingerprintSha256: second.fingerprint,
+            objects: totals.objects,
+            totalBytes: totals.bytes,
+            zipArchives: totals.zip,
+            jsonObjects: totals.json,
+            encryptedObjects: totals.encrypted,
+            otherObjects: totals.other,
+            pagesPerScan: totals.pages,
+            inventoryFingerprintSha256: combinedFingerprint,
             capabilityUsed: "listFiles",
             sourceContentRead: false,
             downloadPerformed: false,

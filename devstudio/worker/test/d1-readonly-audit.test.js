@@ -121,7 +121,7 @@ test("D1 audit rate-limits, rejects query parameters, and hides database errors"
   const cookie = await sessionCookie("admin");
   const limited = await worker.fetch(req("/api/v1/admin/d1-readonly-audit", {
     headers: { cookie, "cf-connecting-ip": "192.0.2.83" }
-  }), env({ API_RATE_LIMITER: limiter(async key => ({ success: !key.endsWith(":ip:192.0.2.83") })).API_RATE_LIMITER }));
+  }), env({ DB: { prepare() { throw new Error("rate-limited request must not query D1"); } }, API_RATE_LIMITER: limiter(async key => ({ success: !key.endsWith(":ip:192.0.2.83") })).API_RATE_LIMITER }));
   assert.equal(limited.status, 429);
 
   const query = await worker.fetch(req("/api/v1/admin/d1-readonly-audit?sql=DROP", {

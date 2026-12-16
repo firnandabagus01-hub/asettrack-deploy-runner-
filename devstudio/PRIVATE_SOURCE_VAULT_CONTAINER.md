@@ -1,6 +1,6 @@
 # Private source vault container
 
-Status: adapter, candidate D1 claims, and protected intake route are prepared. The route is registered but independently source-code locked; no provider is connected, no source upload is accepted, and no source archive has been stored. The candidate route also requires the explicit `SOURCE_INTAKE_LEDGER_READY=true` gate after migration 0011 is applied.
+Status (2026-12-16): the owner reports that the encrypted Android/Website source archive has been stored in the private B2 bucket, downloaded again with identical bytes, authenticated/decrypted, and restored successfully (Android 125 files; Website 178 files). The local source folders remain intact. The Worker-side B2 adapter and protected intake/read handlers are implemented in source but remain independently source-code locked; this external B2 backup success does not mean the Worker API is operationally connected or that its D1 ledger is live-ready. The route also requires the explicit `SOURCE_INTAKE_LEDGER_READY=true` gate after the live migration ledger is reconciled.
 
 ## Container boundary
 - Dedicated Backblaze B2 private bucket and dedicated application key; do not reuse the read-only inventory credential.

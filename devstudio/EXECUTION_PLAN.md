@@ -2,7 +2,7 @@
 
 Updated: 2026-12-16 (Asia/Jakarta)
 Control repository: `firnandabagus01-hub/asettrack-deploy-runner-`
-Baseline main commit: `7ac53f1cbf9b09e18b3b5e08dfa8fad4e0bd1f68`
+Baseline main commit: `ffae267e7677163d5919cf330e529b4e7154d54c`
 
 Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795daf73d472bc31978b033ecbf597e5ae6`.
 
@@ -31,6 +31,8 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] PR #171 merged as `072c044267b93571fd6e23143712eab3ee4887fc`; CI run #49691955829 passed. The guarded D1 provisioning workflow now derives the complete migration set from the checked-out schema, checks the remote migration ledger is a valid prefix before applying anything, and requires an exact post-apply ledger match. It also requires separate explicit confirmation that the live ledger and recoverable backup were reconciled. No live D1 migration was run.
 - [x] PR #173 merged as `07a18118428aae12418bae63620b77b340dcaa1b`; CI run #49692521346 passed. D1 provisioning now has read-only GitHub repository permission and reports the database ID in the workflow summary; it cannot write configuration directly to `main`. Any Worker config update must use a separate reviewed PR. No provisioning or live migration was run.
 - [x] PR #175 merged as `7ac53f1cbf9b09e18b3b5e08dfa8fad4e0bd1f68`; CI run #49694255652 passed. AI Assistant now requires fresh explicit consent for every message, accurately discloses that relevant conversation history may be sent with the current prompt, and its Clear action erases in-memory history, both text inputs, and consent state. No AI request was dispatched as part of this change; no Worker deployment occurred.
+- [x] PR #177 merged as `03f3446db35f1fca44e89278333c15f16aff8010`; CI run #49695069108 passed. The AI Worker now requires `consent: true` in every request and rejects missing/false consent before calling Workers AI; frontend and regression tests follow the same strict payload contract. No Worker deployment or AI invocation occurred.
+- [x] PR #178 merged as `ffae267e7677163d5919cf330e529b4e7154d54c`; CI run #49695185399 passed. Website staging regression tests now enforce the order of identifier validation, OIDC admission/ticket issuance, immutable source verification, lifecycle-disabled dependency acquisition, offline sandbox build, private artifact upload, and cleanup; they also guard token masking and private temporary files.
 - [ ] D1 migrations 0004, 0005, and 0011–0013 remain unreconciled against live D1; do not apply them automatically.
 - [ ] Private artifact-vault bucket/key remains unprovisioned and unverified. Existing `palapa-devstudio-vault` is the source vault; do not reuse its credentials for the artifact prefix.
 - [ ] Website staging workflow remains manual-only and default-off. Do not set `DEVSTUDIO_STAGING_BUILD_ENABLED` or dispatch a job before D1, artifact-vault, OIDC, and synthetic end-to-end gates pass.

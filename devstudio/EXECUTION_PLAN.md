@@ -1,5 +1,84 @@
 # PALAPA DevStudio + AsetTrack — Execution Plan and Running Log
 
+## CURRENT AUTHORITATIVE BASELINE — audited 2026-12-16 (Asia/Jakarta)
+
+This section supersedes older status statements below wherever they conflict. Older checkpoints are retained as historical evidence; do not use them as the current state without re-verification.
+
+### Repository and branch authority
+- Canonical control repository: `firnandabagus01-hub/asettrack-deploy-runner-`; canonical branch: `main`.
+- Audited main baseline: `3c445d5da5c13c8405831264de2fab605696a5c9` (merge of PR #183).
+- Main validation run #49727026676 completed SUCCESS. All four jobs passed: workflow/actionlint validation, Website + Worker + Firestore emulator/browser checks, Android Group release-source compile/unit/lint checks, and exact-source-commit consistency verification. This is CI validation, not a production deployment or APK publication.
+- PR #183 is merged. It removed the broad `push: branches: [main]` trigger from AsetTrack APK FCM notifications. Manual dispatch, 15-minute scheduled polling, and successful AsetTrack Website workflow completion remain. The merge push did not start the FCM workflow.
+- `devstudio-review-mainline-v2` is divergent from main: it has 83 commits not in main and is 143 commits behind main. Do not merge it into main or treat it as the source of truth. Review its unique commits only if a specific missing change is identified.
+- Legacy PRs #36, #44, and #45 remain open on older foundation branches. They are not evidence of missing functionality and must not be merged without comparing against current main; close or retain only after an explicit stale-PR review.
+
+### Actual capability status
+- Dashboard/login/navigation and the responsive PALAPA UI exist in the DevStudio source. Firebase project `palapa-devstudio`, Email/Password identity, Firestore UID allow-list and owner role were previously configured and the owner previously reached the authenticated dashboard. Current live login/session acceptance has not been re-run in this audit.
+- Worker-first static routing, signed short-lived session, same-origin/CSRF checks, deny-by-default routes, authenticated read-only metadata/security endpoints, and regression tests exist in source. Operational APIs remain feature-gated; dashboard UI presence does not mean online editor/build/backup actions are active.
+- Online Code Studio source editor, patch write/review API and authoritative-source write-back are NOT active. A separate private local Code Studio workspace on the Windows host exists; its draft/preview/apply workflow passed earlier tests against a workspace copy without changing authoritative source hashes. Current local editor listener/availability was not confirmed in this audit.
+- Read-only project/revision/job/audit metadata surfaces are implemented behind API, D1 and rate-limit gates. Persistent append-only audit ingestion is NOT active.
+- Release Center is read-only for verified successful Staging candidates. No release-publish endpoint, APK publication, GitHub Release creation, FCM send, or Production deploy is enabled by this feature.
+- Security Center is a read-only coarse configuration view. It does not provision, migrate, upload, build, or deploy.
+
+### Worker identity and infrastructure reconciliation
+- Production `devstudio/worker/wrangler.toml` names the Worker `palapa-devstudio`; `wrangler.toml.example` still names `palapa-devstudio-api`. This is a real configuration/documentation mismatch. Do not create or deploy a second Worker. Reconcile the actual Cloudflare Worker name, deployment revision, endpoint and account in the owner dashboard before any deployment.
+- The production Wrangler file currently contains a D1 binding named `DB` for `palapa-devstudio-meta` and a native `API_RATE_LIMITER` binding. This supersedes older statements that these bindings were absent from the checked-in config. However, current remote D1 existence, live migration ledger, rate-limiter binding health and current Worker deployment revision were NOT verified through the available read-only Cloudflare connection.
+- Migrations 0004, 0005 and 0011–0013 still require reconciliation against the actual remote D1 ledger and a recoverable backup. Do not apply migrations or run the D1 provisioning workflow until the exact Free/no-billing status, remote ledger, rollback and owner approval are independently confirmed.
+- Existing Cloudflare integration tokens currently report no zones visible; that is not evidence that Workers are absent. The current connection does not expose a usable Worker/D1 account inventory or billing-plan verification.
+- Latest Worker deployment is not confirmed to match main. Previous records show a dedicated Worker deployment from an older main revision and a locked health state. Do not call DevStudio fully operational or deploy based on configuration alone.
+
+### Source-of-truth and local PC findings
+- Android and Website source remain authoritative on the owner's Windows PC. The public GitHub repository remains automation/control-plane only; never commit plaintext application source, APKs, signing keys, user data or production exports.
+- Windows host SPVLT2 was online and operational during this audit (SentinelX Free host slot). The isolated DevStudio repository workspace is clean on branch `docs/devstudio-progress-checkpoint-20261215`, commit `6e53367d0abd`; it is a historical workspace branch, not canonical main.
+- The private workspace contains separate Android and Website working copies plus encrypted source-transfer tooling. Its source manifest dated 2026-12-15 records Android 92 files / 3,287,479 bytes / tree SHA-256 `0d8a112174e5b4bc8207a9f6390d14dcb62b8c47832b50a3bdccc9870e840840`; Website 59 files / 1,681,134 bytes / tree SHA-256 `da3ee605524ce1b5f63abffcfc7be4adb5813151655b9e59feb987c73afa4f56`. These are historical snapshot fingerprints, not proof that current source has not changed.
+- The authoritative Website working tree is dirty: branch main at HEAD `76170edf4eee61141457a2133207084329273142`, with 11 modified tracked files and many untracked backup/audit files. Preserve it exactly; do not reset, clean, overwrite, or transfer it until the owner reviews and approves a new immutable snapshot.
+- The authoritative Android source directory is not a Git repository. Its identity must be represented by a verified file-tree manifest/checksum, not an invented Git commit.
+- Existing local verified backup directory `CURRENT-20261214` contains Android and Website ZIPs plus manifest and restore-verification metadata. It is a 2026-12-14 restore point, not a current snapshot of the dirty Website tree. Do not replace it or call it the latest verified source.
+- The private Code Studio workspace is separate from the authoritative source folders. Changes in it must remain drafts until reviewed and explicitly exported; no source-of-truth files were modified by this audit.
+
+### Build and Staging evidence
+- Encrypted local-source workflow is present and uses GitHub-hosted public runners. Combined run #49546943936 successfully downloaded and hash-verified the encrypted source bundle, verified B2 bucket-scoped credentials, uploaded the encrypted current backup and verified B2 read-back, decrypted only on the ephemeral runner, and completed Website install/lint/tests/build. The overall run failed at the Android Gradle task; no build artifact was uploaded from that run.
+- Android-only run #49552550737 subsequently succeeded: `:app:testGroupDebugUnitTest` and `:app:assembleGroupRelease` passed. The inspected APK was package `com.palapa.toserba.group`, versionName `2.1.1`, versionCode `39`, signed with a one-run NONPRODUCTION ephemeral test certificate. It is TEST-ONLY and cannot update a production-installed app; do not distribute, publish or send FCM for it.
+- The latest main CI run #49727026676 validates current Android Group source compilation/unit/lint, but does not create or publish an APK.
+- Website Staging workflow exists but is manual-only and default-off, with owner activation lock and OIDC/offline sandbox/private artifact write-back controls. No staging dispatch has been approved or run.
+- Android Group Staging remains blocked by reproducible dependency-capsule and independently verified sandbox-image prerequisites. Do not allow online Gradle resolution as a workaround.
+- Build Center dashboard does not yet dispatch and track real jobs end-to-end. The manual encrypted-source workflow is a separate automation path, not proof that the dashboard Build Center is operational.
+
+### Backup and storage evidence
+- Private B2 bucket `palapa-devstudio-vault` exists; harmless upload/download/SHA-256 smoke test passed. The combined run above also verified an encrypted backup upload/read-back. This is not an end-to-end dual-provider backup/restore acceptance test.
+- Historical local notes record B2 storage/download spending caps at $0, but Class D transaction exposure and current key scope/spending controls have not been re-verified in this audit. Never delete objects or versions as part of a test.
+- Dropbox account identity was confirmed; `/DevStudio-Backups` was listed directly and is empty. The connected Dropbox tools do not expose current plan/quota usage, so remaining free quota is not verified now. No Dropbox backup payload has been uploaded.
+- Therefore, a complete current dual-copy backup is NOT verified. Existing local `CURRENT-20261214` restore point and B2 smoke/ciphertext read-back evidence must not be overstated as a current B2+Dropbox verified snapshot.
+- Full restore through the DevStudio dashboard is not implemented. Restore scripts and manifest/archive verification tests exist, but end-to-end current dual-provider restore and interrupted-restore acceptance remain incomplete.
+
+### AI status
+- AI is deliberately locked: `AI_ENABLED=false` in both tracked Worker configurations; PR #182 merged this default-off gate and regression test.
+- Frontend per-message consent, explicit disclosure of context sent, clear-history behavior, Worker-side `consent: true` enforcement, and native UID/IP rate limiting have been implemented and regression-tested.
+- Intended provider is Cloudflare Workers AI (Gemma model), not GPT-6. Current no-billing allocation/overage behavior and account eligibility have not been verified. Do not enable AI, connect a paid provider, add payment details, or fall back to a paid model.
+
+### Current blockers and next execution order
+1. Reconcile Worker identity/name (`palapa-devstudio` vs example `palapa-devstudio-api`), live deployment revision, endpoint, secret-presence (without reading values), and Workers Free/no-payment status in the owner Cloudflare dashboard. No deployment yet.
+2. Reconcile remote D1 database existence and exact applied migration ledger against migrations 0001–0013; verify backup/rollback and Free/no-billing status. No D1 provisioning/migration yet.
+3. Review the dirty Website working tree and establish a new immutable paired Android+Website snapshot without changing either source folder. Android requires file-tree identity; Website requires explicit review of tracked/untracked changes.
+4. Verify B2 spending controls, Class D exposure and dedicated least-privilege key; verify Dropbox plan/quota through owner-visible account controls. Keep Dropbox folder empty until verified.
+5. Complete an independent B2 + Dropbox upload/download/hash comparison and restore-to-new-empty-directory test before marking a snapshot VERIFIED.
+6. Finish Code Studio online read/diff/revision workflow and secure review API; keep authoritative writes approval-gated.
+7. Finish real Build Center dashboard dispatch/status/artifact integration. Website Staging remains default-off until D1, artifact-vault, OIDC and synthetic end-to-end gates pass; Android Staging remains blocked by its offline dependency capsule/sandbox image.
+8. Activate persistent append-only audit ingestion and wire dashboard Activity Log to real events.
+9. Keep Release Center read-only until separately approved publication workflow and signing/release identity gates exist.
+10. Keep AI disabled until current provider no-billing eligibility, privacy/retention, quota and fallback behavior are verified and the owner separately approves activation.
+11. Production deployment, source migration, signing-key use, release publication, FCM send, billing activation and all AsetTrack production changes remain separate explicit-approval actions.
+
+### Hard constraints (unchanged)
+- Free services only; no billing activation, payment method, paid trial, paid model, paid runner or self-hosted runner.
+- Firebase project `palapa-devstudio` only for DevStudio; never reuse AsetTrack production Firebase `palapa-toserba`.
+- Never change AsetTrack production source, data, Worker, B2 bucket, Dropbox `/AsetTrack-Backups`, DNS, APK release or FCM configuration beyond the already merged trigger isolation.
+- Local PC Android/Website source remains the only source of truth; public GitHub stores automation, validation and release metadata only.
+- No Production deployment, source migration, D1 migration, source upload, APK publication or AI activation without its own verified gates and explicit owner approval.
+
+---
+
+
 Updated: 2026-12-16 (Asia/Jakarta)
 Control repository: `firnandabagus01-hub/asettrack-deploy-runner-`
 Baseline main commit: `a1c39b458c3cd8163e9e84dde79d98a975e5ab1e`

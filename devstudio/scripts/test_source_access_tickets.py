@@ -132,6 +132,7 @@ def main():
            (job_id,project_id,revision_id,environment_id,target,status,requested_by)
            VALUES('job-1','p1','rev-1','stage','website','queued','operator')"""
     )
+    db.execute("UPDATE jobs SET status='running',runner_run_id='100000000003' WHERE job_id='job-1'")
     ticket(db, ticket_id="build-ticket", ticket_hash="5" * 64,
            kind="build-download", job_id="job-1", run_id="100000000003")
     rejected(db,
@@ -161,7 +162,7 @@ def main():
         ("8" * 64, "a" * 64, "b" * 64, "a" * 40, FUTURE),
         "artifact ticket before staging job is running",
     )
-    db.execute("UPDATE jobs SET status='running' WHERE job_id='job-1'")
+    db.execute("UPDATE jobs SET runner_run_id='100000000007' WHERE job_id='job-1'")
     ticket(db, ticket_id="artifact-ticket", ticket_hash="9" * 64,
            kind="artifact-upload", job_id="job-1", run_id="100000000007")
     assert db.execute("SELECT COUNT(*) FROM source_access_tickets").fetchone()[0] == 3

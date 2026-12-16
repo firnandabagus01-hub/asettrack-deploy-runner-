@@ -32,7 +32,7 @@ function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], p
       requestedObjectName = body.prefix;
       return Response.json({ files: listedFiles || [{
         fileId: "4_zSyntheticFileId", fileName: requestedObjectName,
-        size: listedSize ?? archive.byteLength, action: "upload"
+        contentLength: listedSize ?? archive.byteLength, action: "upload"
       }] });
     }
     if (String(url) === uploadUrl) {
@@ -164,8 +164,8 @@ test("B2 private source adapter rejects missing source objects", async () => {
 
 test("B2 private source adapter rejects duplicate, oversized, and corrupt object read-backs", async () => {
   const duplicate = fakeProvider({ listedFiles: [
-    { fileId: "file-a", fileName: "devstudio/source/rev/source.zip", size: 40, action: "upload" },
-    { fileId: "file-b", fileName: "devstudio/source/rev/source.zip", size: 40, action: "upload" }
+    { fileId: "file-a", fileName: "devstudio/source/rev/source.zip", contentLength: 40, action: "upload" },
+    { fileId: "file-b", fileName: "devstudio/source/rev/source.zip", contentLength: 40, action: "upload" }
   ] });
   const duplicateVault = await createB2PrivateSourceVault({ ...config, fetchImpl: duplicate.fetchImpl });
   await assert.rejects(() => duplicateVault.getImmutable({

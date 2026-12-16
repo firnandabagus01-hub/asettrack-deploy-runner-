@@ -17,7 +17,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: palapa-devstudio-d1-provisioning
@@ -142,73 +142,25 @@ jobs:
           echo "Verified exact D1 migration ledger: $final_count/$expected_count migrations."
           npx --yes wrangler@4.173.1 d1 migrations list palapa-devstudio-meta --remote --config "$config"
 
-      - name: Persist the non-secret D1 ID in the dedicated Worker config
+      - name: Report the D1 identity for a separate reviewed configuration PR
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           D1_DATABASE_ID: ${{ steps.d1.outputs.database_id }}
-          GH_REPOSITORY: ${{ github.repository }}
+          D1_ACTION: ${{ steps.d1.outputs.action }}
           DISPATCH_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import base64, json, os, urllib.error, urllib.request
-
-          repo = os.environ["GH_REPOSITORY"]
-          token = os.environ["GH_TOKEN"]
-          database_id = os.environ["D1_DATABASE_ID"]
-          dispatch_sha = os.environ["DISPATCH_SHA"]
-          api = f"https://api.github.com/repos/{repo}"
-          headers = {
-              "Authorization": f"Bearer {token}",
-              "Accept": "application/vnd.github+json",
-              "X-GitHub-Api-Version": "2022-11-28",
-              "User-Agent": "PALAPA-DevStudio-D1-Provisioner",
-          }
-
-          def request(url, method="GET", payload=None):
-              data = None if payload is None else json.dumps(payload).encode()
-              req = urllib.request.Request(url, data=data, headers=headers, method=method)
-              with urllib.request.urlopen(req, timeout=20) as response:
-                  return json.loads(response.read())
-
-          ref = request(api + "/git/ref/heads/main")
-          if ref["object"]["sha"] != dispatch_sha:
-              raise SystemExit("main moved after dispatch; D1 is migrated but config commit is stopped. Rerun after review.")
-
-          path = "devstudio/worker/wrangler.toml"
-          current = request(api + "/contents/" + path + "?ref=main")
-          content = base64.b64decode(current["content"]).decode("utf-8")
-          start = "# D1_BINDING_PLACEHOLDER_BEGIN"
-          end = "# D1_BINDING_PLACEHOLDER_END"
-          block = (
-              '[[d1_databases]]\n'
-              'binding = "DB"\n'
-              'database_name = "palapa-devstudio-meta"\n'
-              f'database_id = "{database_id}"\n'
-              'migrations_dir = "../schema"'
-          )
-          if start in content and end in content:
-              before, rest = content.split(start, 1)
-              _, after = rest.split(end, 1)
-              content = before + block + after
-          elif 'database_name = "palapa-devstudio-meta"' in content:
-              if f'database_id = "{database_id}"' not in content:
-                  raise SystemExit("A different D1 ID is already configured; refusing to overwrite it.")
-              print("D1 binding already matches; no config commit needed.")
-              raise SystemExit(0)
-          else:
-              raise SystemExit("D1 placeholder not found; refusing an unsafe config edit.")
-
-          payload = {
-              "message": "chore(devstudio): record provisioned metadata D1 binding",
-              "content": base64.b64encode(content.encode()).decode(),
-              "sha": current["sha"],
-              "branch": "main",
-          }
-          result = request(api + "/contents/" + path, method="PUT", payload=payload)
-          print("Committed non-secret D1 binding:", result["commit"]["sha"])
-          PY
+          {
+            echo "## PALAPA DevStudio D1 provisioning result"
+            echo
+            echo "- Resource action: `$D1_ACTION`"
+            echo "- Database name: `palapa-devstudio-meta`"
+            echo "- Database ID: `$D1_DATABASE_ID`"
+            echo "- Schema revision: `$DISPATCH_SHA`"
+            echo "- Migration ledger: exact match verified"
+            echo
+            echo "No repository file was modified. Update `devstudio/worker/wrangler.toml` only through a separate reviewed pull request."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Confirm provisioning did not deploy or enable the API
         shell: bash

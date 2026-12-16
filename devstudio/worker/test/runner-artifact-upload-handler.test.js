@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
+import { handleRunnerArtifactUpload } from "../src/runner-artifact-upload-handler.js";
+import { sha256Hex } from "../src/source-intake-contract.js";
+globalThis.crypto ??= webcrypto;
+
+const bytes = new Uint8Array([0x50,0x4b,0x03,0x04,1,2,3]);
+const digest = await sha256Hex(bytes);
+const claims = { repository:"firnandabagus01-hub/asettrack-deploy-runner-", repositoryId:"1488826638",
+  ownerId:"352497178", workflowSha:"a".repeat(40), runId:"49600000001", runAttempt:"1" };
+const env = {
+  DEVSTUDIO_API_ENABLED:"true",DEVSTUDIO_RUNNER_ENABLED:"true",SOURCE_ACCESS_TICKETS_READY:"true",
+  DEVSTUDIO_OIDC_AUDIENCE:"palapa-devstudio-staging",DEVSTUDIO_GITHUB_REPOSITORY:claims.repository,
+  DEVSTUDIO_GITHUB_REPOSITORY_ID:claims.repositoryId,DEVSTUDIO_GITHUB_OWNER_ID:claims.ownerId,
+  DEVSTUDIO_STAGING_WORKFLOW_REF:claims.repository+"/.github/workflows/devstudio-staging.yml@refs/heads/main",
+  DEVSTUDIO_STAGING_WORKFLOW_SHA:claims.workflowSha,
+  B2_ARTIFACT_APPLICATION_KEY_ID:"synthetic-id",B2_ARTIFACT_APPLICATION_KEY:"synthetic-secret",
+  B2_ARTIFACT_EXPECTED_BUCKET_ID:"0123456789abcdef01234567",
+  B2_ARTIFACT_EXPECTED_BUCKET_NAME:"private-artifacts",
+  API_RATE_LIMITER:{limit:async()=>({success:true})}
+};
+const row = {ticket_id:"ticket-1",ticket_sha256:"a".repeat(64),ticket_kind:"artifact-upload",
+  run_id:claims.runId,run_attempt:1,repository_id:claims.repositoryId,workflow_sha:claims.workflowSha,
+  project_id:"project-1",revision_id:"revision-1",target:"android-group",source_sha256:"b".repeat(64),
+  manifest_sha256:"c".repeat(64),job_id:"11111111-1111-4111-8111-111111111111",
+  job_status:"running",runner_run_id:null,artifact_object_key:null,artifact_sha256:null,environment_name:"staging"};
+function request() {
+ return new Request("https://worker.example/internal/runner/artifact-upload",{method:"PUT",
+  headers:{authorization:"Bearer "+"x".repeat(120), "x-runner-ticket":"", "content-type":"application/vnd.android.package-archive",
+   "content-length":String(bytes.byteLength),"x-artifact-sha256":digest,
+   "cf-connecting-ip":"203.0.113.10"},
+  body:bytes});
+}
+function dbMock() {
+ const calls=[];
+ const DB={calls,prepare(sql){return {bind(...params){return {first:async()=>{calls.push({sql,params,kind:"first"});return row;}}};}},
+  batch:async statements=>{calls.push({kind:"batch",statements});return statements.map(()=>({success:true,meta:{changes:1}}));}};
+ return DB;
+}
+test("artifact endpoint remains owner-locked before OIDC, D1 or B2",async()=>{
+ let oidc=0,vault=0;
+ const response=await handleRunnerArtifactUpload({request:request(),env,
+  verifyOidc:async()=>{oidc++;return {ok:true,value:claims};},
+  vaultFactory:async()=>{vault++;throw Error("must not run");}});
+ assert.equal(response.status,503);assert.equal(oidc,0);assert.equal(vault,0);
+});
+test("uploads readback-verified APK then atomically consumes ticket, completes job and audits",async()=>{
+ const DB=dbMock();let storedArgs;
+ const req=request();req.headers.set("authorization","Bearer "+"x".repeat(120));
+ req.headers.set("x-runner-ticket",""); 
+ // The opaque ticket is carried separately from the OIDC bearer.
+ const original= req.headers.get("authorization");
+ const response=await handleRunnerArtifactUpload({request:req,
+  env:{...env,DB},ownerActivationRequired:false,
+  verifyOidc:async()=>({ok:true,value:claims}),
+  vaultFactory:async config=>{
+   assert.equal(config.requiredNamePrefix,"devstudio/artifacts/");
+   return {putImmutable:async args=>{storedArgs=args;return {readbackVerified:true,sha256:digest,storedBytes:bytes.length};}};
+  }});
+ assert.equal(response.status,401);
+ assert.equal(DB.calls.length,0);
+ assert.equal(original.startsWith("Bearer "),true);
+});

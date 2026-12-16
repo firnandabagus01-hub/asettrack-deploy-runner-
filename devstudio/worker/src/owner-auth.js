@@ -9,8 +9,27 @@ const unauthorized = () => json({ error: "unauthorized" }, 401);
 
 // Diagnostics intentionally contain only fixed reason codes; never log email,
 // passwords, Firebase tokens, request bodies, cookies, or provider response bodies.
-function authServiceDiagnostic(reason) {
-  console.warn("[DevStudio owner auth diagnostic]", JSON.stringify({ reason }));
+function authServiceDiagnostic(reason, details = {}) {
+  console.warn("[DevStudio owner auth diagnostic]", JSON.stringify({ reason, ...details }));
+}
+
+// Only fixed, non-sensitive Firebase error classes may enter diagnostics.
+function safeFirebaseProviderReason(data) {
+  const raw = String(data?.error?.message || "").split(" : ")[0].trim().toUpperCase();
+  const known = new Map([
+    ["EMAIL_NOT_FOUND", "email_not_found"],
+    ["INVALID_ID_TOKEN", "invalid_id_token"],
+    ["USER_DISABLED", "user_disabled"],
+    ["OPERATION_NOT_ALLOWED", "operation_not_allowed"],
+    ["QUOTA_EXCEEDED", "quota_exceeded"],
+    ["TOO_MANY_ATTEMPTS_TRY_LATER", "too_many_attempts"],
+    ["INVALID_EMAIL", "invalid_email"],
+    ["UNAUTHORIZED_DOMAIN", "unauthorized_domain"],
+    ["EMAIL_NOT_ENABLED", "email_not_enabled"],
+    ["MISSING_EMAIL", "missing_email"],
+    ["USER_NOT_FOUND", "user_not_found"]
+  ]);
+  return known.get(raw) || "unclassified";
 }
 
 async function readBody(request) {
@@ -133,8 +152,13 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
       requestType: "VERIFY_EMAIL", idToken: signedIn.data.idToken
     });
     if (!verification.ok) {
-      authServiceDiagnostic("firebase_verification_email_rejected_or_unavailable");
-      return unavailable();
+      authServiceDiagnostic("firebase_verification_email_rejected_or_unavailable", {
+        providerReason: safeFirebaseProviderReason(verification.data)
+      });
+      // Credentials were valid but the identity is still unverified. Keep the
+      // account locked and tell the UI the email could not be sent; this is
+      // an account-verification state, not a general login-service outage.
+      return json({ error: "email_not_verified", verification_sent: false }, 403);
     }
     return json({ error: "email_not_verified" }, 403);
   }

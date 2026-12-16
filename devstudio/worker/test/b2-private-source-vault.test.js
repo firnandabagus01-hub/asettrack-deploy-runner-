@@ -172,3 +172,16 @@ test("B2 private source adapter rejects duplicate, oversized, and corrupt object
     objectName: "devstudio/source/rev/source.zip", expectedSha256: await digest(corrupt.archive)
   }), /b2_source_readback_digest_mismatch/);
 });
+
+test("B2 private artifact vault accepts the Android APK media type with exact read-back", async () => {
+  const provider = fakeProvider({ listedFiles: [] });
+  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
+  const result = await vault.putImmutable({
+    objectName: "devstudio/source/rev/group.apk",
+    bytes: provider.archive,
+    expectedSha256: await digest(provider.archive),
+    contentType: "application/vnd.android.package-archive"
+  });
+  assert.equal(result.readbackVerified, true);
+  assert.equal(result.storedBytes, provider.archive.byteLength);
+});

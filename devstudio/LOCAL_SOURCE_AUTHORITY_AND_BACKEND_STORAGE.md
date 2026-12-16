@@ -4,7 +4,7 @@ Status: architecture decision confirmed by owner on 2026-12-16. Backblaze B2 is 
 
 ## 1. Authority boundary
 
-- Backblaze B2 bucket `palapa-devstudio-vault`, prefix `devstudio/source/`, is the intended authoritative repository for approved Android and Website source revisions.
+- Backblaze B2 bucket `palapa-devstudio-vault`, prefix `source-transfer/`, is the intended authoritative repository for approved Android and Website source revisions.
 - The PC's Android and Website working folders are local backup/working copies, not the authority. They must be kept recoverable, but a local edit is not canonical until submitted to DevStudio and committed as a verified B2 revision.
 - Dropbox `/DevStudio-Backups` is an independent encrypted backup destination.
 - GitHub stores DevStudio control-plane code, schemas, tests, workflows, and verification evidence only. It must never receive AsetTrack source archives or plaintext source.
@@ -17,8 +17,8 @@ The Cloudflare Worker is the only component allowed to communicate with B2. Brow
 
 The Worker B2 adapter is `worker/src/b2-private-source-vault.js`. It must:
 - authenticate server-side using Worker secrets;
-- validate exact bucket ID/name and `devstudio/source/` prefix;
-- accept exactly `listFiles`, `readFiles`, and `writeFiles`; reject delete and every extra capability;
+- validate exact bucket ID/name and `source-transfer/` prefix;
+- require `listFiles`, `readFiles`, and `writeFiles`; tolerate only the existing key's known `deleteFiles` capability for compatibility, but never expose or call delete. This remains a residual credential risk, not least privilege.
 - generate object names server-side and reject traversal/unsafe names;
 - enforce the 50 MiB archive and 8 KiB manifest limits;
 - verify SHA-256 before write and after provider read-back by exact B2 file ID;
@@ -49,7 +49,7 @@ The Worker B2 adapter is `worker/src/b2-private-source-vault.js`. It must:
 The existing source-intake and runner-ticket handlers contain independent source-code activation locks. Keep them locked until all of these are evidenced:
 - the live D1 migration ledger and rollback/backup state are reconciled; migrations 0011, 0012, and 0013 are confirmed present and consistent with the deployed schema;
 - live Worker secrets are present without reading or printing their values;
-- the B2 key passes exact bucket/prefix/capability checks with no delete permission;
+- the B2 key passes exact bucket/prefix checks and contains only the known capabilities accepted by the adapter; if `deleteFiles` remains on the existing key, record it as a residual credential risk and do not claim least-privilege isolation;
 - a non-production synthetic canary completes upload, exact file-ID read-back, and digest verification;
 - D1 claim, nonce, ticket, quota, and reconciliation behavior passes integration tests against the live schema;
 - free-tier/account limits and zero-spend guardrails remain valid;
@@ -69,7 +69,7 @@ It does NOT establish that the DevStudio Worker intake/read endpoints are deploy
 - A revision becomes canonical only after B2 exact read-back digest verification and durable D1 evidence.
 - A source download is available only through a bound, short-lived, single-use ticket and is digest-verified before extraction.
 - No browser or runner receives B2 credentials.
-- No delete capability or delete endpoint is used.
+- No delete operation or delete endpoint is exposed or used. The existing key's `deleteFiles` capability remains a documented residual risk until the key scope is changed;
 - PC copies are refreshed from verified B2 revisions and are never silently promoted over B2.
 - No automatic cloud-to-PC overwrite is possible.
 - Online editing/building can continue without the PC once the authenticated read/write path and independent backup/restore are operational.

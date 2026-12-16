@@ -2,7 +2,7 @@
 
 Updated: 2026-12-16 (Asia/Jakarta)
 Control repository: `firnandabagus01-hub/asettrack-deploy-runner-`
-Baseline main commit: `072c044267b93571fd6e23143712eab3ee4887fc`
+Baseline main commit: `07a18118428aae12418bae63620b77b340dcaa1b`
 
 Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795daf73d472bc31978b033ecbf597e5ae6`.
 
@@ -29,6 +29,7 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] Latest main commit verified: `b3e29d465699f703c0d64937bf3bc0985255cce7`.
 - [ ] Do not describe DevStudio as fully operational: Worker deployment of latest main has not been authorized or performed; current live deployment identity, Workers Free/no-payment state, and live session/AI behavior still need owner-dashboard/runtime verification.
 - [x] PR #171 merged as `072c044267b93571fd6e23143712eab3ee4887fc`; CI run #49691955829 passed. The guarded D1 provisioning workflow now derives the complete migration set from the checked-out schema, checks the remote migration ledger is a valid prefix before applying anything, and requires an exact post-apply ledger match. It also requires separate explicit confirmation that the live ledger and recoverable backup were reconciled. No live D1 migration was run.
+- [x] PR #173 merged as `07a18118428aae12418bae63620b77b340dcaa1b`; CI run #49692521346 passed. D1 provisioning now has read-only GitHub repository permission and reports the database ID in the workflow summary; it cannot write configuration directly to `main`. Any Worker config update must use a separate reviewed PR. No provisioning or live migration was run.
 - [ ] D1 migrations 0004, 0005, and 0011–0013 remain unreconciled against live D1; do not apply them automatically.
 - [ ] Private artifact-vault bucket/key remains unprovisioned and unverified. Existing `palapa-devstudio-vault` is the source vault; do not reuse its credentials for the artifact prefix.
 - [ ] Website staging workflow remains manual-only and default-off. Do not set `DEVSTUDIO_STAGING_BUILD_ENABLED` or dispatch a job before D1, artifact-vault, OIDC, and synthetic end-to-end gates pass.

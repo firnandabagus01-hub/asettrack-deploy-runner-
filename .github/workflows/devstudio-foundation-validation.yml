@@ -6,6 +6,7 @@ on:
       - "devstudio/**"
       - ".github/workflows/devstudio-*.yml"
       - ".github/workflows/deploy-devstudio-cloudflare.yml"
+      - ".github/workflows/asettrack-apk-notifications.yml"
       - ".github/workflows/validate-public-runner-migration.yml"
       - ".github/workflows/validate-palapa-main-public.yml"
       - ".github/workflows/approve-production-sync.yml"
@@ -14,10 +15,12 @@ on:
       - devstudio-foundation
       - devstudio-ui-foundation
       - devstudio-ops-guardrails
+      - fix/devstudio-isolate-asettrack-fcm-trigger
       - devstudio-review-mainline-v2
     paths:
       - "devstudio/**"
       - ".github/workflows/devstudio-foundation-validation.yml"
+      - ".github/workflows/asettrack-apk-notifications.yml"
   workflow_dispatch:
 
 permissions:
@@ -87,4 +90,4 @@ jobs:
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Lint all DevStudio workflows
-        run: actionlint -color .github/workflows/devstudio-*.yml .github/workflows/deploy-devstudio-cloudflare.yml .github/workflows/validate-public-runner-migration.yml
+        run: actionlint -color .github/workflows/devstudio-*.yml .github/workflows/deploy-devstudio-cloudflare.yml .github/workflows/validate-public-runner-migration.yml .github/workflows/asettrack-apk-notifications.yml

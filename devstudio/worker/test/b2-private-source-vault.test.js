@@ -62,7 +62,7 @@ test("B2 private source adapter requires bucket and prefix scoped read/write key
 });
 
 test("B2 private source adapter writes and reads back exact bytes before reporting success", async () => {
-  const provider = fakeProvider();
+  const provider = fakeProvider({ listedFiles: [] });
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
   const result = await vault.putImmutable({
     objectName: "devstudio/source/rev/source.zip",
@@ -72,6 +72,30 @@ test("B2 private source adapter writes and reads back exact bytes before reporti
   assert.equal(result.storedBytes, provider.archive.byteLength);
   assert.equal(vault.capabilities.includes("deleteFiles"), false);
   assert.equal(provider.calls.filter(call => call.method === "POST").length, 2);
+});
+
+ 
+test("B2 private source adapter reuses an existing identical object without uploading a new version", async () => {
+  const provider = fakeProvider();
+  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
+  const result = await vault.putImmutable({
+    objectName: "devstudio/source/rev/source.zip",
+    bytes: provider.archive, expectedSha256: await digest(provider.archive)
+  });
+  assert.equal(result.readbackVerified, true);
+  assert.equal(result.reusedExisting, true);
+  assert.equal(result.fileId, "4_zSyntheticFileId");
+  assert.equal(provider.calls.some(call => call.url.includes("b2_get_upload_url")), false);
+});
+
+test("B2 private source adapter rejects an existing object-name conflict", async () => {
+  const provider = fakeProvider({ listedSize: 999 });
+  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
+  await assert.rejects(() => vault.putImmutable({
+    objectName: "devstudio/source/rev/source.zip",
+    bytes: provider.archive, expectedSha256: await digest(provider.archive)
+  }), /b2_source_object_name_conflict/);
+  assert.equal(provider.calls.some(call => call.url.includes("b2_get_upload_url")), false);
 });
 
 test("B2 private source adapter rejects a corrupt provider read-back", async () => {

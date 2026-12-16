@@ -421,7 +421,7 @@ test("owner authentication identifies missing Worker config without exposing its
     }), ownerAuthBindings({ SESSION_SECRET: "short" }));
     assert.equal(response.status, 503);
     assert.ok(diagnostics.some(line => line.includes("session_secret_missing_or_too_short")));
-    assert.doesNotMatch(diagnostics.join(" "), /owner@example|test-password|short/i);
+    assert.doesNotMatch(diagnostics.join(" "), /owner@example|test-password|SESSION_SECRET|private value/i);
   } finally {
     console.warn = originalWarn;
   }

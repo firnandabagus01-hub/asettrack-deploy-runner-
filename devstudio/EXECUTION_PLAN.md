@@ -2,7 +2,7 @@
 
 Updated: 2026-12-16 (Asia/Jakarta)
 Control repository: `firnandabagus01-hub/asettrack-deploy-runner-`
-Baseline main commit: `ffae267e7677163d5919cf330e529b4e7154d54c`
+Baseline main commit: `a1c39b458c3cd8163e9e84dde79d98a975e5ab1e`
 
 Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795daf73d472bc31978b033ecbf597e5ae6`.
 
@@ -33,6 +33,7 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [x] PR #175 merged as `7ac53f1cbf9b09e18b3b5e08dfa8fad4e0bd1f68`; CI run #49694255652 passed. AI Assistant now requires fresh explicit consent for every message, accurately discloses that relevant conversation history may be sent with the current prompt, and its Clear action erases in-memory history, both text inputs, and consent state. No AI request was dispatched as part of this change; no Worker deployment occurred.
 - [x] PR #177 merged as `03f3446db35f1fca44e89278333c15f16aff8010`; CI run #49695069108 passed. The AI Worker now requires `consent: true` in every request and rejects missing/false consent before calling Workers AI; frontend and regression tests follow the same strict payload contract. No Worker deployment or AI invocation occurred.
 - [x] PR #178 merged as `ffae267e7677163d5919cf330e529b4e7154d54c`; CI run #49695185399 passed. Website staging regression tests now enforce the order of identifier validation, OIDC admission/ticket issuance, immutable source verification, lifecycle-disabled dependency acquisition, offline sandbox build, private artifact upload, and cleanup; they also guard token masking and private temporary files.
+- [x] PR #180 merged as `a1c39b458c3cd8163e9e84dde79d98a975e5ab1e`; CI run #49695588750 passed. Frontend regression tests now require the explicit per-message AI consent payload, verify the checkbox gate, and ensure AI conversation history is not persisted in localStorage or sessionStorage.
 - [ ] D1 migrations 0004, 0005, and 0011–0013 remain unreconciled against live D1; do not apply them automatically.
 - [ ] Private artifact-vault bucket/key remains unprovisioned and unverified. Existing `palapa-devstudio-vault` is the source vault; do not reuse its credentials for the artifact prefix.
 - [ ] Website staging workflow remains manual-only and default-off. Do not set `DEVSTUDIO_STAGING_BUILD_ENABLED` or dispatch a job before D1, artifact-vault, OIDC, and synthetic end-to-end gates pass.

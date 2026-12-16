@@ -1,3 +1,15 @@
+## Current verified addendum — 2026-12-16
+
+This addendum supersedes older inventory and status statements below where they conflict. The 2026-12-14 API inventory is historical, not a current account inventory.
+
+- Live Worker hostname: `palapa-devstudio.firnanda-bagus01.workers.dev`. `/health` returns service label `palapa-devstudio-api` with status `locked`; browser root redirects to `/login`; login returns 200. The alternate `palapa-devstudio-api.firnanda-bagus01.workers.dev` hostname returned Cloudflare error 1042. Do not create a second Worker.
+- Production `devstudio/worker/wrangler.toml` declares Worker name `palapa-devstudio`, D1 binding `DB` for `palapa-devstudio-meta`, AI binding with `AI_ENABLED=false`, and native `API_RATE_LIMITER`. These are checked-in configuration declarations only. Remote D1 existence, migration ledger, actual deployed revision, and live binding health remain unverified.
+- Historical inventory result of zero D1 databases on 2026-12-14 must not be treated as the current remote D1 ledger. Do not provision D1 or apply migrations until the owner confirms Workers Free/no-billing, remote ledger, recoverable backup and rollback.
+- SPVLT2 was online during the 2026-12-16 audit. The private DevStudio control-repository workspace was refreshed to `devstudio-sync-main-20261216`, clean and equal to canonical main at `b9389b17b8dcd786ea3a76e03d96eeec9656db70`. Authoritative Android/Website folders were not modified.
+- B2 smoke and encrypted-object read-back evidence exists, but current spending caps, Class D exposure and key scope still need owner verification. Dropbox `/DevStudio-Backups` remains empty and quota is not exposed by the connector.
+- No Worker deployment, D1 provisioning/migration, B2/Dropbox source upload, billing activation, AI activation, Staging dispatch or production action occurred.
+
+---
 # DevStudio provisioning runbook — no-payment Cloudflare Worker, B2 storage, Dropbox backup
 
 Status: a dedicated DevStudio Worker deployment is recorded as active but locked; current runtime readiness and Workers Free/no-payment status must be re-verified. B2 and Dropbox destinations exist. D1 provisioning is prepared behind a manual Free-only workflow; it is not yet created.

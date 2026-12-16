@@ -7,23 +7,23 @@ Last reconciled: 2026-12-16 (Asia/Jakarta)
 - Primary private object-store destination: Backblaze B2 bucket `palapa-devstudio-vault` in `us-west-004`. The bucket exists; a harmless upload/download/SHA-256 smoke test and encrypted-object read-back evidence have been recorded.
 - Independent secondary destination: Dropbox folder `/DevStudio-Backups`. The folder exists and was directly listed as empty during the latest audit.
 - The paired local restore point `CURRENT-20261214` exists and its manifest matches 163 current in-scope source files (104 Android + 59 Website): zero missing, added, or changed files. It has been restored/tested locally. This is a verified local backup, not a verified B2+Dropbox dual copy.
-- No paired Android/Website source archive has been uploaded to Dropbox. No current source archive upload to B2 is established by the harmless smoke test; do not mistake the test object or encrypted test read-back for the current paired source snapshot.
+- The current encrypted migration bundle was locally authenticated/decrypted and fully verified on 2026-12-16: AES-256-GCM/scrypt authentication tag PASS; 3,506,531 bytes; SHA-256 `0eb912f0d9a4a2ae5be4033bfcfca7459dd9f6e0430679f46a277c6fd8caafd3`; sanitized source manifest matches current Android (92 files) and Website (59 files) trees. Android identity is `com.palapa.toserba.group` 2.1.1/code 39; Website HEAD is `76170edf4eee61141457a2133207084329273142`. No plaintext archive remains. This encrypted bundle has NOT been uploaded to B2 or Dropbox.
 
 ## Provider roles
 
 ### Backblaze B2
-Use the existing private `palapa-devstudio-vault` bucket for immutable encrypted source snapshots, manifests, and later private build artifacts only after all gates pass. Do not create another bucket. Do not reuse the AsetTrack production B2 bucket or production Worker. The current bucket's existence and smoke test do not prove the current application-key scope, spending caps/alerts, Class D transaction exposure, or remaining free allowance.
+Use the existing private `palapa-devstudio-vault` bucket for immutable encrypted source snapshots, manifests, and later private build artifacts only after all gates pass. Do not create another bucket. Do not reuse the AsetTrack production B2 bucket or production Worker. The bucket's existence and smoke test do not prove current account caps. The owner-controlled credential session validated authentication, bucket ID/name, prefix `source-transfer/`, and list/read/write. A stricter least-privilege check then found `deleteFiles=true`; the key therefore FAILS the no-delete requirement. Do not upload until a replacement key has only listFiles/readFiles/writeFiles, no deleteFiles, and no listAllBucketNames.
 
 ### Dropbox
 Use the existing `/DevStudio-Backups` folder only for an independently downloaded and checksum-verified backup copy. The folder is empty. Current plan and remaining free quota are not available from the connected integration and must be checked by the owner before upload. Do not recreate the folder, touch `/AsetTrack-Backups`, start a trial, or upgrade.
 
 ## Current blockers — do not bypass
 
-1. B2 application credentials are being repaired separately. Do not inspect, overwrite, or replace the credential file while that repair is underway. After repair, verify key scope and bucket identity without exposing secret values.
-2. Owner must verify B2 free allowance, spending caps/alerts, billing/payment controls, and Class D transaction exposure. If any step requires a payment method, billing activation, or paid tier, stop.
-3. Owner must verify Dropbox Basic/free plan and available quota. If insufficient or payment is requested, stop.
-4. Create a new paired snapshot only after the authoritative Website dirty tree has been preserved and both source identities/file manifests are frozen. Upload only after the provider gates pass.
-5. Download each uploaded archive independently and compare exact SHA-256 and size; restore both into new empty directories. Do not overwrite authoritative source.
+1. The current B2 key authenticates and is bucket/prefix restricted, but it includes `deleteFiles`; this fails the no-delete gate. Create a new key restricted to the exact bucket and `source-transfer/` prefix with only listFiles/readFiles/writeFiles; no deleteFiles and no listAllBucketNames. Do not expose key values or store them in this repository.
+2. Last recorded B2 account check (2026-12-15): 10 GB storage allowance, 141 MB observed usage, storage/download spending caps at $0.00, download usage 0/1 GB; Class D was not confirmed. The current migration calls use Class A/B/C operations (published free); retain the zero caps and stop if any payment/billing is requested.
+3. Dropbox `/DevStudio-Backups` was empty at last audit; last recorded Basic quota was approximately 1.9 GB free. Do not recheck unless the upload fails or the plan changes.
+4. The current encrypted source bundle is already frozen and verified against both current source trees; do not regenerate it unless a source tree changes.
+5. After the replacement key passes strict scope preflight, upload only the encrypted bundle via Native API v4, download by file ID, and compare exact SHA-256/size. Then restore into a new empty directory. Dropbox remains a separate pending copy.
 
 ## Operating rules
 
@@ -32,7 +32,7 @@ Use the existing `/DevStudio-Backups` folder only for an independently downloade
 - GitHub Actions artifacts are temporary CI outputs only, not authoritative source storage or independent backup.
 - A backup is verified only after provider read-back and checksum match; a second destination counts only after a separate successful download/hash/restore check.
 - Keep the existing local `CURRENT-20261214` restore point intact. Do not replace the current verified pointer until a newer paired backup passes all checks.
-- No source payload upload, billing activation, paid plan, payment method, or production resource change is authorized by this decision.
+- The user authorized the source-migration sequence on 2026-12-16. This authorizes the verified encrypted source transfer after the stated gates pass; it does NOT authorize billing activation, a payment method, a paid plan, or production resource changes.
 
 ## Superseded statements
 
@@ -48,4 +48,16 @@ Do not add Google Drive as another source store or backup at this stage. The cho
 
 ## B2 free-tier guardrail
 
-Backblaze currently advertises the first 10 GB of B2 storage free, free egress up to 3x average monthly stored data, and free Class A/B/C transactions; Class D has a daily free allowance and then a charge. This does not mean unlimited free storage or a guaranteed zero-cost account. Before source upload, verify the account's actual plan, billing/payment state, bucket/key scope, caps/alerts and transaction exposure. If any payment method, billing activation, paid tier, or non-zero charge is required, stop. Do not treat B2 as an unconditional free service.
+Backblaze currently advertises the first 10 GB of B2 storage free, free egress up to 3x average monthly stored data, and free Class A/B/C transactions; Class D has a daily free allowance and then a charge. This does not mean unlimited free storage or a guaranteed zero-cost account. Before source upload, use the last recorded free-tier/account-cap evidence and re-check only if the account plan or usage has changed; enforce the exact bucket/prefix and no-delete key scope. If any payment method, billing activation, paid tier, or non-zero charge is required, stop. Do not treat B2 as an unconditional free service.
+
+## 2026-12-16 execution update — current authority
+
+This addendum supersedes earlier statements that the source-transfer decision was not authorized. The user authorized the staged source-migration sequence on 2026-12-16. That authorization does not permit billing activation, a payment method, paid services, production changes, or bypassing integrity/security gates.
+
+- The current encrypted migration bundle is locally authenticated and verified: AES-256-GCM with scrypt; authenticated tag PASS; 3,506,531 bytes; SHA-256 `0eb912f0d9a4a2ae5be4033bfcfca7459dd9f6e0430679f46a277c6fd8caafd3`. The decrypted ZIP, manifest and per-file hashes match the current source trees. Android: 92 sanitized files, package `com.palapa.toserba.group`, version 2.1.1/code 39. Website: 59 sanitized files, HEAD `76170edf4eee61141457a2133207084329273142`. No plaintext archive remains.
+- The separate paired local restore point `CURRENT-20261214` remains 163 files (104 Android + 59 Website). Its count differs intentionally because the encrypted migration bundle excludes generated and sensitive/local-only files.
+- The current B2 key authenticates and is restricted to the intended bucket and `source-transfer/` prefix with list/read/write, but strict scope inspection found `deleteFiles=true`. It fails the no-delete least-privilege gate. Do not upload until a replacement key has only `listFiles`, `readFiles`, `writeFiles`, and neither `deleteFiles` nor `listAllBucketNames`. No credential values belong in this repository.
+- The local B2 helper scripts now use Native API v4, pin the encrypted bundle size/SHA-256, refuse an existing target object version, and verify a downloaded read-back by full SHA-256. They are local transfer helpers and have not been run against B2. The previous S3-compatible `AccessDenied/not entitled` attempt is not treated as a successful upload.
+- Last recorded B2 account check (2026-12-15): 10 GB storage allowance, 141 MB observed usage, storage/download spending caps $0.00, download usage 0/1 GB; Class D was not confirmed. The planned upload/read-back uses Native API Class A/B/C operations only. Treat these figures as last-known, not a live guarantee; stop if billing/payment is required.
+- Dropbox `/DevStudio-Backups` was last listed empty. Last recorded Dropbox Basic quota (2026-12-15) was about 1.9 GB free; do not repeat quota checks without a concrete reason. No encrypted bundle has been uploaded to Dropbox.
+- Current state: source bundle verified locally; B2 upload blocked only by the key's delete capability; Dropbox independent copy still pending. Preserve the local paired restore point until B2 and Dropbox copies are independently downloaded, hash-verified and restored to clean destinations.

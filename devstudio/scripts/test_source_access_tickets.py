@@ -153,11 +153,16 @@ def main():
         ("7" * 64, "a" * 64, "b" * 64, "a" * 40, FUTURE),
         "build ticket for unrelated job",
     )
+    db.execute(
+        """INSERT INTO jobs
+           (job_id,project_id,revision_id,environment_id,target,status,requested_by)
+           VALUES('job-queued','p1','rev-1','stage','website','queued','operator')"""
+    )
     rejected(db,
         """INSERT INTO source_access_tickets
            (ticket_id,ticket_sha256,ticket_kind,claim_id,job_id,project_id,revision_id,target,
             source_sha256,manifest_sha256,repository_id,workflow_sha,run_id,run_attempt,expires_at)
-           VALUES('artifact-before-running',?,'artifact-upload','claim-1','job-1','p1','rev-1','website',
+           VALUES('artifact-before-running',?,'artifact-upload','claim-1','job-queued','p1','rev-1','website',
             ?,?,'1488826638',?,'100000000006',1,?)""",
         ("8" * 64, "a" * 64, "b" * 64, "a" * 40, FUTURE),
         "artifact ticket before staging job is running",

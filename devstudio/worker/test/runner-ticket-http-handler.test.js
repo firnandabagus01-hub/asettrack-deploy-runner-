@@ -41,7 +41,7 @@ const envBase = {
   API_RATE_LIMITER: { limit: async () => ({ success: true }) }
 };
 
-function mockDb({ claim, ticketRow } = {}) {
+function mockDb({ claim, ticketRow, jobRow } = {}) {
   const calls = [];
   const db = {
     calls,
@@ -52,6 +52,7 @@ function mockDb({ claim, ticketRow } = {}) {
             first: async () => {
               calls.push({ kind: "first", sql, params });
               if (sql.includes("FROM source_intake_claims c INNER JOIN revisions r")) return claim || null;
+              if (sql.includes("FROM jobs j INNER JOIN environments e")) return jobRow || null;
               if (sql.includes("FROM source_access_tickets t INNER JOIN source_intake_claims c")) return ticketRow || null;
               return null;
             },
@@ -63,7 +64,7 @@ function mockDb({ claim, ticketRow } = {}) {
         }
       };
     },
-    batch: async () => []
+    batch: async statements => { calls.push({kind:"batch",statements}); return statements.map(() => ({success:true,meta:{changes:1}})); }
   };
   return db;
 }
@@ -232,4 +233,51 @@ test("source ticket endpoint rejects malformed opaque ticket length", async () =
     request: bundleRequest("too-short"), env: { ...envBase, DB: mockDb() }, ownerActivationRequired: false
   });
   assert.equal(response.status, 401);
+});
+
+test("build-download atomically starts only the matching queued staging job and issues its ticket", async () => {
+  const claim = {
+    claim_id: claimId, project_id: "p1", revision_id: "rev-1", target: "android-group",
+    source_sha256: sourceSha, manifest_sha256: manifestSha,
+    storage_status: "stored", verification_id: "verification-1",
+    source_object_key: "devstudio/source/asettrack/source.zip",
+    manifest_object_key: "devstudio/source/asettrack/manifest.json"
+  };
+  const jobRow = {job_id:"22222222-2222-4222-8222-222222222222",project_id:"p1",
+    revision_id:"rev-1",target:"android-group",status:"queued",runner_run_id:null,
+    environment_name:"staging"};
+  const DB = mockDb({claim,jobRow});
+  const response = await handleRunnerTicketRequest({
+    request: ticketRequest({claim_id:claimId,job_id:jobRow.job_id,ticket_kind:"build-download"}),
+    env:{...envBase,DB},ownerActivationRequired:false,
+    verifyOidc:async()=>({ok:true,value:claims})
+  });
+  assert.equal(response.status,201);
+  assert.equal((await response.json()).ticket_kind,"build-download");
+  const batch=DB.calls.find(call=>call.kind==="batch");
+  assert.equal(batch.statements.length,3);
+  assert.match(batch.statements[0].sql,/UPDATE jobs SET status='running',runner_run_id=/);
+  assert.match(batch.statements[1].sql,/INSERT INTO source_access_tickets/);
+  assert.match(batch.statements[2].sql,/job.runner.started/);
+});
+
+test("artifact-upload ticket is refused unless the job is already owned by this exact run", async () => {
+  const claim = {
+    claim_id: claimId, project_id: "p1", revision_id: "rev-1", target: "website",
+    source_sha256: sourceSha, manifest_sha256: manifestSha,
+    storage_status: "stored", verification_id: "verification-1",
+    source_object_key: "devstudio/source/asettrack/source.zip",
+    manifest_object_key: "devstudio/source/asettrack/manifest.json"
+  };
+  const jobRow = {job_id:"33333333-3333-4333-8333-333333333333",project_id:"p1",
+    revision_id:"rev-1",target:"website",status:"running",runner_run_id:"49600000002",
+    environment_name:"staging"};
+  const DB=mockDb({claim,jobRow});
+  const response=await handleRunnerTicketRequest({
+    request:ticketRequest({claim_id:claimId,job_id:jobRow.job_id,ticket_kind:"artifact-upload"}),
+    env:{...envBase,DB},ownerActivationRequired:false,
+    verifyOidc:async()=>({ok:true,value:claims})
+  });
+  assert.equal(response.status,409);
+  assert.equal(DB.calls.filter(call=>call.kind==="run").length,0);
 });

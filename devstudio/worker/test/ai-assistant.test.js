@@ -11,7 +11,7 @@ function request(body, overrides = {}) {
   });
 }
 const payload = { task: "general", question: "Jelaskan fungsi ini", code: "const x = 1;",
-  history: [] };
+  history: [], consent: true };
 const edgeLimiter = { limit: async () => ({ success: true }) };
 test("AI endpoint requires same-origin and CSRF", async () => {
   const response = await handleAiChat(request(payload, { origin: "https://evil.example" }),
@@ -35,6 +35,20 @@ test("AI endpoint sends only user-selected content and returns model response", 
   assert.equal(calledModel, "@cf/google/gemma-4-26b-a4b-it");
   assert.match(calledMessages.at(-1).content, /const x = 1;/);
 });
+test("AI endpoint requires an explicit per-request consent flag before model execution", async () => {
+  let modelCalled = false;
+  const { consent, ...withoutConsent } = payload;
+  for (const body of [withoutConsent, { ...payload, consent: false }]) {
+    const response = await handleAiChat(request(body), { ...session, uid: "consent-required-user" },
+      { AI_ENABLED: "true", API_RATE_LIMITER: edgeLimiter, AI: { run: async () => {
+        modelCalled = true; return { response: "must not run" };
+      } } }, origin);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, "invalid_request");
+  }
+  assert.equal(modelCalled, false);
+});
+
 test("AI endpoint rejects oversized and malformed requests", async () => {
   const oversized = await handleAiChat(request({ ...payload, code: "x".repeat(9001) }),
     { ...session, uid: "oversized-user" }, { AI_ENABLED: "true", API_RATE_LIMITER: edgeLimiter, AI: { run: async () => ({ response: "no" }) } }, origin);

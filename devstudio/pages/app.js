@@ -222,7 +222,7 @@ $("ai-form").addEventListener("submit",async event=>{
   if(!$("ai-conversation").querySelector(".ai-message"))$("ai-conversation").replaceChildren();
   renderAiMessage("user",question+(code?"\\n\\n[Kode/log terpilih dikirim]":""));
   try{
-    const result=await apiPost("/api/v1/ai/chat",{task:"general",question,code,history:aiHistory.slice(-6)});
+    const result=await apiPost("/api/v1/ai/chat",{task:"general",question,code,history:aiHistory.slice(-6),consent:true});
     const answer=String(result.answer||"Model tidak mengembalikan jawaban.");
     aiHistory.push({role:"user",content:question+(code?"\\n\\nKode/log terpilih:\\n"+code:"")},{role:"assistant",content:answer});
     renderAiMessage("assistant",answer);

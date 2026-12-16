@@ -55,6 +55,22 @@ function cookie(name, value, maxAge) {
 function clearCookie() { return cookie(SESSION_COOKIE, "", 0); }
 function sameOrigin(request, origin) { return request.headers.get("origin") === origin; }
 
+function getConfigFailureReason(env) {
+  const originValue = String(env.APP_ORIGIN || "").trim();
+  try {
+    const parsed = new URL(originValue);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.pathname !== "/" ||
+        parsed.search || parsed.hash || !parsed.hostname.endsWith(".workers.dev")) return "app_origin_invalid";
+  } catch { return "app_origin_invalid"; }
+  const projectId = String(env.FIREBASE_PROJECT_ID || "").trim();
+  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId)) return "firebase_project_id_invalid";
+  if (!String(env.FIREBASE_API_KEY || "").trim()) return "firebase_api_key_missing";
+  if (!String(env.FIREBASE_AUTH_DOMAIN || "").trim()) return "firebase_auth_domain_missing";
+  if (!String(env.FIREBASE_APP_ID || "").trim()) return "firebase_app_id_missing";
+  if (String(env.SESSION_SECRET || "").length < 32) return "session_secret_missing_or_too_short";
+  return "worker_config_invalid";
+}
+
 function getConfig(env) {
   const originValue = String(env.APP_ORIGIN || "").trim();
   let origin;
@@ -627,9 +643,18 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const config = getConfig(env);
+    const isOwnerAuthPath = request.method === "POST" &&
+      /^\/auth\/(login|resend-verification|password-reset|change-email)$/.test(url.pathname);
     if (request.method === "GET" && url.pathname === "/health")
       return json({ service: "palapa-devstudio-api", status: "locked" });
-    if (!config || url.origin !== config.origin || !env.ASSETS) return unavailable();
+    if (!config || url.origin !== config.origin || !env.ASSETS) {
+      if (isOwnerAuthPath) {
+        const reason = !config ? getConfigFailureReason(env)
+          : url.origin !== config.origin ? "request_origin_mismatch" : "assets_binding_missing";
+        console.warn("[DevStudio auth diagnostic]", JSON.stringify({ stage: "worker_config", reason }));
+      }
+      return unavailable();
+    }
     if (request.method === "GET" && url.pathname === "/login") return handleLogin(request, env, config);
     if (request.method === "POST" && url.pathname === "/session") {
       try { return await createSession(request, config); } catch { return unavailable(); }
@@ -637,7 +662,12 @@ export default {
     const ownerAuthMatch = url.pathname.match(/^\/auth\/(login|resend-verification|password-reset|change-email)$/);
     if (request.method === "POST" && ownerAuthMatch) {
       try { return await handleOwnerAuthRequest({ request, env, config, action: ownerAuthMatch[1], createSession }); }
-      catch { return unavailable(); }
+      catch {
+        console.warn("[DevStudio auth diagnostic]", JSON.stringify({
+          stage: "owner_auth", reason: "owner_auth_handler_unhandled"
+        }));
+        return unavailable();
+      }
     }
     if (url.pathname === "/logout") {
       if (request.method !== "POST") return forbidden();

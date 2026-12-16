@@ -34,7 +34,7 @@ function configured(env) {
       .every(key => typeof env[key] === "string" && env[key].length > 0);
 }
 function ticket(request) {
-  const match = (request.headers.get("authorization") || "").match(/^Bearer ([A-Za-z0-9_-]{43})$/);
+  const match = (request.headers.get("x-runner-ticket") || "").match(/^([A-Za-z0-9_-]{43})$/);
   return match?.[1] || null;
 }
 async function readBounded(request) {

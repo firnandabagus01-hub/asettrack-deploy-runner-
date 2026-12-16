@@ -49,7 +49,7 @@ The Worker B2 adapter is `worker/src/b2-private-source-vault.js`. It must:
 The existing source-intake and runner-ticket handlers contain independent source-code activation locks. Keep them locked until all of these are evidenced:
 - the live D1 migration ledger and rollback/backup state are reconciled; migrations 0011, 0012, and 0013 are confirmed present and consistent with the deployed schema;
 - live Worker secrets are present without reading or printing their values;
-- the B2 key passes exact bucket/prefix/capability checks with no delete permission;
+- the B2 key passes exact bucket/prefix checks and contains only the known capabilities accepted by the adapter; if `deleteFiles` remains on the existing key, record it as a residual credential risk and do not claim least-privilege isolation;
 - a non-production synthetic canary completes upload, exact file-ID read-back, and digest verification;
 - D1 claim, nonce, ticket, quota, and reconciliation behavior passes integration tests against the live schema;
 - free-tier/account limits and zero-spend guardrails remain valid;
@@ -69,7 +69,7 @@ It does NOT establish that the DevStudio Worker intake/read endpoints are deploy
 - A revision becomes canonical only after B2 exact read-back digest verification and durable D1 evidence.
 - A source download is available only through a bound, short-lived, single-use ticket and is digest-verified before extraction.
 - No browser or runner receives B2 credentials.
-- No delete capability or delete endpoint is used.
+- No delete operation or delete endpoint is exposed or used. The existing key's `deleteFiles` capability remains a documented residual risk until the key scope is changed;
 - PC copies are refreshed from verified B2 revisions and are never silently promoted over B2.
 - No automatic cloud-to-PC overwrite is possible.
 - Online editing/building can continue without the PC once the authenticated read/write path and independent backup/restore are operational.

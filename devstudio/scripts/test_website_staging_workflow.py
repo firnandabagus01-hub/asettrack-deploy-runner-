@@ -18,6 +18,8 @@ required = {
     "private source ticket retrieval": "/internal/runner/source-bundle",
     "immutable source verifier": "devstudio/scripts/verify_source_bundle.py",
     "npm lifecycle scripts disabled on host": "npm ci --ignore-scripts",
+    "project npm credentials quarantined": 'mv "$work/source/.npmrc" "$work/project.npmrc.private"',
+    "host npm environment scrubbed": 'env -i PATH="$PATH"',
     "pinned Node sandbox image": "node@sha256:7d44e1134e45410e9d513b5b0ca605e0d5b2140eee40fcf77e85f3dded87e4ce",
     "network-isolated build": "--network=none",
     "read-only sandbox root": "--read-only",

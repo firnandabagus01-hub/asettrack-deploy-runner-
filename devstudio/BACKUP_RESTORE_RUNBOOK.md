@@ -1,6 +1,6 @@
 # PALAPA DevStudio — Backup and Restore Runbook
 
-Status: implementation in progress. The local paired-source snapshot and its extracted archives have passed byte-for-byte verification. The encrypted Dropbox bundle has passed an independent download/read-back SHA-256 comparison. End-to-end decryption/restore of that encrypted bundle and live B2 vault access remain blocked and are not claimed as complete.
+Status: archive-level backup and restore acceptance PASS as of 2026-12-16. The owner reports successful encrypted B2 upload and exact download/read-back match, SHA-256 MATCH, HMAC MATCH, authenticated decryption PASS, and clean restore extraction (Android 125 files; Website 178 files). Original local source folders remain intact. This acceptance does not certify the DevStudio online restore UI, cloud-authoritative migration, or PC-independent builds.
 
 ## Storage roles
 - Primary: private Backblaze B2 bucket `palapa-devstudio-vault`.
@@ -46,8 +46,7 @@ After a source migration is approved, maintain one clearly identified `CURRENT-V
 - Local paired snapshot manifest verification: PASS (163 source files; zero missing or changed files against the recorded manifest).
 - Local archive restore: PASS (Android 104 files and website 59 files extracted to separate empty temporary directories; archive SHA-256, file counts, every extracted file size/hash, and ZIP path safety all matched).
 - Dropbox encrypted-bundle read-back: PASS (3,506,531 bytes downloaded from Dropbox; raw SHA-256 matched the pre-upload local bundle exactly).
-- Encrypted-bundle decryption and restore: NOT YET TESTED; pending completion of the separately managed decryption credential repair. Do not access or modify that credential file from this workflow.
-- B2 source-object upload/download round trip through the DevStudio Worker: BLOCKED. The currently available application key does not meet the Worker's exact least-privilege prefix/capability contract. Do not bypass validation or create/replace a B2 application key without explicit authorization.
+- Encrypted B2 bundle read-back and restore: PASS per owner-provided evidence recorded in the 2026-12-16 acceptance section below. The B2 transfer path used for this owner-reported result is not independently certified here as the DevStudio Worker's authenticated online restore workflow.
 - Cross-provider B2/Dropbox byte comparison: NOT YET TESTED.
 - Corrupted or truncated copy rejection: covered by automated verifier tests; live provider corruption drill not performed.
 - Wrong project/revision manifest rejection: covered by automated verifier tests; live provider rejection drill not performed.

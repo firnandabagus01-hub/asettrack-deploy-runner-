@@ -38,6 +38,34 @@ test("accepts the existing devstudio/source key while exposing no delete operati
   assert.equal("hideFile" in vault, false);
 });
 
+test("probes only the fixed B2 bucket and source prefix without exposing object names", async () => {
+  let listRequest = null;
+  const vault = await createB2PrivateSourceVault({
+    applicationKeyId: "test-key-id",
+    applicationKey: "test-key",
+    expectedBucketId: bucketId,
+    expectedBucketName: bucketName,
+    fetchImpl: async (input, init = {}) => {
+      const url = String(input);
+      if (url.includes("b2_authorize_account")) return authResponse();
+      if (url.includes("b2_list_file_names")) {
+        listRequest = JSON.parse(init.body);
+        return new Response(JSON.stringify({ files: [{ fileName: "private-name-hidden", fileId: "hidden" }] }), {
+          status: 200, headers: { "content-type": "application/json" }
+        });
+      }
+      throw new Error("probe_must_not_read_or_mutate_objects");
+    }
+  });
+
+  assert.deepEqual(await vault.probe(), { connected: true, prefixScoped: true });
+  assert.deepEqual(listRequest, {
+    bucketId, prefix: "devstudio/source/", maxFileCount: 1
+  });
+  assert.equal("delete" in vault, false);
+  assert.equal("hideFile" in vault, false);
+});
+
 test("rejects a prefix other than the existing devstudio/source scope", async () => {
   let fetchCalled = false;
   await assert.rejects(

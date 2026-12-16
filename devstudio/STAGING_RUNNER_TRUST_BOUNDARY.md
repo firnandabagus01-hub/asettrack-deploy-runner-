@@ -21,6 +21,21 @@ Status: design locked; a strict Worker-compatible GitHub OIDC verifier, candidat
 7. After a successful build, the host requests a separate five-minute `artifact-upload` ticket for the same run-owned job, hashes the resulting staging output, and submits only artifact bytes, that ticket, exact MIME, length, and SHA-256 to the Worker. Job/revision identity is derived from D1 and OIDC. No GitHub Actions artifact, cache, release, or repository stores source or build output.
 8. The Worker atomically consumes the upload ticket, records the immutable B2 object key and digest, transitions the exact run-owned staging job to succeeded, and appends audit evidence. If build or upload fails, the runner uses its separate `job-failure` ticket; failure reporting does not depend on artifact-vault credentials. The runner deletes temporary source, output, and ticket material on completion.
 
+## Pinned website staging workflow identity
+
+The website-only manual workflow is `.github/workflows/devstudio-staging.yml` and was added in commit `de15cd4ca9099039209aca8440685b167c95376e`. The Worker OIDC allow-list must match these exact values before any staging activation:
+
+- `DEVSTUDIO_STAGING_WORKFLOW_REF=.github/workflows/devstudio-staging.yml@refs/heads/main`
+- `DEVSTUDIO_STAGING_WORKFLOW_SHA=de15cd4ca9099039209aca8440685b167c95376e`
+- `DEVSTUDIO_OIDC_AUDIENCE=palapa-devstudio-staging`
+- GitHub Actions environment: `staging`
+- Event: `workflow_dispatch`
+- Repository variable `DEVSTUDIO_STAGING_BUILD_ENABLED`: remains unset/false.
+
+The website sandbox uses the official `node:22.24.0-bookworm-slim` linux/amd64 image pinned as `node@sha256:7d44e1134e45410e9d513b5b0ca605e0d5b2140eee40fcf77e85f3dded87e4ce`. The workflow is manual-only and its default-off gate has not been enabled. No Worker environment variable has been changed or deployed.
+
+Android Group remains outside this workflow. Do not point the website workflow at an Android job; a separate isolated Gradle dependency-resolution design and workflow are required.
+
 ## Required workflow controls
 
 - Trigger: workflow_dispatch only, after a DevStudio job is queued. No push, pull_request, tag, schedule, or release trigger may start a source build.

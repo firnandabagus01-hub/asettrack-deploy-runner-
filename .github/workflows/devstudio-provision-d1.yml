@@ -107,18 +107,35 @@ jobs:
           database_id = "$D1_DATABASE_ID"
           migrations_dir = "../schema"
           EOF
-          npx --yes wrangler@4.173.1 d1 migrations apply palapa-devstudio-meta --remote --config "$config"
           expected_migrations="$(find ../schema -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort)"
           expected_count="$(printf '%s\n' "$expected_migrations" | sed '/^$/d' | wc -l | tr -d ' ')"
           test "$expected_count" -gt 0 || { echo "::error::No migration files found in the checked-out schema."; exit 1; }
-          migration_check="$(npx --yes wrangler@4.173.1 d1 execute palapa-devstudio-meta --remote --config "$config" --command "SELECT name FROM d1_migrations ORDER BY name" --json)"
-          applied_migrations="$(jq -r '.. | objects | .results? // empty | .[]? | .name? // empty' <<< "$migration_check" | sort)"
-          if ! diff -u <(printf '%s\n' "$expected_migrations") <(printf '%s\n' "$applied_migrations"); then
-            echo "::error::Remote D1 migration ledger does not exactly match the ordered schema files in this immutable revision. Stop for manual reconciliation; do not continue to Worker deployment."
-            exit 1
+
+          # Reconcile the existing ledger BEFORE applying anything. Existing rows
+          # must be an exact prefix of this immutable revision's ordered schema.
+          table_check="$(npx --yes wrangler@4.173.1 d1 execute palapa-devstudio-meta --remote --config "$config" --command "SELECT name FROM sqlite_master WHERE type='table' AND name='d1_migrations'" --json)"
+          ledger_table="$(jq -r '.. | objects | .results? // empty | .[]? | select(.name == "d1_migrations") | .name' <<< "$table_check" | head -n1)"
+          applied_migrations=""
+          if [ -n "$ledger_table" ]; then
+            migration_check="$(npx --yes wrangler@4.173.1 d1 execute palapa-devstudio-meta --remote --config "$config" --command "SELECT name FROM d1_migrations ORDER BY name" --json)"
+            applied_migrations="$(jq -r '.. | objects | .results? // empty | .[]? | .name? // empty' <<< "$migration_check" | sort)"
           fi
           applied_count="$(printf '%s\n' "$applied_migrations" | sed '/^$/d' | wc -l | tr -d ' ')"
-          echo "Verified exact D1 migration ledger: $applied_count/$expected_count migrations."
+          expected_prefix="$(printf '%s\n' "$expected_migrations" | head -n "$applied_count")"
+          if ! diff -u <(printf '%s\n' "$expected_prefix") <(printf '%s\n' "$applied_migrations"); then
+            echo "::error::Remote D1 migration history is not a prefix of this immutable schema. No migration was applied; stop for manual reconciliation."
+            exit 1
+          fi
+
+          npx --yes wrangler@4.173.1 d1 migrations apply palapa-devstudio-meta --remote --config "$config"
+          final_check="$(npx --yes wrangler@4.173.1 d1 execute palapa-devstudio-meta --remote --config "$config" --command "SELECT name FROM d1_migrations ORDER BY name" --json)"
+          final_migrations="$(jq -r '.. | objects | .results? // empty | .[]? | .name? // empty' <<< "$final_check" | sort)"
+          if ! diff -u <(printf '%s\n' "$expected_migrations") <(printf '%s\n' "$final_migrations"); then
+            echo "::error::Remote D1 migration ledger does not exactly match the schema files after migration. Stop for manual reconciliation; do not continue."
+            exit 1
+          fi
+          final_count="$(printf '%s\n' "$final_migrations" | sed '/^$/d' | wc -l | tr -d ' ')"
+          echo "Verified exact D1 migration ledger: $final_count/$expected_count migrations."
           npx --yes wrangler@4.173.1 d1 migrations list palapa-devstudio-meta --remote --config "$config"
 
       - name: Persist the non-secret D1 ID in the dedicated Worker config

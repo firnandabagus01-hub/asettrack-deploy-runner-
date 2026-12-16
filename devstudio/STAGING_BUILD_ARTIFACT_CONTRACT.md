@@ -38,7 +38,7 @@ The upload request carries no caller-controlled identity envelope. It sends the 
 ## Build target policy
 
 - Website: produce a staging build only; no Firebase deploy, Hosting upload, secrets, or production config.
-- Android: produce only the Group release target with application ID `com.palapa.toserba.group`; no debug, staging, or alternate package. Build signing is a separate owner-controlled step and must not expose signing material to source build scripts. If signing cannot be safely separated, return an unsigned staging APK and do not publish it as an installable release.
+- Android: produce only the Group release target with application ID `com.palapa.toserba.group`; no debug, staging, or alternate package. Build signing is a separate owner-controlled step and must not expose signing material to source build scripts. Android's offline dependency and sandbox design is specified in `ANDROID_GROUP_STAGING_ISOLATION.md`. No Android workflow is allowed until the exact-revision dependency capsule and independently verified sandbox image exist. If signing cannot be safely separated, return an unsigned staging APK and do not publish it as an installable release.
 - The verifier's existing 9-column import-template and package-ID checks remain mandatory. Build success does not replace source verification.
 
 ## Blocking prerequisites before implementation can be safely activated
@@ -47,7 +47,7 @@ The upload request carries no caller-controlled identity envelope. It sends the 
 2. Provision and verify a private artifact-vault bucket/key on the free tier, with no billing/payment prompt, and exact `devstudio/artifacts/` prefix scope. Do not ask the owner to paste secrets into chat.
 3. Select and pin independently verified build sandbox images by immutable digest for both Website and Android Group. Do not invent image digests or use floating tags.
 4. Implement and test the artifact-upload Worker route, ticket admission/consumption, failure callback, immutable object naming, idempotent read-back, D1 atomic job completion, and audit events. The route and synthetic tests are merged; staging admission now atomically moves a queued job to running and binds it to the exact OIDC run.
-5. Website staging workflow is implemented in `.github/workflows/devstudio-staging.yml`: npm acquisition is script-disabled on the host and lint/test/build run in a digest-pinned, no-network container. Android Group still requires an isolated Gradle dependency-resolution design before its workflow can be added.
+5. Website staging workflow is implemented in `.github/workflows/devstudio-staging.yml`. Android Group's offline dependency capsule, image verification, and workflow remain blocked by the fail-closed readiness gate in `ANDROID_GROUP_STAGING_ISOLATION.md`.
 6. Run synthetic end-to-end tests against isolated test resources before owner activation.
 7. Keep `OWNER_ACTIVATION_REQUIRED` hard-locked and all operational flags disabled until the owner explicitly authorizes the separate activation/deployment step.
 

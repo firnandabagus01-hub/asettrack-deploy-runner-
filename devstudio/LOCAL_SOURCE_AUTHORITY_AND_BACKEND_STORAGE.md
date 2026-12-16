@@ -4,7 +4,7 @@ Status: architecture decision confirmed by owner on 2026-12-16. Backblaze B2 is 
 
 ## 1. Authority boundary
 
-- Backblaze B2 bucket `palapa-devstudio-vault`, prefix `devstudio/source/`, is the intended authoritative repository for approved Android and Website source revisions.
+- Backblaze B2 bucket `palapa-devstudio-vault`, prefix `source-transfer/`, is the intended authoritative repository for approved Android and Website source revisions.
 - The PC's Android and Website working folders are local backup/working copies, not the authority. They must be kept recoverable, but a local edit is not canonical until submitted to DevStudio and committed as a verified B2 revision.
 - Dropbox `/DevStudio-Backups` is an independent encrypted backup destination.
 - GitHub stores DevStudio control-plane code, schemas, tests, workflows, and verification evidence only. It must never receive AsetTrack source archives or plaintext source.
@@ -17,8 +17,8 @@ The Cloudflare Worker is the only component allowed to communicate with B2. Brow
 
 The Worker B2 adapter is `worker/src/b2-private-source-vault.js`. It must:
 - authenticate server-side using Worker secrets;
-- validate exact bucket ID/name and `devstudio/source/` prefix;
-- accept exactly `listFiles`, `readFiles`, and `writeFiles`; reject delete and every extra capability;
+- validate exact bucket ID/name and `source-transfer/` prefix;
+- require `listFiles`, `readFiles`, and `writeFiles`; tolerate only the existing key's known `deleteFiles` capability for compatibility, but never expose or call delete. This remains a residual credential risk, not least privilege.
 - generate object names server-side and reject traversal/unsafe names;
 - enforce the 50 MiB archive and 8 KiB manifest limits;
 - verify SHA-256 before write and after provider read-back by exact B2 file ID;

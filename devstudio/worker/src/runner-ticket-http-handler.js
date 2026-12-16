@@ -168,10 +168,30 @@ export async function handleRunnerTicketRequest({
     if (body.ticket_kind === "verify-download" && claim.verification_id !== null)
       return reject("revision_already_verified", 409);
 
+    let job = null;
+    if (body.ticket_kind !== "verify-download") {
+      job = await env.DB.prepare(
+        "SELECT j.job_id,j.project_id,j.revision_id,j.target,j.status,j.runner_run_id,e.name AS environment_name " +
+        "FROM jobs j INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id " +
+        "INNER JOIN revision_verifications v ON v.project_id=j.project_id AND v.revision_id=j.revision_id " +
+        "AND v.source_sha256=? AND v.manifest_sha256=? " +
+        "WHERE j.job_id=? AND j.project_id=? AND j.revision_id=? AND j.target=?"
+      ).bind(claim.source_sha256,claim.manifest_sha256,body.job_id,
+        claim.project_id,claim.revision_id,claim.target).first();
+      if (!job || job.environment_name !== "staging")
+        return reject("staging_job_not_found",404);
+      if (body.ticket_kind === "build-download" &&
+          (job.status !== "queued" || job.runner_run_id !== null))
+        return reject("staging_job_not_queued",409);
+      if (body.ticket_kind === "artifact-upload" &&
+          (job.status !== "running" || job.runner_run_id !== claims.runId))
+        return reject("staging_job_not_owned_by_run",409);
+    }
+
     const token = randomTicket();
     const ticketHash = await sha256Hex(new TextEncoder().encode(token));
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-    const result = await env.DB.prepare(
+    const insertTicket = env.DB.prepare(
       "INSERT INTO source_access_tickets " +
       "(ticket_id,ticket_sha256,ticket_kind,claim_id,job_id,project_id,revision_id,target," +
       "source_sha256,manifest_sha256,repository_id,workflow_sha,run_id,run_attempt,expires_at) " +
@@ -181,9 +201,36 @@ export async function handleRunnerTicketRequest({
       claim.project_id, claim.revision_id, claim.target, claim.source_sha256,
       claim.manifest_sha256, claims.repositoryId, claims.workflowSha,
       claims.runId, Number(claims.runAttempt), expiresAt
-    ).run();
-    if (result?.success === false || Number(result?.meta?.changes) !== 1)
-      return reject("ticket_admission_rejected", 409);
+    );
+
+    if (body.ticket_kind === "build-download") {
+      const startedAt = new Date().toISOString();
+      const actor = "github-actions:"+claims.repositoryId+":"+claims.runId+":"+claims.runAttempt;
+      const results = await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE jobs SET status='running',runner_run_id=? WHERE job_id=? AND project_id=? " +
+          "AND revision_id=? AND target=? AND status='queued' AND runner_run_id IS NULL"
+        ).bind(claims.runId,body.job_id,claim.project_id,claim.revision_id,claim.target),
+        insertTicket,
+        env.DB.prepare(
+          "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) " +
+          "VALUES(?,?,?,?,?,?,?)"
+        ).bind("job-runner-start:"+body.job_id+":"+claims.runId+":"+claims.runAttempt,
+          actor,"job.runner.started","job",body.job_id,claim.project_id,
+          JSON.stringify({run_id:claims.runId,run_attempt:Number(claims.runAttempt),
+            target:claim.target,started_at:startedAt}))
+      ]);
+      if (!Array.isArray(results) || results.length !== 3 ||
+          results.some(item=>item?.success===false) ||
+          Number(results[0]?.meta?.changes)!==1 ||
+          Number(results[1]?.meta?.changes)!==1 ||
+          Number(results[2]?.meta?.changes)!==1)
+        return reject("staging_job_admission_conflict",409);
+    } else {
+      const result = await insertTicket.run();
+      if (result?.success === false || Number(result?.meta?.changes) !== 1)
+        return reject("ticket_admission_rejected",409);
+    }
 
     return json(201, {
       ticket: token, ticket_kind: body.ticket_kind, expires_at: expiresAt,

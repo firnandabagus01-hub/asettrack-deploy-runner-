@@ -147,6 +147,13 @@ jobs:
               raise SystemExit("Website must define lint, test, and build scripts.")
           PY
           mkdir -p "$work/npm-home" "$work/npm-cache"
+          if [ -L "$work/source/.npmrc" ]; then
+            echo "::error::Project npm configuration symlink rejected."
+            exit 1
+          fi
+          if [ -f "$work/source/.npmrc" ]; then
+            mv "$work/source/.npmrc" "$work/project.npmrc.private"
+          fi
           if ! env -i PATH="$PATH" HOME="$work/npm-home" \
             NPM_CONFIG_USERCONFIG=/dev/null NPM_CONFIG_GLOBALCONFIG=/dev/null \
             NPM_CONFIG_CACHE="$work/npm-cache" \

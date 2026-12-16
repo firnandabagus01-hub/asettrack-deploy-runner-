@@ -18,8 +18,16 @@ require("PROVISION_DEVSTUDIO_D1_FREE_ONLY" in workflow, "explicit provisioning c
 require("WORKERS_FREE_NO_BILLING_CONFIRMED" in workflow, "no-billing confirmation is missing")
 require("find ../schema -maxdepth 1 -type f -name '*.sql'" in workflow,
         "expected migration names must be derived from the checked-out schema")
+require("SELECT name FROM sqlite_master WHERE type='table' AND name='d1_migrations'" in workflow,
+        "workflow must safely detect a fresh migration ledger")
 require('SELECT name FROM d1_migrations ORDER BY name' in workflow,
         "workflow must inspect the actual remote migration names")
+require("expected_prefix=" in workflow and "not a prefix of this immutable schema" in workflow,
+        "workflow must reject divergent remote migration history before applying changes")
+require("final_check=" in workflow and "final_migrations=" in workflow,
+        "workflow must verify the exact final migration ledger after apply")
+require(workflow.index("expected_prefix=") < workflow.index("d1 migrations apply"),
+        "remote migration preflight must occur before any migration is applied")
 require(".. | objects | .results? // empty | .[]? | .name? // empty" in workflow,
         "workflow must parse exact migration ledger row names")
 require("diff -u" in workflow, "workflow must fail if remote and expected migration names differ")

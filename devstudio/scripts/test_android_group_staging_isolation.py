@@ -45,7 +45,7 @@ for forbidden in (
 
 if "offline dependency capsule" not in build_contract:
     raise SystemExit("FAIL: build contract must retain the Android dependency-capsule activation blocker")
-if "Android Group staging isolation" not in build_contract:
+if "ANDROID_GROUP_STAGING_ISOLATION.md" not in build_contract:
     raise SystemExit("FAIL: build contract must link the dedicated Android isolation contract")
 
 # The absence of an Android workflow is intentional until a verified dependency

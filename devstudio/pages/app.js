@@ -230,9 +230,18 @@ $("ai-form").addEventListener("submit",async event=>{
   }catch(error){
     const message=error.status===503?"AI belum aktif atau kuota gratis harian telah habis. Tidak ada biaya yang dialihkan.":error.status===429?"Batas penggunaan sementara tercapai. Tunggu sebentar lalu coba lagi.":error.status===403?"Sesi atau izin tidak memenuhi syarat.":error.status===413?"Permintaan terlalu besar. Kurangi panjang kode/log.":"AI tidak dapat memproses permintaan saat ini.";
     renderAiMessage("assistant",message);
-  }finally{send.disabled=false;send.textContent="Kirim pesan"}
+  }finally{
+    $("ai-consent").checked=false;
+    send.disabled=false;send.textContent="Kirim pesan";
+  }
 });
-$("ai-clear").addEventListener("click",()=>{aiHistory.length=0;$("ai-conversation").replaceChildren(element("p","live-empty","Percakapan dibersihkan. Tidak ada riwayat percakapan yang disimpan."))});
+$("ai-clear").addEventListener("click",()=>{
+  aiHistory.length=0;
+  $("ai-question").value="";
+  $("ai-code").value="";
+  $("ai-consent").checked=false;
+  $("ai-conversation").replaceChildren(element("p","live-empty","Percakapan dan materi lokal dibersihkan. Tidak ada riwayat percakapan yang disimpan."));
+});
 
 document.addEventListener("click",event=>{const item=event.target.closest("[data-page]");if(item)navigate(item.dataset.page)});
 $("menu").addEventListener("click",()=>{const open=$("sidebar").classList.toggle("open");$("scrim").classList.toggle("show",open);$("menu").setAttribute("aria-expanded",String(open))});$("scrim").addEventListener("click",closeMenu);$("logout").addEventListener("click",logout);document.addEventListener("keydown",event=>{if(event.key==="Escape")closeMenu()});window.addEventListener("hashchange",()=>{const page=location.hash.slice(1);if(titles[page])navigate(page)});loadSession();

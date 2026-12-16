@@ -52,8 +52,8 @@ This section supersedes older status statements below wherever they conflict. Ol
 - Existing Cloudflare integration tokens currently report no zones visible; that is not evidence that Workers are absent. The current connection does not expose a usable Worker/D1 account inventory or billing-plan verification.
 - Current live Worker is reachable and reports `status: locked`; `/login` returns 200, which also shows the required public Firebase config and a `SESSION_SECRET` satisfying the code's minimum-length configuration check are present (the secret value was not read). This does not verify the current Worker code revision equals main, successful Firebase sign-in, session issuance, or authenticated dashboard/API behavior. Do not call DevStudio fully operational or deploy based on health alone.
 
-### Source-of-truth and local PC findings
-- Android and Website source remain authoritative on the owner's Windows PC. The public GitHub repository remains automation/control-plane only; never commit plaintext application source, APKs, signing keys, user data or production exports.
+### Cloud-first source architecture and migration status
+- Target architecture: Android and Website source become authoritative in the private cloud vault after verified migration. PC is used for initial intake/recovery only. GitHub remains automation/control-plane only; never commit application source, signing keys, user data or production exports to a public repository.
 - Windows host SPVLT2 was online and operational during this audit (SentinelX Free host slot). The isolated DevStudio repository workspace is clean on branch `docs/devstudio-progress-checkpoint-20261215`, commit `6e53367d0abd`; it is a historical workspace branch, not canonical main.
 - A fresh read-only comparison on 2026-12-16 confirms that the local `devstudio-repo-work` snapshot is stale relative to the audited GitHub baseline: its `devstudio/worker/wrangler.toml` lacks the D1 `DB`, AI, and native `API_RATE_LIMITER` bindings present in the PR #184 source. Do not deploy from that local snapshot or treat it as the current configuration; reconcile it only through a reviewed, checksum-verified workspace refresh. This does not establish that the remote D1 database exists or that the live Worker uses this configuration.
 - The private workspace contains separate Android and Website working copies plus encrypted source-transfer tooling. Its source manifest dated 2026-12-15 records Android 92 files / 3,287,479 bytes / tree SHA-256 `0d8a112174e5b4bc8207a9f6390d14dcb62b8c47832b50a3bdccc9870e840840`; Website 59 files / 1,681,134 bytes / tree SHA-256 `da3ee605524ce1b5f63abffcfc7be4adb5813151655b9e59feb987c73afa4f56`. These are historical snapshot fingerprints, not proof that current source has not changed.
@@ -99,7 +99,7 @@ This section supersedes older status statements below wherever they conflict. Ol
 - Free services only; no billing activation, payment method, paid trial, paid model, paid runner or self-hosted runner.
 - Firebase project `palapa-devstudio` only for DevStudio; never reuse AsetTrack production Firebase `palapa-toserba`.
 - Never change AsetTrack production source, data, Worker, B2 bucket, Dropbox `/AsetTrack-Backups`, DNS, APK release or FCM configuration beyond the already merged trigger isolation.
-- Local PC Android/Website source remains the only source of truth; public GitHub stores automation, validation and release metadata only.
+- Cloud vault is the intended source of truth after migration acceptance; until then PC source is the temporary migration/recovery copy. GitHub stores automation, validation and release metadata only.
 - No Production deployment, source migration, D1 migration, source upload, APK publication or AI activation without its own verified gates and explicit owner approval.
 
 ---
@@ -143,7 +143,7 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 - [ ] Private artifact-vault bucket/key remains unprovisioned and unverified. Existing `palapa-devstudio-vault` is the source vault; do not reuse its credentials for the artifact prefix.
 - [ ] Website staging workflow remains manual-only and default-off. Do not set `DEVSTUDIO_STAGING_BUILD_ENABLED` or dispatch a job before D1, artifact-vault, OIDC, and synthetic end-to-end gates pass.
 - [ ] Android Group staging remains blocked by the dependency-capsule and sandbox-image prerequisites. Do not enable online Gradle resolution.
-- [ ] Local PC source remains sole source of truth. No source ZIP, dependency capsule, APK, or website source has been uploaded to GitHub.
+- [ ] Migrate Android and Website source to private cloud vault with inventory, SHA-256 verification, read-back and clean restore. Keep public GitHub free of application source, source ZIPs, signing keys and user data.
 - [ ] No billing/payment method, paid service, production deployment, D1 migration, source transfer, or AsetTrack production change was performed in this work.
 
 ## Phase 0 — Verify completed work
@@ -183,12 +183,12 @@ Plan documentation PR #47 was merged on 2026-12-14; resulting commit: `70812795d
 ## Phase 3 — Build Center, Code Studio, backup, and source pipeline
 - [ ] Connect dashboard status panels to verified read-only project/build metadata; do not display simulated success.
 - [ ] Define fixed build targets for Android Group and website; reject arbitrary shell commands and mutable/unverified revisions.
-- [ ] Implement reviewable patch workflow only; generated changes must never apply directly to authoritative local source.
+- [ ] Implement reviewable cloud-workspace patch workflow; approved changes create immutable cloud revisions with audit evidence and never overwrite an active revision in place.
 - [x] Define immutable source snapshot format with Android source fingerprint (Git unavailable), Website Git HEAD + dirty-state record, per-file SHA-256, archive SHA-256, and explicit secret/generated-file exclusions.
 - [ ] Verify B2 and Dropbox quotas/cost controls; run harmless cross-provider upload/download/hash comparison before source use. Dropbox quota and B2 spending controls are not exposed by connected tools.
 - [x] Verify restore to a new empty directory; both project archives extracted successfully and their restored copies passed build/test gates.
 - [ ] Simulate an interrupted/failed restore and prove it cannot overwrite the current verified source.
-- [ ] Migrate local PC source only after a clean backup is independently verified and the user approves the exact transfer.
+- [ ] Complete one-time PC-to-private-vault source migration only after clean backup, free-tier/cost gates, exact inventory and SHA-256 checks, and explicit approval of the exact transfer; then prove independent read-back/restore and PC-independent workflows.
 
 ## Phase 4 — Staging and release verification
 - [x] Website candidate snapshot: 53 unit tests PASS; lint 0 errors / 35 warnings; Vite build PASS with non-secret test placeholders; Firestore/Auth emulator 18 tests PASS; browser E2E 1 test PASS; release metadata validator PASS. Production App Check/live credentials were not used.
@@ -368,7 +368,7 @@ This section supersedes earlier pending labels where newer evidence below is ava
 ### Corrected capability map
 - Dashboard/login/security UI: implemented in source; actual deployment of the latest UI remains separately gated.
 - Dashboard metadata: authenticated read-only project/revision/job/audit views are implemented; operational write APIs and persistent event creation remain inactive.
-- Code Studio: private local editor and patch workflow exist on SPVLT2; the web dashboard editor and secure online source/revision API are not yet connected. Do not claim online IDE readiness.
+- Code Studio: private local editor and patch workflow exist on SPVLT2; the web dashboard editor and secure online source/revision API are not yet connected. Do not claim online IDE readiness or treat the local PC editor as the target workflow.
 - Build Center: manual encrypted-source workflow exists. Website build passed on the combined run; Android workflow needs PR #89 and a successful Android-only rerun. Website/Android builds are not yet launched from the dashboard.
 - Backup: B2 smoke test and combined-run encrypted upload/read-back passed. This does not clear the independent B2 spending-controls and Dropbox quota gates; Dropbox restore through the dashboard is not implemented.
 - Activity Log: read-only audit metadata view exists; operational append-only event ingestion is not active.
@@ -410,7 +410,7 @@ This section supersedes earlier pending labels where newer evidence below is ava
 - [x] Existing Worker has authenticated read-only project/revision/job/audit metadata routes and a deny-by-default API router.
 - [x] Dashboard renders read-only API metadata and truthful locked states.
 - [ ] No D1 or rate-limiter binding is present in the Worker config; `DEVSTUDIO_API_ENABLED` remains off. No source editor, patch write/review API, job dispatch/status integration, persistent append-only audit ingestion, or dashboard restore operation is active.
-- [ ] Online Code Studio requires a private source/revision storage backend and verified resource/cost limits. The current private local PC editor is not an online editor.
+- [ ] Online Code Studio requires a private cloud source/revision storage backend and verified resource/cost limits. The current private local PC editor is only a prototype and does not satisfy the cloud-first requirement.
 - [ ] Build Center dashboard still has no operational dispatch button/API; the encrypted manual workflow is a separate tested automation path.
 - [ ] Do not enable D1/API routes or deploy Worker until Cloudflare Free/no-payment status, exact Worker/account access, secret readiness, and all endpoint tests are independently verified.
 - [ ] Source backup uploads remain blocked until B2 spending controls/key scope and Dropbox free quota are verified.
@@ -419,7 +419,7 @@ This section supersedes earlier pending labels where newer evidence below is ava
 1. Finish and inspect Android run #49552550737; record exact outcome and retain the CI APK only as a one-day TEST-ONLY artifact if all package/version/signature checks pass.
 2. Continue implementation of Code Studio, Build Center, audit ingestion, and isolated restore APIs in a separate PR series, keeping all operational endpoints feature-gated and unavailable until required private storage/rate-limit bindings exist.
 3. Continue read-only Cloudflare resource/account inspection and identify whether the existing account provides the required Workers Free resources without billing. No resource creation, DNS mutation, or deployment without verified free-tier status and the relevant separate approval.
-4. Keep production source, production signing key, AsetTrack Firebase/data, production Worker, APK release publication, FCM, and authoritative local working folders unchanged.
+4. Keep production source, production signing key, AsetTrack Firebase/data, production Worker, APK release publication, FCM, and all transition/recovery copies unchanged.
 
 
 ## Android-only ephemeral build verified — 2026-12-15

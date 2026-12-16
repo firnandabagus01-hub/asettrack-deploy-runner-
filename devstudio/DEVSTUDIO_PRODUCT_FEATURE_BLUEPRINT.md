@@ -6,22 +6,22 @@ Status: implementation blueprint; not an activation or deployment authorization.
 
 ## Product goal
 
-PALAPA DevStudio is the private control room for maintaining AsetTrack Android Group and AsetTrack Website from the owner's local source, reviewing proposed changes, validating builds, maintaining independently verified backups, and controlling releases. The owner should not need to edit production files manually or repeat the same diagnostics.
+PALAPA DevStudio is the private online development workspace for maintaining AsetTrack Android Group and AsetTrack Website from a private cloud source vault, reviewing proposed changes, validating builds, maintaining independently verified backups, and controlling releases. The owner must be able to work from any internet-connected device, including Android, without keeping the PC on after initial migration.
 
 The application must present truthful live states. A visible menu, form, API handler, passing unit test, or configured binding does not mean the corresponding operation is ready.
 
 ## Non-negotiable system boundaries
 
-1. Local PC Android and Website folders are the only authoritative application source. The public GitHub repository stores DevStudio control-plane code, workflows, policies, schemas, and validation only.
+1. The private cloud vault is the target authoritative application source after verified migration. The PC is used for initial intake and emergency recovery only. The public GitHub repository stores DevStudio control-plane code, workflows, policies, schemas, and validation only.
 2. No AsetTrack application source, archives, user data, APKs, signing keys, Firebase exports, or credentials may enter the public control repository, public Actions artifacts, or public releases.
 3. No paid service, payment method, billing activation, paid trial, paid AI provider, paid fallback, or upgrade. Firebase Spark and Cloudflare Workers Free are hard limits. Stop if any provider requires billing.
 4. Use public GitHub-hosted runners only. Never use a private or self-hosted runner.
 5. Keep DevStudio isolated from AsetTrack production Firebase, Workers, Firestore, B2 bucket, Dropbox folder, and credentials.
-6. Browser Code Studio edits only a disposable workspace and creates reviewable patches. It never writes directly into authoritative local folders.
+6. Browser Code Studio edits an isolated cloud workspace and creates reviewable patches/new immutable cloud revisions. It never silently overwrites the active revision; approved changes are registered through the audited revision workflow.
 7. Build jobs accept only fixed targets and immutable verified revision IDs. No client-supplied shell commands, arbitrary scripts, or arbitrary build paths.
 8. Production remains locked. Build, staging, release-candidate review, and production publication are separate operations with separate authorization.
 9. No source transfer, backup payload upload, D1 migration, Worker deployment, staging dispatch, AI invocation, APK publication, FCM send, or production operation is authorized by this blueprint.
-10. Preserve all local dirty/untracked source files and existing backups. Never overwrite an authoritative working directory during restore.
+10. Preserve all source revisions and verified backups throughout migration. Never overwrite the active cloud revision or the only verified recovery copy during restore.
 
 ## User-facing modules and expected behavior
 

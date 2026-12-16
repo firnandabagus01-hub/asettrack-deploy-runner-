@@ -27,7 +27,7 @@ Use the existing `/DevStudio-Backups` folder only for an independently downloade
 
 ## Operating rules
 
-- Local PC Android and Website folders remain the sole source of truth. GitHub is automation/control plane only.
+- Decision: cloud-first source authority. B2 private vault is the intended primary source store for Android and Website revisions after verified migration; Dropbox is the independent backup target; DevStudio is the online workspace. The PC is needed for initial intake and emergency recovery only. Until migration/read-back/restore acceptance passes, local source remains the protected transition copy, not the permanent target architecture. GitHub is control-plane/automation only.
 - Never store credentials, signing keys, user records, Firebase exports, or production database exports in B2, Dropbox, GitHub, or chat.
 - GitHub Actions artifacts are temporary CI outputs only, not authoritative source storage or independent backup.
 - A backup is verified only after provider read-back and checksum match; a second destination counts only after a separate successful download/hash/restore check.
@@ -37,3 +37,7 @@ Use the existing `/DevStudio-Backups` folder only for an independently downloade
 ## Superseded statements
 
 Any older paragraph in this repository claiming that the B2 bucket does not exist, that no B2 smoke test has occurred, or that `/DevStudio-Backups` must be created is historical and superseded by this decision. Conversely, bucket existence does not mean the source backup has been uploaded or that a dual-provider backup is complete.
+
+## PC independence acceptance
+
+The purpose of this decision is to retire routine dependence on local PC storage. After migration, B2 private source revisions and DevStudio online workspace must support browse/edit/review/build/restore from an Android device or any browser. PC is limited to initial source intake and emergency recovery. This target is not yet achieved; do not mark migration complete until independent backups, read-back/restore, authenticated online editing and PC-independent builds pass.

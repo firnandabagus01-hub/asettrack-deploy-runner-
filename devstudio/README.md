@@ -1,6 +1,6 @@
 # Palapa DevStudio — Infrastructure Foundation
 
-This repository is an automation-only control plane. It contains no Android or Website application source. The owner's local PC remains the sole source of truth for those projects.
+This repository is the DevStudio control plane, not the permanent application-source vault. The target is private cloud storage as the authoritative Android and Website source after verified migration; the PC is a temporary intake/recovery source, not the intended permanent dependency.
 
 ## Separation of responsibilities
 - DevStudio UI/API: the dedicated Worker `palapa-devstudio` is reachable; latest owner-observed deployment version `b81a7767` is Ready. Live `/health` reports `status: locked`; `/login` responds, while fresh authenticated login/session acceptance remains unverified. The deployed source commit is not exposed by the deployment record, so do not assume it matches `main`.

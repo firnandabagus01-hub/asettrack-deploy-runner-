@@ -4,10 +4,12 @@ Last reconciled: 2026-12-16 16:47 Asia/Jakarta. This document supersedes older s
 
 ## 1. Source authority and repository
 
-- Authoritative AsetTrack Android and Website source remains on the owner's Windows PC. GitHub repository `firnandabagus01-hub/asettrack-deploy-runner-` is DevStudio/control-plane automation only; it must never become the application-source repository.
+- **Target:** cloud-first. B2 private vault is intended to hold authoritative Android and Website source revisions after migration acceptance. DevStudio is the online workspace to browse, edit, diff, review/approve, build, test, back up and manage releases from any internet-connected device, including Android. PC is intended only for initial source intake/migration and emergency recovery, not routine ongoing work.
+- **Transition status:** migration is NOT complete. Until B2 inventory/checksum/read-back/restore, independent Dropbox backup, authenticated DevStudio online editing, and PC-independent build acceptance all pass, preserve the PC source and local restore point as transition/recovery copies. Do not call the PC the permanent architecture or claim the cloud is already authoritative.
+- **GitHub:** `firnandabagus01-hub/asettrack-deploy-runner-` is the private DevStudio control-plane/automation repository, not the permanent source vault. No application source in public GitHub. Public GitHub-hosted runners only; no self-hosted/private runner.
 - Android source path: `C:\Users\Palapa\Documents\01. FIRNANDA\ASETTRACK_BARU\ANDROID\04_PRODUCTION_WORK`. Verified Group identity: `com.palapa.toserba.group`, versionName `2.1.1`, versionCode `39`. Android source is not a Git repository.
 - Website source path: `C:\Users\Palapa\Documents\01. FIRNANDA\ASETTRACK_BARU\WEBSITE\02_WORKING`. HEAD `76170edf4eee61141457a2133207084329273142`; 52 modified/untracked entries. Preserve the entire dirty tree; no reset/clean/overwrite.
-- DevStudio control repo local branch `devstudio-integrated-features-20261216`, HEAD `8c1d23ce6d5edde954566804a20d459905e3269b`, clean, three commits ahead of its remote feature branch. `origin/main` was `4531231`; branch divergence remains. Do not push/merge until reconciled and reviewed.
+- DevStudio control repo local branch `devstudio-integrated-features-20261216`, HEAD includes the local cloud-first documentation reconciliation; the working tree is being validated. The feature branch remains ahead of its remote and diverges from `main`. `origin/main` was `4531231`; branch divergence remains. Do not push/merge until reconciled and reviewed.
 
 ## 2. Backup and external storage
 
@@ -56,4 +58,4 @@ Last reconciled: 2026-12-16 16:47 Asia/Jakarta. This document supersedes older s
 
 ## 7. Non-negotiable constraints
 
-Free tiers only; no billing/payment method/paid trials. Public GitHub-hosted runners only. Local PC source remains authoritative. No secrets in chat/repository/logs. Preserve dirty Website files and all verified backups. Never apply candidate D1 migrations, deploy Worker, upload source, dispatch Staging, enable AI, publish APK/FCM, or change production without verified prerequisites and explicit approval.
+Free tiers only; no billing/payment method/paid trials. Public GitHub-hosted runners only. Cloud-first is the target; PC is a temporary migration/recovery source until cloud migration and acceptance gates pass. No secrets in chat/repository/logs. Preserve dirty Website files and all verified backups. Never apply candidate D1 migrations, deploy Worker, upload source, dispatch Staging, enable AI, publish APK/FCM, or change production without verified prerequisites and explicit approval.

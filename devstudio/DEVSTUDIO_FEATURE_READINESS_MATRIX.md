@@ -8,7 +8,7 @@ Purpose: one authoritative preparation checklist for every visible DevStudio fea
 
 ## Operating boundary
 
-- Local PC Android and Website folders remain the only authoritative application source.
+- Target architecture is cloud-first: private vault holds authoritative Android and Website revisions after verified migration; PC is temporary intake/recovery only. Migration is not yet complete.
 - This public repository remains automation, policy, schema, and validation only. Never commit application source, source bundles, APKs, signing keys, credentials, user data, or production exports.
 - Use public GitHub-hosted runners only. No self-hosted/private runners.
 - Firebase remains Spark; Cloudflare remains Workers Free; no payment method, billing activation, paid plan, paid trial, paid add-on, or paid fallback.

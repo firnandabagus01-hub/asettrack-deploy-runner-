@@ -1,6 +1,6 @@
 ## Current implementation addendum — 2026-12-16
 
-This addendum supersedes the older “no D1 binding” and “D1 is not bound” statements below.
+This addendum supersedes the older â€œno D1 bindingâ€ and â€œD1 is not boundâ€ statements below.
 
 - The production Wrangler configuration now declares a D1 binding named `DB` for `palapa-devstudio-meta` and native `API_RATE_LIMITER`. This does not prove the remote D1 database exists, that migrations have been applied, or that the deployed Worker uses the current config.
 - The Worker also contains B2 provider adapters and extensive guarded API handlers, but operational endpoints remain locked by feature/owner gates. The dashboard must not display them as active merely because code and tests exist.
@@ -19,7 +19,7 @@ This contract defines the minimum server-side behavior required before the dashb
 ## 1. Non-negotiable boundaries
 
 - Keep the existing login, dashboard layout, and nine navigation areas. Do not redesign the accepted UI as part of backend work.
-- The PC's verified local Android and Website working folders remain the authoritative source. GitHub is an automation/verification/publication control plane, not an application-source repository.
+- Target source authority is the private cloud vault after verified migration. Until migration/read-back/restore acceptance passes, the PC working folders are protected transition/recovery copies. GitHub is an automation/verification/publication control plane, not the permanent application-source repository.
 - Never upload AsetTrack application source into this public automation repository.
 - No source transfer or backup upload until Dropbox quota and B2 spending limits/key scope are independently verified.
 - No paid plan, billing activation, payment method, trial, paid AI, paid runner, or self-hosted runner.
@@ -123,9 +123,9 @@ Code Studio may display source only after the authorized user explicitly selects
 - test results;
 - reviewer decision.
 
-Applying a patch to the authoritative local PC source remains a separate user-controlled operation. DevStudio must never silently overwrite the local working tree.
+Applying an approved patch to the active cloud revision is the target workflow: create a new immutable revision through explicit review/approval, never silently overwrite an existing revision. During migration, any PC-source intake/export remains a separate owner-controlled operation.
 
-AI remains disabled until a genuinely no-cost provider and its data-retention/privacy terms are verified. No API key is accepted in browser storage or repository. If no free provider is available, show “not connected” rather than using a paid service.
+AI remains disabled until a genuinely no-cost provider and its data-retention/privacy terms are verified. No API key is accepted in browser storage or repository. If no free provider is available, show â€œnot connectedâ€ rather than using a paid service.
 
 ## 8. Activity Log
 

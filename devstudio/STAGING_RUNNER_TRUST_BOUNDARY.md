@@ -4,7 +4,7 @@ Status: design locked; a strict Worker-compatible GitHub OIDC verifier, candidat
 
 ## Non-negotiable source boundary
 
-- The local PC remains the only source of truth for AsetTrack Website and Android Group.
+- The private cloud vault is the intended source of truth after verified migration. Until migration and restore acceptance pass, the PC source remains the protected transition/recovery copy.
 - The public GitHub repository contains automation and validation only. It must never receive source ZIPs, source manifests, source folders, or source artifacts.
 - Only public GitHub-hosted ephemeral runners are allowed (ubuntu-24.04); never use self-hosted/private runners or paid runner services.
 - No static B2 credential, Cloudflare API token, signing key, or reusable source-vault credential may be stored in GitHub.

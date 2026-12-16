@@ -1,9 +1,9 @@
 # Local-source build and encrypted backup
 
 ## Source-of-truth boundary
-- Android and Website source remain on the local PC. The public GitHub repository stores only this workflow, validation, build artifacts and release automation.
+- This is a transitional intake/build workflow: source is currently staged from the PC for a controlled run, but the target is cloud-vault source revisions and PC-independent builds. The public GitHub repository stores only workflow/automation code and permitted validation metadata, never permanent application source.
 - The workflow does not checkout a source repository and never uploads plaintext source as a GitHub Actions artifact.
-- A sanitized source bundle is AES-256-GCM encrypted locally. A SentinelX one-time download URL (single download, short expiry) and SHA-256 are supplied through temporary GitHub Actions secrets.
+- During the transition only, a sanitized source bundle may be AES-256-GCM encrypted at intake. The long-term workflow should issue a one-time, short-lived, checksum-bound transfer from the private cloud vault to an ephemeral public GitHub-hosted runner; do not require the owner PC to be online for routine builds.
 - The runner downloads once, checks SHA-256, uploads the ciphertext to the private B2 vault, verifies the B2 read-back checksum, and only then decrypts into its ephemeral runner directory.
 - Decrypted source, temporary test signing key and transfer files are removed at the end of the job.
 

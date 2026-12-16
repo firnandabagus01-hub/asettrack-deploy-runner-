@@ -146,7 +146,15 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
     method: "POST", headers: { origin: config.origin, "content-type": "application/json" },
     body: JSON.stringify({ idToken: signedIn.data.idToken })
   });
-  const sessionResponse = await createSession(sessionRequest, config);
+  let sessionResponse;
+  try {
+    sessionResponse = await createSession(sessionRequest, config);
+  } catch {
+    // Session creation can throw when Firebase token verification or the
+    // Firestore allow-list request is unreachable. Log only a fixed reason.
+    authServiceDiagnostic("devstudio_session_creation_failed");
+    return unavailable();
+  }
   if (sessionResponse.status >= 500) authServiceDiagnostic("devstudio_session_creation_failed");
   return sessionResponse;
 }

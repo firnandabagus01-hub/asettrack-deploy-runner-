@@ -4,7 +4,7 @@ Status: The separate Firebase project `palapa-devstudio` is provisioned on Spark
 
 ## Selected no-payment architecture
 1. Dedicated Firebase project named `palapa-devstudio`, kept on the Spark (no-cost) plan. Never link Cloud Billing, upgrade to Blaze, enable Identity Platform, phone authentication, paid extensions, or paid add-ons.
-2. Firebase Authentication uses the GitHub provider. The browser uses the Firebase Web SDK; the GitHub OAuth client secret is entered only in Firebase Console and the GitHub OAuth callback is configured exactly as Firebase specifies. No GitHub client secret is stored in this repository or Cloudflare Worker.
+2. Firebase Authentication uses the Email/Password provider for the existing owner identity. The browser uses the Firebase Web SDK and sends the resulting ID token only to the same-origin Worker session endpoint. No GitHub OAuth provider or GitHub OAuth client secret is part of this login flow.
 3. Firestore collection `devstudio_users/{uid}` is the server-checked allow-list and role registry. A document must contain `active: true`, a permitted `role`, and optionally the verified account `email`. Only an administrator using Firebase Console may create or change these documents.
 4. Firestore Security Rules permit a signed-in user to read only their own access document. Client create/update/delete/list and all other client data access are denied. The Worker reads the document using the Firebase ID token, so Firestore Security Rules are evaluated; no service-account key or Admin SDK credential is needed.
 5. The dedicated Cloudflare Worker verifies Firebase ID tokens using Google's published signing JWKs, checks issuer, audience, signature, expiry, auth time, subject, and verified email, then checks the Firestore allow-list. It issues a short-lived HMAC-signed Secure/HttpOnly/SameSite=Lax session cookie.
@@ -55,7 +55,7 @@ The current scaffold only establishes identity, role retrieval, and protected st
 
 ## Remaining owner-controlled setup
 - [x] Create the separate Firebase project on Spark; owner confirms no billing account is linked.
-- [x] Enable Authentication > GitHub and configure the GitHub OAuth app with the Firebase callback URI.
+- [x] Enable Authentication > Email/Password for the existing owner identity.
 - [x] Register the Firebase Web App and publish Firestore rules.
 - [x] Create the owner's `devstudio_users/{uid}` allow-list document with `active: true` and `role: admin`.
 - [ ] Verify Cloudflare Workers Free/no-payment status before any further Worker deployment; stop if billing or payment details are requested.

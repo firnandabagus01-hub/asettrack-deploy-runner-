@@ -1,5 +1,15 @@
 # PALAPA DevStudio + AsetTrack — Execution Plan and Running Log
 
+## EXECUTION UPDATE — 2026-12-16 (reference-document reconciliation)
+
+- PR #187 merged after foundation validation run #49730732350 completed SUCCESS. Merge commit: `266a3b45d3839dd39fa88b075e4d22e0969cf8ea`.
+- Current runtime/security addenda were added to `ACCESS_DEPLOYMENT_GATE.md`, `CLOUDFLARE_PROVISIONING_RUNBOOK.md`, `API_CONTRACT.md`, and `SECURITY_AND_ACCESS_MODEL.md` to mark old D1/Worker inventory statements as historical and align current checked-in configuration with live probes.
+- Private DevStudio workspace branch `devstudio-sync-main-20261216` was fast-forwarded and verified clean at the same `266a3b45d3839dd39fa88b075e4d22e0969cf8ea` commit as `origin/main`. No Android/Website authoritative source files were changed.
+- Current verified docs PRs #184, #185, #186 and #187 are merged. No deployment, D1 migration, storage upload, billing activation, AI activation, Staging dispatch, AsetTrack source/data change, APK publication, or FCM send occurred.
+- Outstanding implementation/security task: move the username-to-Firebase-email mapping out of public `login.html` while preserving the existing Firebase UID, password reset, verification and account recovery behavior. This needs a separately tested code change; no login flow was changed in these documentation PRs.
+
+---
+
 ## EXECUTION UPDATE — 2026-12-16 (after baseline audit)
 
 - PR #184 (authoritative baseline and blockers) merged after its final validation run #49729060674 completed SUCCESS. Merge commit: `f3094a280c324b3316a71173349fa330ebfe3e4c`.

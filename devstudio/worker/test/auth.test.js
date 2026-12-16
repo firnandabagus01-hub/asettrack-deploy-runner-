@@ -379,6 +379,35 @@ test("owner login sends verification for an unverified existing identity without
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test("failed Firebase verification email stays locked and logs only a safe provider reason", async () => {
+  const { token } = await signedToken();
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  const diagnostics = [];
+  console.warn = (...args) => diagnostics.push(args.join(" "));
+  globalThis.fetch = async (url, options = {}) => {
+    const value = String(url);
+    if (value.includes("signInWithPassword")) return Response.json({ idToken: token, emailVerified: false });
+    if (value.includes("sendOobCode")) return Response.json({
+      error: { code: 400, message: "OPERATION_NOT_ALLOWED : Email action is disabled" }
+    }, { status: 400 });
+    throw new Error("unexpected upstream");
+  };
+  try {
+    const response = await worker.fetch(ownerAuthRequest("/auth/login", {
+      username: "palapa", password: "test-password"
+    }), ownerAuthBindings());
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { error: "email_not_verified", verification_sent: false });
+    assert.ok(diagnostics.some(line => line.includes("firebase_verification_email_rejected_or_unavailable") &&
+      line.includes("operation_not_allowed")));
+    assert.doesNotMatch(diagnostics.join(" "), /Email action is disabled|owner@example|test-password|idToken/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+  }
+});
+
 test("owner password reset is proxied and never returns the destination email", async () => {
   const originalFetch = globalThis.fetch; let requestBody;
   globalThis.fetch = async (url, options = {}) => { requestBody = JSON.parse(options.body); return Response.json({ email: EMAIL }); };

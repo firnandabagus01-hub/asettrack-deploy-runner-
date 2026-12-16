@@ -36,45 +36,45 @@ Purpose: one authoritative preparation checklist for every visible DevStudio fea
 | AI Assistant | Consent-gated UI and Worker handler; per-UID/per-IP rate limiting | AI intentionally disabled; no AI request has been dispatched in current activation cycle. | Verify Cloudflare Workers AI model availability and free quota, data privacy/retention, prompt-history disclosure, per-message consent, daily limit and fail-closed overage behavior; obtain separate owner approval. | `AI_ENABLED=false`; no paid provider/fallback. |
 | Production governance | Role model and approval policy | Production paths are not enabled. | Add independent approver distinct from requester, immediate final confirmation, immutable revision/artifact binding, rollback reference and complete audit trail; test denial cases. | Permanently locked until explicit approval. |
 
-## Dependency order — execute in this sequence
+## Dependency order â€” execute in this sequence
 
-### Gate 1 — Runtime and access acceptance
+### Gate 1 â€” Runtime and access acceptance
 1. Confirm the authenticated owner session resolves to the existing authorized UID and admin role without exposing cookies or tokens.
 2. Test logout revocation, CSRF rejection, session expiry, and anonymous static/API denial.
 3. Reconcile the deployed Worker revision against the reviewed source without deploying merely to force a match.
 4. Remove the browser-visible username-to-email mapping only after a design preserves the existing Firebase UID, verified-email requirement, password reset, verification resend, and recovery paths.
 
-### Gate 2 — Free-tier and storage assurance
+### Gate 2 â€” Free-tier and storage assurance
 1. Confirm Workers Free and Firebase Spark remain active with no payment method or billing activation.
 2. Confirm B2 spending caps/alerts, bucket privacy, Class D exposure and dedicated least-privilege key scope.
 3. Confirm Dropbox free plan and available quota.
 4. If any check requires billing, a payment method, a paid tier, or an upgrade, stop and leave the feature locked.
 
-### Gate 3 — Paired source backup and restore
+### Gate 3 â€” Paired source backup and restore
 1. Inspect the Website working tree and preserve every dirty/untracked file.
 2. Freeze exact Android and Website revisions; record Android source fingerprint and Website commit plus dirty-state record.
 3. Create one paired immutable snapshot with per-file hashes, archive hash, and exclusions.
 4. Test upload/download/hash equality in both independent providers only after Gate 2; restore into new empty directories and test rollback/failure isolation.
 5. Update the single `CURRENT-VERIFIED` pointer only after every check passes. Keep immutable prior revisions for rollback.
 
-### Gate 4 — Private source intake and verified revision
-1. Reconcile live D1 ledger and backup/rollback before considering candidate migrations 0011–0013.
+### Gate 4 â€” Private source intake and verified revision
+1. Reconcile live D1 ledger and backup/rollback before considering candidate migrations 0011â€“0013.
 2. Verify the separate source-vault key has only the required bucket/prefix capabilities and no delete permission.
 3. Run a harmless synthetic canary, verify provider read-back hashes and quota ledger, then prove replay and incomplete inventory are rejected.
 4. Keep the source owner lock and all operational flags disabled until this evidence is complete.
 
-### Gate 5 — Staging pipelines
+### Gate 5 â€” Staging pipelines
 1. Website: validate immutable source, OIDC job admission, no-network sandbox, artifact upload/read-back and cleanup with a synthetic fixture.
 2. Android: produce exact-revision dependency capsule and independently verified sandbox image; prove offline Group-only build and package identity.
 3. Require all tests and artifact hashes to pass. Staging artifacts remain private and unsigned where specified.
 
-### Gate 6 — Code Studio, audit and Release Center
+### Gate 6 â€” Code Studio, audit and Release Center
 1. Implement patch review and immutable revision creation in a disposable workspace.
 2. Add append-only server-generated audit events for each accepted state transition.
 3. Show only verified Staging artifacts in Release Center.
 4. Keep publishing separate from build and require independent approval.
 
-### Gate 7 — AI and production approval
+### Gate 7 â€” AI and production approval
 1. Keep AI off until the free-tier, privacy, retention, quota and consent checks are complete and approved.
 2. Keep Production locked until same-revision Staging acceptance, independent approver, rollback and immediate final approval are implemented and tested.
 

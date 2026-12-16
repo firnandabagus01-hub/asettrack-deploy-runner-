@@ -47,7 +47,7 @@ The upload request carries no caller-controlled identity envelope. It sends the 
 2. Provision and verify a private artifact-vault bucket/key on the free tier, with no billing/payment prompt, and exact `devstudio/artifacts/` prefix scope. Do not ask the owner to paste secrets into chat.
 3. Select and pin independently verified build sandbox images by immutable digest for both Website and Android Group. Do not invent image digests or use floating tags.
 4. Implement and test the artifact-upload Worker route, ticket admission/consumption, failure callback, immutable object naming, idempotent read-back, D1 atomic job completion, and audit events. The route and synthetic tests are merged; staging admission now atomically moves a queued job to running and binds it to the exact OIDC run.
-5. Implement the staging workflow with no GitHub artifact/cache/source persistence, no secrets in the sandbox, bounded artifact sizes, cleanup traps, and OIDC workflow-SHA pinning. This remains blocked until a no-secret sandbox strategy can support reproducible dependency resolution without giving untrusted Gradle/npm scripts unrestricted network egress.
+5. Website staging workflow is implemented in `.github/workflows/devstudio-staging.yml`: npm acquisition is script-disabled on the host and lint/test/build run in a digest-pinned, no-network container. Android Group still requires an isolated Gradle dependency-resolution design before its workflow can be added.
 6. Run synthetic end-to-end tests against isolated test resources before owner activation.
 7. Keep `OWNER_ACTIVATION_REQUIRED` hard-locked and all operational flags disabled until the owner explicitly authorizes the separate activation/deployment step.
 

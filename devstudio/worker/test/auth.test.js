@@ -135,6 +135,28 @@ test("valid Firebase identity with active Firestore allow-list receives short Ht
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test("valid Firebase ID token is accepted when auth_time is older than 24 hours", async () => {
+  const { token, jwk } = await signedToken({ auth_time: now() - 7 * 24 * 60 * 60 });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    if (String(url).includes("service_accounts/v1/jwk/")) return Response.json({ keys: [jwk] });
+    if (String(url).includes("/documents/devstudio_users/")) {
+      return Response.json({ fields: { active: { booleanValue: true },
+        role: { stringValue: "admin" }, email: { stringValue: EMAIL } } });
+    }
+    throw new Error("unexpected upstream " + url);
+  };
+  try {
+    const response = await worker.fetch(req("/session", { method: "POST", headers: {
+      origin: ORIGIN, "content-type": "application/json"
+    }, body: JSON.stringify({ idToken: token }) }), env());
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { authenticated: true, role: "admin" });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("missing, inactive, or unlisted Firestore access is denied", async () => {
   const { token, jwk } = await signedToken();
   const originalFetch = globalThis.fetch;

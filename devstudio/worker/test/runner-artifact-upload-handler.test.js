@@ -20,7 +20,7 @@ const env = {
   B2_ARTIFACT_EXPECTED_BUCKET_NAME:"private-artifacts",
   API_RATE_LIMITER:{limit:async()=>({success:true})}
 };
-const row = {ticket_id:"ticket-1",ticket_sha256:"a".repeat(64),ticket_kind:"artifact-upload",
+const row = {ticket_id:"ticket-1",ticket_sha256:"a".repeat(64),ticket_kind:failure?"job-failure":"artifact-upload",
   run_id:claims.runId,run_attempt:1,repository_id:claims.repositoryId,workflow_sha:claims.workflowSha,
   project_id:"project-1",revision_id:"revision-1",target:"android-group",source_sha256:"b".repeat(64),
   manifest_sha256:"c".repeat(64),job_id:"11111111-1111-4111-8111-111111111111",
@@ -32,7 +32,7 @@ function request() {
    "cf-connecting-ip":"203.0.113.10"},
   body:bytes});
 }
-function dbMock() {
+function dbMock({failure=false}={}) {
  const calls=[];
  const DB={
   calls,
@@ -78,7 +78,7 @@ test("uploads readback-verified APK then atomically consumes ticket, completes j
 });
 
 test("runner failure callback atomically fails the running staging job and audits a fixed code",async()=>{
- const DB=dbMock();
+ const DB=dbMock({failure:true});
  const req=new Request("https://worker.example/internal/runner/job-failure",{method:"POST",
   headers:{authorization:"Bearer "+"x".repeat(120),"x-runner-ticket":"T".repeat(43),
    "content-type":"application/json","cf-connecting-ip":"203.0.113.11"},
@@ -92,7 +92,7 @@ test("runner failure callback atomically fails the running staging job and audit
 });
 
 test("runner failure callback remains available when the dedicated artifact vault is not configured",async()=>{
- const DB=dbMock();
+ const DB=dbMock({failure:true});
  const envWithoutArtifactVault={...env,DB};
  delete envWithoutArtifactVault.B2_ARTIFACT_APPLICATION_KEY_ID;
  delete envWithoutArtifactVault.B2_ARTIFACT_APPLICATION_KEY;

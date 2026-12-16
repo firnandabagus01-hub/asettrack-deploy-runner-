@@ -63,7 +63,7 @@ function safeObjectName(value, prefix) {
 
 /**
  * Dedicated private source-vault client, separate from the read-only inventory key.
- * It requires a single bucket, exact prefix scope, and only list/read/write capabilities.
+ * It requires a single bucket and exact prefix; only list/read/write operations are exposed.
  * It has no delete operation and reports success only after file-ID read-back hashing.
  */
 export async function createB2PrivateSourceVault({

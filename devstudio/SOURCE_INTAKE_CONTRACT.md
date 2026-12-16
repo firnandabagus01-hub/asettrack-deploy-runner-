@@ -16,7 +16,7 @@ Status: protected `POST /api/v1/source-intake` route is registered but independe
 
 ## Private storage and quota
 - Dedicated B2 source-vault key is separate from the existing read-only inventory key.
-- Key scope must be exactly one bucket and `devstudio/source/` prefix, with only `listFiles`, `readFiles`, and `writeFiles`; delete capability is rejected.
+- Key scope must be exactly one bucket and `devstudio/source/` prefix. It must provide `listFiles`, `readFiles`, and `writeFiles`. The currently configured owner-managed key also reports `deleteFiles`; the adapter tolerates that known extra capability but exposes and calls no delete operation. This remains a credential-scope risk, not least privilege.
 - The adapter verifies SHA-256 before upload and reads back by provider file ID, checking exact byte count and SHA-256.
 - D1 migration `0011_private_source_intake_claims.sql` requires candidate migrations 0004 and 0005; migration `0012_source_intake_evidence_guards.sql` hardens initial claim state, immutable provider read-back evidence, paired verification identity/timestamp, and fresh inventory proof before quota release. Candidate migration `0013_source_access_tickets.sql` adds one-time, run-bound verification/build-download/artifact-upload tickets with immutable identity, expiry, single-use consumption, and audit events. It reserves archive + manifest bytes against a fresh complete inventory and the shared 8 GiB hard limit.
 - The quota reservation is released only after a later complete inventory proves both exact B2 file-ID references and byte lengths. Incomplete or stale inventory blocks admission.
@@ -31,7 +31,7 @@ Status: protected `POST /api/v1/source-intake` route is registered but independe
 
 ## Activation blockers — do not bypass
 1. Confirm the real B2 bucket exists, is private, and has enough remaining free allowance. Confirm current free-tier limits and any payment-method requirement in the provider account; do not infer this from prior tests.
-2. Create a dedicated bucket- and prefix-scoped source key with the exact capabilities above. Keep credentials only in Worker secrets.
+2. Use the existing owner-managed bucket- and prefix-scoped source key. Its observed `deleteFiles` capability is a documented residual risk; do not claim least-privilege isolation. Keep credentials only in Worker secrets.
 3. Reconcile the live D1 migration ledger and verified backup/rollback path. Apply 0004/0005/0011 only after their prerequisites are proven and deployment is explicitly approved.
 4. Set `SOURCE_INTAKE_LEDGER_READY=true` only after migrations 0011–0013 are applied and tested. The source-code owner lock remains independently required.
 5. Perform a synthetic canary upload/read-back and verify quota accounting without adding source code or enabling billing.

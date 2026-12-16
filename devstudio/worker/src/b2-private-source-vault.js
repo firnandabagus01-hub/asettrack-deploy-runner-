@@ -68,13 +68,13 @@ function safeObjectName(value, prefix) {
  */
 export async function createB2PrivateSourceVault({
   applicationKeyId, applicationKey, expectedBucketId, expectedBucketName,
-  requiredNamePrefix = "source-transfer/", fetchImpl = fetch, timeoutMs = 15000
+  requiredNamePrefix = "devstudio/source/", fetchImpl = fetch, timeoutMs = 15000
 }) {
   if (typeof applicationKeyId !== "string" || !applicationKeyId ||
       typeof applicationKey !== "string" || !applicationKey ||
       !BUCKET_ID.test(expectedBucketId || "") ||
       typeof expectedBucketName !== "string" || !/^[A-Za-z0-9._-]{3,100}$/.test(expectedBucketName) ||
-      typeof requiredNamePrefix !== "string" || requiredNamePrefix !== "source-transfer/" ||
+      typeof requiredNamePrefix !== "string" || requiredNamePrefix !== "devstudio/source/" ||
       typeof fetchImpl !== "function" || !Number.isSafeInteger(timeoutMs) ||
       timeoutMs < 1000 || timeoutMs > 30000)
     throw new TypeError("b2_private_source_vault_configuration_invalid");

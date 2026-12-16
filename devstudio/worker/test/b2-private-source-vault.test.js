@@ -10,13 +10,13 @@ async function digest(value) {
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
 }
 
-function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], prefix = "source-transfer/", corruptReadback = false, listedFiles = null, listedSize = null } = {}) {
+function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], prefix = "devstudio/source/", corruptReadback = false, listedFiles = null, listedSize = null } = {}) {
   const calls = [];
   const archive = bytes("synthetic test archive, not project source");
   const apiUrl = "https://api004.backblazeb2.com";
   const downloadUrl = "https://f004.backblazeb2.com";
   const uploadUrl = "https://pod-004.backblazeb2.com/upload";
-  let requestedObjectName = "source-transfer/rev/source.zip";
+  let requestedObjectName = "devstudio/source/rev/source.zip";
   const fetchImpl = async (url, init = {}) => {
     calls.push({ url: String(url), method: init.method || "GET", headers: init.headers || {} });
     if (String(url) === "https://api.backblazeb2.com/b2api/v4/b2_authorize_account")
@@ -57,7 +57,7 @@ test("B2 private source adapter requires bucket and prefix scoped read/write key
   const bad = fakeProvider({ capabilities: ["listFiles","readFiles"] });
   await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: bad.fetchImpl }),
     /b2_source_key_scope_rejected/);
-  const wrongPrefix = fakeProvider({ prefix: "devstudio/source/" });
+  const wrongPrefix = fakeProvider({ prefix: "source-transfer/" });
   await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: wrongPrefix.fetchImpl }),
     /b2_source_key_scope_rejected/);
 });
@@ -78,7 +78,7 @@ test("B2 private source adapter writes and reads back exact bytes before reporti
   const provider = fakeProvider({ listedFiles: [] });
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
   const result = await vault.putImmutable({
-    objectName: "source-transfer/rev/source.zip",
+    objectName: "devstudio/source/rev/source.zip",
     bytes: provider.archive, expectedSha256: await digest(provider.archive)
   });
   assert.equal(result.readbackVerified, true);
@@ -92,7 +92,7 @@ test("B2 private source adapter reuses an existing identical object without uplo
   const provider = fakeProvider();
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
   const result = await vault.putImmutable({
-    objectName: "source-transfer/rev/source.zip",
+    objectName: "devstudio/source/rev/source.zip",
     bytes: provider.archive, expectedSha256: await digest(provider.archive)
   });
   assert.equal(result.readbackVerified, true);
@@ -105,7 +105,7 @@ test("B2 private source adapter rejects an existing object-name conflict", async
   const provider = fakeProvider({ listedSize: 999 });
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
   await assert.rejects(async () => vault.putImmutable({
-    objectName: "source-transfer/rev/source.zip",
+    objectName: "devstudio/source/rev/source.zip",
     bytes: provider.archive, expectedSha256: await digest(provider.archive)
   }), /b2_source_object_name_conflict/);
   assert.equal(provider.calls.some(call => call.url.includes("b2_get_upload_url")), false);
@@ -115,7 +115,7 @@ test("B2 private source adapter rejects a corrupt provider read-back", async () 
   const provider = fakeProvider({ corruptReadback: true });
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
   await assert.rejects(async () => vault.putImmutable({
-    objectName: "source-transfer/rev/source.zip",
+    objectName: "devstudio/source/rev/source.zip",
     bytes: provider.archive, expectedSha256: await digest(provider.archive)
   }), /b2_source_object_name_conflict/);
 });
@@ -124,11 +124,11 @@ test("B2 private source adapter rejects wrong digest and unsafe object paths bef
   const provider = fakeProvider();
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
   await assert.rejects(() => vault.putImmutable({
-    objectName: "source-transfer/../outside.zip",
+    objectName: "devstudio/source/../outside.zip",
     bytes: provider.archive, expectedSha256: "0".repeat(64)
   }), /b2_source_object_name_rejected/);
   await assert.rejects(() => vault.putImmutable({
-    objectName: "source-transfer/rev/source.zip",
+    objectName: "devstudio/source/rev/source.zip",
     bytes: provider.archive, expectedSha256: "0".repeat(64)
   }), /b2_source_payload_digest_or_size_rejected/);
   assert.equal(provider.calls.some(call => call.method === "POST"), false);
@@ -139,7 +139,7 @@ test("B2 private source adapter retrieves only the exact immutable object and ve
   const provider = fakeProvider();
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
   const result = await vault.getImmutable({
-    objectName: "source-transfer/rev/source.zip",
+    objectName: "devstudio/source/rev/source.zip",
     expectedSha256: await digest(provider.archive),
     maximumBytes: 1024
   });
@@ -157,32 +157,32 @@ test("B2 private source adapter rejects missing source objects", async () => {
     return provider.fetchImpl(url, init);
   }});
   await assert.rejects(async () => vault.getImmutable({
-    objectName: "source-transfer/rev/source.zip", expectedSha256: await digest(provider.archive)
+    objectName: "devstudio/source/rev/source.zip", expectedSha256: await digest(provider.archive)
   }), /b2_source_object_not_unique_or_size_rejected/);
 });
 
 
 test("B2 private source adapter rejects duplicate, oversized, and corrupt object read-backs", async () => {
   const duplicate = fakeProvider({ listedFiles: [
-    { fileId: "file-a", fileName: "source-transfer/rev/source.zip", size: 40, action: "upload" },
-    { fileId: "file-b", fileName: "source-transfer/rev/source.zip", size: 40, action: "upload" }
+    { fileId: "file-a", fileName: "devstudio/source/rev/source.zip", size: 40, action: "upload" },
+    { fileId: "file-b", fileName: "devstudio/source/rev/source.zip", size: 40, action: "upload" }
   ] });
   const duplicateVault = await createB2PrivateSourceVault({ ...config, fetchImpl: duplicate.fetchImpl });
   await assert.rejects(() => duplicateVault.getImmutable({
-    objectName: "source-transfer/rev/source.zip", expectedSha256: "a".repeat(64)
+    objectName: "devstudio/source/rev/source.zip", expectedSha256: "a".repeat(64)
   }), /b2_source_object_not_unique_or_size_rejected/);
 
   const oversized = fakeProvider({ listedSize: 4096 });
   const oversizedVault = await createB2PrivateSourceVault({ ...config, fetchImpl: oversized.fetchImpl });
   await assert.rejects(async () => oversizedVault.getImmutable({
-    objectName: "source-transfer/rev/source.zip", expectedSha256: await digest(oversized.archive),
+    objectName: "devstudio/source/rev/source.zip", expectedSha256: await digest(oversized.archive),
     maximumBytes: 100
   }), /b2_source_object_not_unique_or_size_rejected/);
 
   const corrupt = fakeProvider({ corruptReadback: true });
   const corruptVault = await createB2PrivateSourceVault({ ...config, fetchImpl: corrupt.fetchImpl });
   await assert.rejects(async () => corruptVault.getImmutable({
-    objectName: "source-transfer/rev/source.zip", expectedSha256: await digest(corrupt.archive)
+    objectName: "devstudio/source/rev/source.zip", expectedSha256: await digest(corrupt.archive)
   }), /b2_source_readback_digest_mismatch/);
 });
 
@@ -190,7 +190,7 @@ test("B2 private artifact vault accepts the Android APK media type with exact re
   const provider = fakeProvider({ listedFiles: [] });
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
   const result = await vault.putImmutable({
-    objectName: "source-transfer/rev/group.apk",
+    objectName: "devstudio/source/rev/group.apk",
     bytes: provider.archive,
     expectedSha256: await digest(provider.archive),
     contentType: "application/vnd.android.package-archive"

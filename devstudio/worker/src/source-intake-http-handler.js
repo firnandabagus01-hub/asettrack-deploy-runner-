@@ -131,9 +131,9 @@ export async function handleSourceIntakeRequest({ request, env, session }) {
     if (!project?.project_id) return json(404, { error: "project_not_found" });
 
     const claimId = crypto.randomUUID();
-    const sourceObjectKey = "source-transfer/" + verified.value.manifest.project_slug +
+    const sourceObjectKey = "devstudio/source/" + verified.value.manifest.project_slug +
       "/" + crypto.randomUUID() + "-source.zip";
-    const manifestObjectKey = "source-transfer/" + verified.value.manifest.project_slug +
+    const manifestObjectKey = "devstudio/source/" + verified.value.manifest.project_slug +
       "/" + crypto.randomUUID() + "-manifest.json";
     const nonceHash = await sha256Hex(new TextEncoder().encode(authentication.value.nonce));
 

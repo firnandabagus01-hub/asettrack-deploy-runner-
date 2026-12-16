@@ -59,4 +59,38 @@ if "npm run lint && npm test && npm run build" not in text:
     raise SystemExit("FAIL: expected build commands are not contained in the sandbox invocation")
 if "npm ci --ignore-scripts" not in text:
     raise SystemExit("FAIL: host dependency acquisition must never run lifecycle scripts")
+
+# Ordering is part of the trust boundary: untrusted project code must not run
+# until source admission, ticket issuance, and static verification have passed.
+ordered_steps = [
+    "name: Validate staging job identifiers and create private temporary workspace",
+    "name: Atomically admit job and obtain one-time source and failure tickets",
+    "name: Download and statically verify the exact immutable website revision",
+    "name: Acquire locked npm dependencies without running source-controlled scripts",
+    "name: Run website lint, tests, and production build in pinned offline sandbox",
+    "name: Package and bound the private website staging artifact",
+    "name: Request a short-lived artifact ticket and write the artifact to the private vault",
+    "name: Delete all ephemeral source, tickets, dependency cache, and build output",
+]
+positions = [text.find(step) for step in ordered_steps]
+if any(position < 0 for position in positions) or positions != sorted(positions) or len(set(positions)) != len(positions):
+    raise SystemExit("FAIL: staging trust-boundary steps are missing or out of order")
+
+security_requirements = {
+    "OIDC token is masked": 'echo "::add-mask::${oidc_token}"',
+    "OIDC token is unset after admission": "unset ticket_body oidc_token",
+    "source ticket is masked": 'echo "::add-mask::${source_ticket}"',
+    "artifact OIDC token is masked": 'echo "::add-mask::${oidc_token}"',
+    "artifact ticket is masked": 'echo "::add-mask::${artifact_ticket}"',
+    "temporary workspace is private": 'install -d -m 0700 "$work"',
+    "ticket file is private": 'path.chmod(0o600)',
+    "Gradle is never invoked in website staging": "npm run lint && npm test && npm run build",
+}
+for label, needle in security_requirements.items():
+    if needle not in text:
+        print(f"FAIL: {label} missing", file=sys.stderr)
+        raise SystemExit(1)
+
+if re.search(r"(?m)^\s*(?:gradle|\.\/gradlew|gradlew)(?:\s|$)", text, re.IGNORECASE):
+    raise SystemExit("FAIL: unexpected Gradle execution in website staging workflow")
 print("PASS: website staging workflow is manual-only, default-off, digest-pinned, no-secret, offline-sandboxed, and writes artifacts only to the private Worker vault")

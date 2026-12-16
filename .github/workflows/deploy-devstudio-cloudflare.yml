@@ -118,6 +118,15 @@ jobs:
             exit 1
           fi
 
+          # Readiness-only probe: invalid username is rejected before Firebase lookup.
+          # It proves the limiter and owner-email secret are present without using credentials.
+          auth_probe_status="$(curl --silent --show-error --output "$tmp/auth-probe.json" --write-out '%{http_code}' \
+            -X POST "$base/auth/login" -H "Origin: $base" -H 'Content-Type: application/json' \
+            --data '{"username":"__devstudio_readiness_probe__","password":"not-a-real-credential"}' || true)"
+          if [ "$auth_probe_status" != "401" ]; then
+            echo "::error::Owner login readiness probe returned HTTP $auth_probe_status (expected 401). Check AUTH_RATE_LIMITER binding and DEVSTUDIO_OWNER_EMAIL secret; values are not printed."
+            exit 1
+          fi
           root_result="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}|%{redirect_url}' -H 'Accept: text/html' "$base/" || true)"
           if [ "$root_result" != "302|$base/login" ]; then
             echo "::error::Anonymous dashboard request did not redirect to the private login page."

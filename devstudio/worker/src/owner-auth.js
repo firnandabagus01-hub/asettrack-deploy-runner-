@@ -7,6 +7,12 @@ const unavailable = () => json({ error: "service_unavailable" }, 503);
 const forbidden = () => json({ error: "forbidden" }, 403);
 const unauthorized = () => json({ error: "unauthorized" }, 401);
 
+// Diagnostics intentionally contain only fixed reason codes; never log email,
+// passwords, Firebase tokens, request bodies, cookies, or provider response bodies.
+function authServiceDiagnostic(reason) {
+  console.warn("[DevStudio owner auth diagnostic]", JSON.stringify({ reason }));
+}
+
 async function readBody(request) {
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json"))
     return { response: json({ error: "invalid_content_type" }, 415) };
@@ -27,13 +33,27 @@ async function readBody(request) {
 
 async function rateLimit(request, env, action) {
   const ip = request.headers.get("cf-connecting-ip");
-  if (!ip || ip.length > 64 || !env.AUTH_RATE_LIMITER) return false;
-  const [ipLimit, actionLimit] = await Promise.all([
-    env.AUTH_RATE_LIMITER.limit({ key: "owner-auth:ip:" + ip }),
-    env.AUTH_RATE_LIMITER.limit({ key: "owner-auth:action:" + action })
-  ]);
-  if (ipLimit?.success === false || actionLimit?.success === false) return "limited";
-  return ipLimit?.success === true && actionLimit?.success === true;
+  if (!ip || ip.length > 64) {
+    authServiceDiagnostic("client_ip_unavailable");
+    return false;
+  }
+  if (!env.AUTH_RATE_LIMITER) {
+    authServiceDiagnostic("auth_rate_limiter_binding_missing");
+    return false;
+  }
+  try {
+    const [ipLimit, actionLimit] = await Promise.all([
+      env.AUTH_RATE_LIMITER.limit({ key: "owner-auth:ip:" + ip }),
+      env.AUTH_RATE_LIMITER.limit({ key: "owner-auth:action:" + action })
+    ]);
+    if (ipLimit?.success === false || actionLimit?.success === false) return "limited";
+    if (ipLimit?.success === true && actionLimit?.success === true) return true;
+    authServiceDiagnostic("auth_rate_limiter_invalid_response");
+    return false;
+  } catch {
+    authServiceDiagnostic("auth_rate_limiter_request_failed");
+    return false;
+  }
 }
 
 async function firebaseRequest(config, action, body) {
@@ -46,18 +66,28 @@ async function firebaseRequest(config, action, body) {
     let data = null;
     try { data = await response.json(); } catch { /* Provider response is never exposed. */ }
     return { ok: response.ok, data };
-  } catch { return { ok: false, data: null }; }
+  } catch {
+    authServiceDiagnostic("firebase_identity_provider_unreachable");
+    return { ok: false, data: null };
+  }
 }
 
 export async function handleOwnerAuthRequest({ request, env, config, action, createSession }) {
   if (request.headers.get("origin") !== config.origin) return forbidden();
   if (!new Set(["login", "resend-verification", "password-reset", "change-email"]).has(action))
     return json({ error: "not_found" }, 404);
-  const rate = await rateLimit(request, env, action).catch(() => false);
+  const rate = await rateLimit(request, env, action);
   if (rate === "limited") return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
   if (rate !== true) return unavailable();
   const email = String(env.DEVSTUDIO_OWNER_EMAIL || "").trim();
-  if (!/^[^\s@]{1,128}@[^\s@]{1,190}\.[A-Za-z]{2,}$/.test(email) || !config.apiKey) return unavailable();
+  if (!/^[^\s@]{1,128}@[^\s@]{1,190}\.[A-Za-z]{2,}$/.test(email)) {
+    authServiceDiagnostic("owner_email_secret_missing_or_invalid");
+    return unavailable();
+  }
+  if (!config.apiKey) {
+    authServiceDiagnostic("firebase_api_key_missing");
+    return unavailable();
+  }
   const parsed = await readBody(request);
   if (parsed.response) return parsed.response;
   const body = parsed.body;
@@ -66,7 +96,11 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
   if (action === "password-reset") {
     if (Object.keys(body).some(key => key !== "username")) return json({ error: "invalid_request" }, 400);
     const sent = await firebaseRequest(config, "sendOobCode", { requestType: "PASSWORD_RESET", email });
-    return sent.ok ? json({ sent: true }) : unavailable();
+    if (!sent.ok) {
+      authServiceDiagnostic("firebase_password_reset_rejected_or_unavailable");
+      return unavailable();
+    }
+    return json({ sent: true });
   }
 
   if (typeof body.password !== "string" || body.password.length < 1 || body.password.length > 256)
@@ -87,14 +121,22 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
     const changed = await firebaseRequest(config, "sendOobCode", {
       requestType: "VERIFY_AND_CHANGE_EMAIL", idToken: signedIn.data.idToken, newEmail: body.newEmail.trim().toLowerCase()
     });
-    return changed.ok ? json({ verification_sent: true }) : unavailable();
+    if (!changed.ok) {
+      authServiceDiagnostic("firebase_email_change_rejected_or_unavailable");
+      return unavailable();
+    }
+    return json({ verification_sent: true });
   }
 
   if (signedIn.data.emailVerified !== true) {
     const verification = await firebaseRequest(config, "sendOobCode", {
       requestType: "VERIFY_EMAIL", idToken: signedIn.data.idToken
     });
-    return verification.ok ? json({ error: "email_not_verified" }, 403) : unavailable();
+    if (!verification.ok) {
+      authServiceDiagnostic("firebase_verification_email_rejected_or_unavailable");
+      return unavailable();
+    }
+    return json({ error: "email_not_verified" }, 403);
   }
   if (action === "resend-verification") return json({ sent: true });
   if (Object.keys(body).some(key => key !== "username" && key !== "password"))
@@ -104,5 +146,7 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
     method: "POST", headers: { origin: config.origin, "content-type": "application/json" },
     body: JSON.stringify({ idToken: signedIn.data.idToken })
   });
-  return createSession(sessionRequest, config);
+  const sessionResponse = await createSession(sessionRequest, config);
+  if (sessionResponse.status >= 500) authServiceDiagnostic("devstudio_session_creation_failed");
+  return sessionResponse;
 }

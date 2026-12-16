@@ -91,6 +91,6 @@ for label, needle in security_requirements.items():
         print(f"FAIL: {label} missing", file=sys.stderr)
         raise SystemExit(1)
 
-if re.search(r"(?m)^\\s*(?:gradle|\\.\\/gradlew|gradlew)(?:\\s|$)", text, re.IGNORECASE):
+if re.search(r"(?m)^\s*(?:gradle|\.\/gradlew|gradlew)(?:\s|$)", text, re.IGNORECASE):
     raise SystemExit("FAIL: unexpected Gradle execution in website staging workflow")
 print("PASS: website staging workflow is manual-only, default-off, digest-pinned, no-secret, offline-sandboxed, and writes artifacts only to the private Worker vault")

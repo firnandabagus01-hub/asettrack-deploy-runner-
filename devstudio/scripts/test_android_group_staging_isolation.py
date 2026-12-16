@@ -43,8 +43,8 @@ for forbidden in (
     if re.search(forbidden, contract):
         raise SystemExit(f"FAIL: unsafe Android staging allowance detected: {forbidden}")
 
-if "Android Group still requires an isolated Gradle dependency-resolution design" not in build_contract:
-    raise SystemExit("FAIL: build contract must retain the Android activation blocker")
+if "offline dependency capsule" not in build_contract:
+    raise SystemExit("FAIL: build contract must retain the Android dependency-capsule activation blocker")
 if "Android Group staging isolation" not in build_contract:
     raise SystemExit("FAIL: build contract must link the dedicated Android isolation contract")
 

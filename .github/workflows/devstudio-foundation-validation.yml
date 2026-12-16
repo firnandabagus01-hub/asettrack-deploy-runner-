@@ -45,6 +45,8 @@ jobs:
         run: python3 devstudio/scripts/test_d1_provision_migration_ledger.py
       - name: Test native Workers rate limiter bindings
         run: python3 devstudio/scripts/test_rate_limiter_config.py
+      - name: Test AI no-billing default gate
+        run: python3 devstudio/scripts/test_ai_no_billing_gate.py
       - name: Test atomic vault quota ledger candidate migration
         run: python3 devstudio/scripts/test_vault_quota_ledger.py
       - name: Test private source intake ledger, replay, and quota gates

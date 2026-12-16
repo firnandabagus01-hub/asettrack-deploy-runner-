@@ -203,7 +203,20 @@ export async function handleRunnerTicketRequest({
       claims.runId, Number(claims.runAttempt), expiresAt
     );
 
+    let artifactToken = null;
     if (body.ticket_kind === "build-download") {
+      artifactToken = randomTicket();
+      const artifactHash = await sha256Hex(new TextEncoder().encode(artifactToken));
+      const insertArtifactTicket = env.DB.prepare(
+        "INSERT INTO source_access_tickets " +
+        "(ticket_id,ticket_sha256,ticket_kind,claim_id,job_id,project_id,revision_id,target," +
+        "source_sha256,manifest_sha256,repository_id,workflow_sha,run_id,run_attempt,expires_at) " +
+        "VALUES(?,?,'artifact-upload',?,?,?,?,?,?,?,?,?,?,?,?)"
+      ).bind(
+        crypto.randomUUID(),artifactHash,claim.claim_id,body.job_id,claim.project_id,
+        claim.revision_id,claim.target,claim.source_sha256,claim.manifest_sha256,
+        claims.repositoryId,claims.workflowSha,claims.runId,Number(claims.runAttempt),expiresAt
+      );
       const startedAt = new Date().toISOString();
       const actor = "github-actions:"+claims.repositoryId+":"+claims.runId+":"+claims.runAttempt;
       const results = await env.DB.batch([
@@ -212,6 +225,7 @@ export async function handleRunnerTicketRequest({
           "AND revision_id=? AND target=? AND status='queued' AND runner_run_id IS NULL"
         ).bind(claims.runId,body.job_id,claim.project_id,claim.revision_id,claim.target),
         insertTicket,
+        insertArtifactTicket,
         env.DB.prepare(
           "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) " +
           "VALUES(?,?,?,?,?,?,?)"
@@ -220,11 +234,9 @@ export async function handleRunnerTicketRequest({
           JSON.stringify({run_id:claims.runId,run_attempt:Number(claims.runAttempt),
             target:claim.target,started_at:startedAt}))
       ]);
-      if (!Array.isArray(results) || results.length !== 3 ||
+      if (!Array.isArray(results) || results.length !== 4 ||
           results.some(item=>item?.success===false) ||
-          Number(results[0]?.meta?.changes)!==1 ||
-          Number(results[1]?.meta?.changes)!==1 ||
-          Number(results[2]?.meta?.changes)!==1)
+          results.some(item=>Number(item?.meta?.changes)!==1))
         return reject("staging_job_admission_conflict",409);
     } else {
       const result = await insertTicket.run();
@@ -234,7 +246,8 @@ export async function handleRunnerTicketRequest({
 
     return json(201, {
       ticket: token, ticket_kind: body.ticket_kind, expires_at: expiresAt,
-      run_id: claims.runId, run_attempt: Number(claims.runAttempt)
+      run_id: claims.runId, run_attempt: Number(claims.runAttempt),
+      ...(artifactToken ? { artifact_ticket: artifactToken } : {})
     });
   } catch { return unavailable(); }
 }

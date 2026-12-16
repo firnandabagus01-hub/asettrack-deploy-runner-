@@ -167,16 +167,28 @@ def main():
         ("8" * 64, "a" * 64, "b" * 64, "a" * 40, FUTURE),
         "artifact ticket before staging job is running",
     )
+    rejected(db,
+        """INSERT INTO source_access_tickets
+           (ticket_id,ticket_sha256,ticket_kind,claim_id,job_id,project_id,revision_id,target,
+            source_sha256,manifest_sha256,repository_id,workflow_sha,run_id,run_attempt,expires_at)
+           VALUES('failure-before-running',?,'job-failure','claim-1','job-queued','p1','rev-1','website',
+            ?,?,'1488826638',?,'100000000009',1,?)""",
+        ("a" * 64, "a" * 64, "b" * 64, "a" * 40, FUTURE),
+        "failure ticket before staging job is running",
+    )
     db.execute("UPDATE jobs SET runner_run_id='100000000007' WHERE job_id='job-1'")
     ticket(db, ticket_id="artifact-ticket", ticket_hash="9" * 64,
            kind="artifact-upload", job_id="job-1", run_id="100000000007")
-    assert db.execute("SELECT COUNT(*) FROM source_access_tickets").fetchone()[0] == 3
-    assert db.execute("SELECT COUNT(*) FROM audit_events WHERE action='source.access_ticket.issued'").fetchone()[0] == 3
+    db.execute("UPDATE jobs SET runner_run_id='100000000008' WHERE job_id='job-1'")
+    ticket(db, ticket_id="failure-ticket", ticket_hash="a" * 64,
+           kind="job-failure", job_id="job-1", run_id="100000000008")
+    assert db.execute("SELECT COUNT(*) FROM source_access_tickets").fetchone()[0] == 4
+    assert db.execute("SELECT COUNT(*) FROM audit_events WHERE action='source.access_ticket.issued'").fetchone()[0] == 4
     assert db.execute("SELECT COUNT(*) FROM audit_events WHERE action='source.access_ticket.consumed'").fetchone()[0] == 1
     db.close()
     print("PASS: source verification tickets require stored, exact immutable source claims")
     print("PASS: build-download tickets require a matching staging job and verifier attestation")
-    print("PASS: artifact-upload tickets require the exact running staging job")
+    print("PASS: artifact-upload and job-failure tickets require the exact running staging job")
     print("PASS: tickets are one-per-run/kind, short-lived, immutable, and single-use")
     print("PASS: ticket issue/consume events are append-only audited")
     print("DEVSTUDIO_SOURCE_ACCESS_TICKETS_ACCEPTANCE=PASS")

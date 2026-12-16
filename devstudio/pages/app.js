@@ -109,7 +109,7 @@ async function apiGet(path){
 function renderWorkspaceFailure(error){
   workspaceState.api="locked";
   const message=apiFailureMessage(error);
-  for(const view of ["dashboard","android","website","build","code","activity"]){
+  for(const view of ["dashboard","android","website","build","code","generator","staging","backup","activity","release"]){
     const panel=workspacePanel(view,"Koneksi metadata belum aktif",message);
     if(panel)panel.dataset.state="locked";
   }

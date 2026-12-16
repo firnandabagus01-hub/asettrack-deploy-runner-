@@ -11,6 +11,10 @@ on:
         description: Confirm the Cloudflare account is Workers Free and no billing/payment setup is required
         required: true
         type: string
+      migration_reconciliation_confirmation:
+        description: Type D1_LEDGER_RECONCILED_BACKUP_VERIFIED only after checking the live ledger and a recoverable backup
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -24,7 +28,7 @@ jobs:
     name: Create and migrate isolated DevStudio metadata D1
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    if: github.ref == 'refs/heads/main' && inputs.confirm_provision == 'PROVISION_DEVSTUDIO_D1_FREE_ONLY' && inputs.free_tier_confirmation == 'WORKERS_FREE_NO_BILLING_CONFIRMED'
+    if: github.ref == 'refs/heads/main' && inputs.confirm_provision == 'PROVISION_DEVSTUDIO_D1_FREE_ONLY' && inputs.free_tier_confirmation == 'WORKERS_FREE_NO_BILLING_CONFIRMED' && inputs.migration_reconciliation_confirmation == 'D1_LEDGER_RECONCILED_BACKUP_VERIFIED'
     defaults:
       run:
         working-directory: devstudio/worker
@@ -107,10 +111,35 @@ jobs:
           database_id = "$D1_DATABASE_ID"
           migrations_dir = "../schema"
           EOF
+          expected_migrations="$(find ../schema -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort)"
+          expected_count="$(printf '%s\n' "$expected_migrations" | sed '/^$/d' | wc -l | tr -d ' ')"
+          test "$expected_count" -gt 0 || { echo "::error::No migration files found in the checked-out schema."; exit 1; }
+
+          # Reconcile the existing ledger BEFORE applying anything. Existing rows
+          # must be an exact prefix of this immutable revision's ordered schema.
+          table_check="$(npx --yes wrangler@4.173.1 d1 execute palapa-devstudio-meta --remote --config "$config" --command "SELECT name FROM sqlite_master WHERE type='table' AND name='d1_migrations'" --json)"
+          ledger_table="$(jq -r '.. | objects | .results? // empty | .[]? | select(.name == "d1_migrations") | .name' <<< "$table_check" | head -n1)"
+          applied_migrations=""
+          if [ -n "$ledger_table" ]; then
+            migration_check="$(npx --yes wrangler@4.173.1 d1 execute palapa-devstudio-meta --remote --config "$config" --command "SELECT name FROM d1_migrations ORDER BY name" --json)"
+            applied_migrations="$(jq -r '.. | objects | .results? // empty | .[]? | .name? // empty' <<< "$migration_check" | sort)"
+          fi
+          applied_count="$(printf '%s\n' "$applied_migrations" | sed '/^$/d' | wc -l | tr -d ' ')"
+          expected_prefix="$(printf '%s\n' "$expected_migrations" | head -n "$applied_count")"
+          if ! diff -u <(printf '%s\n' "$expected_prefix") <(printf '%s\n' "$applied_migrations"); then
+            echo "::error::Remote D1 migration history is not a prefix of this immutable schema. No migration was applied; stop for manual reconciliation."
+            exit 1
+          fi
+
           npx --yes wrangler@4.173.1 d1 migrations apply palapa-devstudio-meta --remote --config "$config"
-          migration_check="$(npx --yes wrangler@4.173.1 d1 execute palapa-devstudio-meta --remote --config "$config" --command "SELECT COUNT(*) AS applied_count FROM d1_migrations" --json)"
-          applied_count="$(jq -r '.. | objects | .applied_count? // empty' <<< "$migration_check" | tail -n1)"
-          test "$applied_count" = "10" || { echo "::error::Expected 10 applied D1 migrations; found ${applied_count:-unknown}."; exit 1; }
+          final_check="$(npx --yes wrangler@4.173.1 d1 execute palapa-devstudio-meta --remote --config "$config" --command "SELECT name FROM d1_migrations ORDER BY name" --json)"
+          final_migrations="$(jq -r '.. | objects | .results? // empty | .[]? | .name? // empty' <<< "$final_check" | sort)"
+          if ! diff -u <(printf '%s\n' "$expected_migrations") <(printf '%s\n' "$final_migrations"); then
+            echo "::error::Remote D1 migration ledger does not exactly match the schema files after migration. Stop for manual reconciliation; do not continue."
+            exit 1
+          fi
+          final_count="$(printf '%s\n' "$final_migrations" | sed '/^$/d' | wc -l | tr -d ' ')"
+          echo "Verified exact D1 migration ledger: $final_count/$expected_count migrations."
           npx --yes wrangler@4.173.1 d1 migrations list palapa-devstudio-meta --remote --config "$config"
 
       - name: Persist the non-secret D1 ID in the dedicated Worker config

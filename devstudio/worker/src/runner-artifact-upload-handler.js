@@ -37,7 +37,7 @@ function ticket(request) {
   const match = (request.headers.get("x-runner-ticket") || "").match(/^([A-Za-z0-9_-]{43})$/);
   return match?.[1] || null;
 }
-async function readBounded(request) {
+async function readBounded(request, maximum = MAX_ARTIFACT_BYTES) {
   if (!request.body?.getReader) return null;
   const reader = request.body.getReader(), chunks = [];
   let total = 0;
@@ -46,7 +46,7 @@ async function readBounded(request) {
       const {done,value} = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_ARTIFACT_BYTES) { await reader.cancel(); return null; }
+      if (total > maximum) { await reader.cancel(); return null; }
       chunks.push(value);
     }
   } catch { return null; }
@@ -188,8 +188,8 @@ export async function handleRunnerJobFailure({
   if (!opaque) return reject("ticket_required",401);
   if ((request.headers.get("content-type") || "").toLowerCase() !== "application/json")
     return reject("invalid_content_type",415);
-  const raw = await request.arrayBuffer();
-  if (raw.byteLength < 2 || raw.byteLength > 1024) return reject("failure_payload_rejected",413);
+  const raw = await readBounded(request,1024);
+  if (!raw || raw.byteLength < 2) return reject("failure_payload_rejected",413);
   let body;
   try { body = JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw)); }
   catch { return reject("invalid_request"); }

@@ -45,7 +45,7 @@ jobs:
 
           const endpoint = `https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/${database}/query`;
           async function selectOnly(sql) {
-            if (!/^SELECT\\b/i.test(sql) || sql.includes(";")) {
+            if (!/^SELECT\b/i.test(sql) || sql.includes(";")) {
               throw new Error("Read-only SQL guard rejected the statement.");
             }
             const response = await fetch(endpoint, {
@@ -85,7 +85,7 @@ jobs:
 
           const schemaDir = resolve("devstudio/schema");
           const migrationFiles = readdirSync(schemaDir)
-            .filter(name => /^\\d{4}_.+\\.sql$/.test(name))
+            .filter(name => /^\d{4}_.+\.sql$/.test(name))
             .sort();
           const report = {
             audit_mode: "read-only-fixed-select",
@@ -99,7 +99,7 @@ jobs:
               sql: x.sql
             }))
           };
-          writeFileSync("d1-readonly-audit.json", JSON.stringify(report, null, 2) + "\\n");
+          writeFileSync("d1-readonly-audit.json", JSON.stringify(report, null, 2) + "\n");
           console.log(JSON.stringify({
             audit_mode: report.audit_mode,
             migration_table_present: migrationTable,

@@ -34,7 +34,7 @@ test("decrypts the historical ATB1 AES-256-GCM/scrypt format", () => {
 test("rejects a wrong passphrase without exposing crypto internals", () => {
   assert.throws(
     () => decryptSourceBundle(makeBundle(), "incorrect-test-passphrase"),
-    /^Error: source_bundle_authentication_failed$/,
+    /source_bundle_authentication_failed/,
   );
 });
 

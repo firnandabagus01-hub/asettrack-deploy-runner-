@@ -72,16 +72,18 @@ jobs:
           echo "::add-mask::${oidc_token}"
           ticket_body="$(CLAIM_ID="$CLAIM_ID" JOB_ID="$JOB_ID" python3 -c \
             'import json,os; print(json.dumps({"claim_id":os.environ["CLAIM_ID"],"job_id":os.environ["JOB_ID"],"ticket_kind":"build-download"},separators=(",",":")))')"
+          umask 077
           response="$(curl --fail --silent --show-error --max-time 20 \
             -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
             --data "$ticket_body" "$WORKER_ORIGIN/internal/runner/tickets")"
           unset ticket_body oidc_token
-          python3 - "$work/tickets.json" <<'PY' <<<"$response"
-          import json, os, pathlib, sys
-          value=json.loads(sys.stdin.read())
+          printf '%s' "$response" > "$work/ticket-response.json"
+          python3 - "$work/ticket-response.json" "$work/tickets.json" <<'PY'
+          import json, pathlib, sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           if value.get("ticket_kind") != "build-download" or len(value.get("ticket","")) != 43 or len(value.get("failure_ticket","")) != 43:
               raise SystemExit("Runner admission response rejected.")
-          path=pathlib.Path(sys.argv[1])
+          path=pathlib.Path(sys.argv[2])
           path.write_text(json.dumps({"source_ticket":value["ticket"],"failure_ticket":value["failure_ticket"]}),encoding="utf-8")
           path.chmod(0o600)
           PY
@@ -248,8 +250,13 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
-          test -f "$work/tickets.json" || exit 0
-          failure_ticket="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["failure_ticket"])' "$work/tickets.json")"
+          if [ -f "$work/tickets.json" ]; then
+            failure_ticket="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["failure_ticket"])' "$work/tickets.json")"
+          elif [ -f "$work/ticket-response.json" ]; then
+            failure_ticket="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["failure_ticket"])' "$work/ticket-response.json")"
+          else
+            exit 0
+          fi
           oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
           oidc_response="$(curl --fail --silent --show-error --max-time 20 \
             -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"

@@ -92,3 +92,13 @@ This contract workstream owns only cross-module invariants, naming/identity cons
 - Verify no paid service, billing, payment method, private runner, or self-hosted runner is introduced.
 
 Passing documentation or unit tests alone does not prove these operational acceptance checks. Each check requires recorded evidence from the live implementation before the corresponding feature is marked operational.
+
+
+## 10. Known legacy references requiring reconciliation
+
+The current mainline documentation still contains older implementation language that conflicts with the product boundary above:
+- `devstudio/API_CONTRACT.md` currently describes AsetTrack build requests as GitHub-hosted runner jobs.
+- `devstudio/DEVSTUDIO_PRODUCT_FEATURE_BLUEPRINT.md` currently describes Build Center dispatch to a public GitHub-hosted runner.
+- `devstudio/DEVSTUDIO_FEATURE_READINESS_MATRIX.md` and `devstudio/EXECUTION_PLAN.md` still state public GitHub-hosted runners as the build path/source policy.
+
+These are recorded as known documentation drift, not as authorization to implement that older path. The Build Center workstream must reconcile these references when it finalizes the independent online Build Engine. Until then, the stricter product boundary in this contract governs new design decisions: GitHub Actions is for PALAPA DevStudio itself, not AsetTrack build execution. Do not edit the other workstream's implementation files in parallel merely to make the wording appear consistent.

@@ -130,10 +130,24 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
   if (!signedIn.ok || typeof signedIn.data?.idToken !== "string" || signedIn.data.idToken.length < 100)
     return unauthorized();
 
+  const accountInfo = await firebaseRequest(config, "lookup", { idToken: signedIn.data.idToken });
+  const firebaseUser = Array.isArray(accountInfo.data?.users) ? accountInfo.data.users[0] : null;
+  if (!accountInfo.ok || !firebaseUser || typeof firebaseUser.emailVerified !== "boolean") {
+    authServiceDiagnostic("firebase_account_verification_lookup_failed", {
+      providerReason: safeFirebaseProviderReason(accountInfo.data)
+    });
+    return unavailable();
+  }
+  if (typeof firebaseUser.email === "string" &&
+      firebaseUser.email.trim().toLowerCase() !== email.toLowerCase()) {
+    authServiceDiagnostic("firebase_owner_identity_email_mismatch");
+    return unauthorized();
+  }
+
   if (action === "change-email") {
     if (typeof body.newEmail !== "string" || !/^[^\s@]+@gmail\.com$/i.test(body.newEmail))
       return json({ error: "invalid_email" }, 400);
-    if (signedIn.data.emailVerified !== true) {
+    if (firebaseUser.emailVerified !== true) {
       await firebaseRequest(config, "sendOobCode", { requestType: "VERIFY_EMAIL", idToken: signedIn.data.idToken });
       return json({ error: "email_not_verified" }, 403);
     }
@@ -147,7 +161,7 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
     return json({ verification_sent: true });
   }
 
-  if (signedIn.data.emailVerified !== true) {
+  if (firebaseUser.emailVerified !== true) {
     const verification = await firebaseRequest(config, "sendOobCode", {
       requestType: "VERIFY_EMAIL", idToken: signedIn.data.idToken
     });

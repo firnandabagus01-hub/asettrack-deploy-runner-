@@ -343,7 +343,9 @@ test("owner login proxies Firebase credentials and issues only the HttpOnly DevS
   globalThis.fetch = async (url, options = {}) => {
     const value = String(url);
     if (value.includes("identitytoolkit.googleapis.com") && value.includes("signInWithPassword"))
-      return Response.json({ idToken: token, emailVerified: true });
+      return Response.json({ idToken: token, email: EMAIL, localId: UID });
+    if (value.includes("identitytoolkit.googleapis.com") && value.includes("accounts:lookup"))
+      return Response.json({ users: [{ localId: UID, email: EMAIL, emailVerified: true }] });
     if (value.includes("service_accounts/v1/jwk/"))
       return Response.json({ keys: [jwk] }, { headers: { "cache-control": "public, max-age=3600" } });
     if (value.includes("/documents/devstudio_users/"))
@@ -367,7 +369,8 @@ test("owner login sends verification for an unverified existing identity without
   const calls = [];
   globalThis.fetch = async (url, options = {}) => {
     const value = String(url); const body = JSON.parse(options.body || "{}"); calls.push({ value, body });
-    if (value.includes("signInWithPassword")) return Response.json({ idToken: token, emailVerified: false });
+    if (value.includes("signInWithPassword")) return Response.json({ idToken: token, email: EMAIL, localId: UID });
+    if (value.includes("accounts:lookup")) return Response.json({ users: [{ localId: UID, email: EMAIL, emailVerified: false }] });
     if (value.includes("sendOobCode")) return Response.json({ email: EMAIL });
     throw new Error("unexpected upstream");
   };
@@ -387,7 +390,8 @@ test("failed Firebase verification email stays locked and logs only a safe provi
   console.warn = (...args) => diagnostics.push(args.join(" "));
   globalThis.fetch = async (url, options = {}) => {
     const value = String(url);
-    if (value.includes("signInWithPassword")) return Response.json({ idToken: token, emailVerified: false });
+    if (value.includes("signInWithPassword")) return Response.json({ idToken: token, email: EMAIL, localId: UID });
+    if (value.includes("accounts:lookup")) return Response.json({ users: [{ localId: UID, email: EMAIL, emailVerified: false }] });
     if (value.includes("sendOobCode")) return Response.json({
       error: { code: 400, message: "OPERATION_NOT_ALLOWED : Email action is disabled" }
     }, { status: 400 });

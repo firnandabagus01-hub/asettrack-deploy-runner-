@@ -153,13 +153,13 @@ jobs:
           {
             echo "## PALAPA DevStudio D1 provisioning result"
             echo
-            echo "- Resource action: `$D1_ACTION`"
-            echo "- Database name: `palapa-devstudio-meta`"
-            echo "- Database ID: `$D1_DATABASE_ID`"
-            echo "- Schema revision: `$DISPATCH_SHA`"
+            echo "- Resource action: $D1_ACTION"
+            echo "- Database name: palapa-devstudio-meta"
+            echo "- Database ID: $D1_DATABASE_ID"
+            echo "- Schema revision: $DISPATCH_SHA"
             echo "- Migration ledger: exact match verified"
             echo
-            echo "No repository file was modified. Update `devstudio/worker/wrangler.toml` only through a separate reviewed pull request."
+            echo "No repository file was modified. Update devstudio/worker/wrangler.toml only through a separate reviewed pull request."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Confirm provisioning did not deploy or enable the API

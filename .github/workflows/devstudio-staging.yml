@@ -1,0 +1,275 @@
+name: DevStudio Website Staging Build
+
+run-name: DevStudio website staging - ${{ inputs.job_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      claim_id:
+        description: Immutable verified source claim ID
+        required: true
+        type: string
+      job_id:
+        description: Queued staging job ID from DevStudio Build Center
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: devstudio-staging-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  website-staging:
+    name: Build verified website in isolated offline sandbox
+    if: vars.DEVSTUDIO_STAGING_BUILD_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 35
+    env:
+      WORKER_ORIGIN: https://palapa-devstudio.firnanda-bagus01.workers.dev
+      OIDC_AUDIENCE: palapa-devstudio-staging
+      NODE_SANDBOX_IMAGE: node@sha256:7d44e1134e45410e9d513b5b0ca605e0d5b2140eee40fcf77e85f3dded87e4ce
+    steps:
+      - name: Checkout automation repository only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate staging job identifiers and create private temporary workspace
+        shell: bash
+        env:
+          CLAIM_ID: ${{ inputs.claim_id }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+          [[ "$CLAIM_ID" =~ ^[A-Za-z0-9-]{16,64}$ ]] || { echo "::error::Invalid source claim ID."; exit 2; }
+          [[ "$JOB_ID" =~ ^[A-Za-z0-9-]{16,64}$ ]] || { echo "::error::Invalid staging job ID."; exit 2; }
+          work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
+          install -d -m 0700 "$work"
+          printf '%s\n' "$CLAIM_ID" > "$work/claim-id"
+          printf '%s\n' "$JOB_ID" > "$work/job-id"
+          chmod 0600 "$work/claim-id" "$work/job-id"
+          echo "Staging identifiers accepted; source remains in the private vault."
+
+      - name: Atomically admit job and obtain one-time source and failure tickets
+        id: admission
+        shell: bash
+        env:
+          CLAIM_ID: ${{ inputs.claim_id }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
+          oidc_response="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+          oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          unset oidc_response
+          echo "::add-mask::${oidc_token}"
+          ticket_body="$(CLAIM_ID="$CLAIM_ID" JOB_ID="$JOB_ID" python3 -c \
+            'import json,os; print(json.dumps({"claim_id":os.environ["CLAIM_ID"],"job_id":os.environ["JOB_ID"],"ticket_kind":"build-download"},separators=(",",":")))')"
+          response="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
+            --data "$ticket_body" "$WORKER_ORIGIN/internal/runner/tickets")"
+          unset ticket_body oidc_token
+          python3 - "$work/tickets.json" <<'PY' <<<"$response"
+          import json, os, pathlib, sys
+          value=json.loads(sys.stdin.read())
+          if value.get("ticket_kind") != "build-download" or len(value.get("ticket","")) != 43 or len(value.get("failure_ticket","")) != 43:
+              raise SystemExit("Runner admission response rejected.")
+          path=pathlib.Path(sys.argv[1])
+          path.write_text(json.dumps({"source_ticket":value["ticket"],"failure_ticket":value["failure_ticket"]}),encoding="utf-8")
+          path.chmod(0o600)
+          PY
+          unset response
+          echo "Staging job admitted; source and failure tickets are held only in runner temporary storage."
+
+      - name: Download and statically verify the exact immutable website revision
+        shell: bash
+        env:
+          CLAIM_ID: ${{ inputs.claim_id }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
+          source_ticket="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_ticket"])' "$work/tickets.json")"
+          echo "::add-mask::${source_ticket}"
+          if ! curl --fail --silent --show-error --max-time 90 \
+            -H "Authorization: Bearer $source_ticket" \
+            -D "$work/source.headers" --output "$work/source.zip" \
+            "$WORKER_ORIGIN/internal/runner/source-bundle"; then
+            echo "::error::Private source retrieval failed; no source was published to GitHub."
+            exit 1
+          fi
+          unset source_ticket
+          python3 - "$work/source.headers" "$work/manifest.json" "$work/source.sha256" "$work/manifest.sha256" <<'PY'
+          import base64, pathlib, sys
+          lines=pathlib.Path(sys.argv[1]).read_text(encoding="latin-1").splitlines()
+          def header(name):
+              values=[line.split(":",1)[1].strip() for line in lines if line.lower().startswith(name.lower()+":")]
+              if not values: raise SystemExit("Required source response header missing.")
+              return values[-1]
+          raw=base64.urlsafe_b64decode(header("x-palapa-manifest")+"="*((4-len(header("x-palapa-manifest"))%4)%4))
+          if not 2 <= len(raw) <= 8192: raise SystemExit("Manifest size rejected.")
+          pathlib.Path(sys.argv[2]).write_bytes(raw)
+          pathlib.Path(sys.argv[3]).write_text(header("x-source-sha256"),encoding="ascii")
+          pathlib.Path(sys.argv[4]).write_text(header("x-manifest-sha256"),encoding="ascii")
+          PY
+          python3 - "$work/manifest.json" <<'PY'
+          import json,sys
+          value=json.load(open(sys.argv[1],encoding="utf-8"))
+          if value.get("target") != "website": raise SystemExit("This isolated workflow accepts website revisions only.")
+          PY
+          mkdir -p "$work/source"
+          python3 devstudio/scripts/verify_source_bundle.py \
+            --archive "$work/source.zip" --manifest "$work/manifest.json" \
+            --source-sha256 "$(cat "$work/source.sha256")" \
+            --manifest-sha256 "$(cat "$work/manifest.sha256")" \
+            --workspace "$work/source" --report "$work/verification.json" > "$work/verifier-output.json"
+          echo "Immutable website source passed offline path, secret, package-lock, and import-template verification."
+
+      - name: Setup trusted host Node for dependency acquisition only
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.24.0
+
+      - name: Acquire locked npm dependencies without running source-controlled scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
+          python3 - "$work/source/package.json" <<'PY'
+          import json,sys
+          scripts=json.load(open(sys.argv[1],encoding="utf-8")).get("scripts",{})
+          if not all(name in scripts for name in ("lint","test","build")):
+              raise SystemExit("Website must define lint, test, and build scripts.")
+          PY
+          mkdir -p "$work/npm-home" "$work/npm-cache"
+          if ! env -i PATH="$PATH" HOME="$work/npm-home" \
+            NPM_CONFIG_USERCONFIG=/dev/null NPM_CONFIG_GLOBALCONFIG=/dev/null \
+            NPM_CONFIG_CACHE="$work/npm-cache" \
+            npm ci --ignore-scripts --no-audit --no-fund --silent \
+            --prefix "$work/source" > "$work/npm-install.log" 2>&1; then
+            echo "::error::Locked dependency acquisition failed; package lifecycle scripts were not executed."
+            exit 1
+          fi
+          echo "Locked dependencies acquired with lifecycle scripts disabled and no runner credentials in the npm process."
+
+      - name: Run website lint, tests, and production build in pinned offline sandbox
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
+          sudo chown -R 1000:1000 "$work/source"
+          docker pull "$NODE_SANDBOX_IMAGE" >/dev/null
+          if ! docker run --rm --init --network=none --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=512m \
+            --cap-drop=ALL --security-opt no-new-privileges:true \
+            --pids-limit=256 --memory=5g --cpus=2 --user=1000:1000 \
+            -e CI=true -e HOME=/tmp \
+            -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/dev/null \
+            -v "$work/source:/workspace:rw" -w /workspace \
+            "$NODE_SANDBOX_IMAGE" sh -euc 'npm run lint && npm test && npm run build' \
+            > "$work/sandbox-build.log" 2>&1; then
+            echo "::error::Isolated offline website build failed; private build logs will be deleted."
+            exit 1
+          fi
+          test -d "$work/source/dist"
+          test -n "$(find "$work/source/dist" -type f -print -quit)"
+          echo "Website lint, tests, and production build passed in a no-network, no-secret sandbox."
+
+      - name: Package and bound the private website staging artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
+          python3 - "$work/source/dist" "$work/website-dist.zip" <<'PY'
+          import pathlib, stat, sys, zipfile
+          root=pathlib.Path(sys.argv[1]).resolve()
+          output=pathlib.Path(sys.argv[2])
+          if not root.is_dir(): raise SystemExit("Website build output is missing.")
+          files=sorted(root.rglob("*"))
+          if not files or not any(path.is_file() for path in files): raise SystemExit("Website build output is empty.")
+          with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
+              for path in files:
+                  if path.is_symlink(): raise SystemExit("Symlink in website build output rejected.")
+                  if path.is_file():
+                      archive.write(path,path.relative_to(root).as_posix())
+          if output.stat().st_size < 22 or output.stat().st_size > 50*1024*1024:
+              raise SystemExit("Website staging artifact size is outside the Worker limit.")
+          with output.open("rb") as stream:
+              if stream.read(2) != b"PK": raise SystemExit("Website staging archive signature rejected.")
+          PY
+          sha256sum "$work/website-dist.zip" > "$work/artifact.sha256"
+          wc -c < "$work/website-dist.zip" > "$work/artifact.bytes"
+          echo "Private website staging artifact packaged and bounded."
+
+      - name: Request a short-lived artifact ticket and write the artifact to the private vault
+        shell: bash
+        env:
+          CLAIM_ID: ${{ inputs.claim_id }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
+          oidc_response="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+          oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          unset oidc_response
+          echo "::add-mask::${oidc_token}"
+          body="$(CLAIM_ID="$CLAIM_ID" JOB_ID="$JOB_ID" python3 -c \
+            'import json,os; print(json.dumps({"claim_id":os.environ["CLAIM_ID"],"job_id":os.environ["JOB_ID"],"ticket_kind":"artifact-upload"},separators=(",",":")))')"
+          ticket_response="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
+            --data "$body" "$WORKER_ORIGIN/internal/runner/tickets")"
+          artifact_ticket="$(printf '%s' "$ticket_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["ticket"])')"
+          unset body ticket_response
+          echo "::add-mask::${artifact_ticket}"
+          artifact_sha="$(cut -d' ' -f1 "$work/artifact.sha256")"
+          artifact_bytes="$(cat "$work/artifact.bytes")"
+          curl --fail --silent --show-error --max-time 120 --request PUT \
+            -H "Authorization: Bearer $oidc_token" \
+            -H "x-runner-ticket: $artifact_ticket" \
+            -H "Content-Type: application/zip" \
+            -H "Content-Length: $artifact_bytes" \
+            -H "x-artifact-sha256: $artifact_sha" \
+            --data-binary "@$work/website-dist.zip" \
+            "$WORKER_ORIGIN/internal/runner/artifact-upload" >/dev/null
+          unset oidc_token artifact_ticket
+          echo "Private artifact upload completed; Worker independently verified B2 read-back and D1 completion."
+
+      - name: Report failed or cancelled staging job using its separate failure ticket
+        if: ${{ failure() || cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
+          test -f "$work/tickets.json" || exit 0
+          failure_ticket="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["failure_ticket"])' "$work/tickets.json")"
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
+          oidc_response="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+          oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          unset oidc_response
+          echo "::add-mask::${failure_ticket}"
+          echo "::add-mask::${oidc_token}"
+          curl --fail --silent --show-error --max-time 20 --request POST \
+            -H "Authorization: Bearer $oidc_token" \
+            -H "x-runner-ticket: $failure_ticket" \
+            -H "Content-Type: application/json" \
+            --data '{"failure_code":"build_failed"}' \
+            "$WORKER_ORIGIN/internal/runner/job-failure" >/dev/null || \
+            echo "::warning::Failure callback did not complete; the job remains non-successful and requires reconciliation."
+          unset oidc_token failure_ticket
+
+      - name: Delete all ephemeral source, tickets, dependency cache, and build output
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
+          echo "Ephemeral source and all staging material deleted."

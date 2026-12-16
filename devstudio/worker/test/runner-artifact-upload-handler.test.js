@@ -20,7 +20,7 @@ const env = {
   B2_ARTIFACT_EXPECTED_BUCKET_NAME:"private-artifacts",
   API_RATE_LIMITER:{limit:async()=>({success:true})}
 };
-const row = {ticket_id:"ticket-1",ticket_sha256:"a".repeat(64),ticket_kind:failure?"job-failure":"artifact-upload",
+const row = {ticket_id:"ticket-1",ticket_sha256:"a".repeat(64),ticket_kind:"artifact-upload",
   run_id:claims.runId,run_attempt:1,repository_id:claims.repositoryId,workflow_sha:claims.workflowSha,
   project_id:"project-1",revision_id:"revision-1",target:"android-group",source_sha256:"b".repeat(64),
   manifest_sha256:"c".repeat(64),job_id:"11111111-1111-4111-8111-111111111111",
@@ -39,7 +39,7 @@ function dbMock({failure=false}={}) {
   prepare(sql) {
    return {
     bind(...params) {
-     return { first: async()=>{ calls.push({sql,params,kind:"first"}); return row; } };
+     return { first: async()=>{ calls.push({sql,params,kind:"first"}); return failure ? {...row,ticket_kind:"job-failure"} : row; } };
     }
    };
   },

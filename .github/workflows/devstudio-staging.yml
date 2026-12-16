@@ -228,7 +228,7 @@ jobs:
           ticket_response="$(curl --fail --silent --show-error --max-time 20 \
             -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
             --data "$body" "$WORKER_ORIGIN/internal/runner/tickets")"
-          artifact_ticket="$(printf '%s' "$ticket_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["ticket"])')"
+          artifact_ticket="$(printf '%s' "$ticket_response" | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v.get("ticket_kind")=="artifact-upload" and len(v.get("ticket",""))==43; print(v["ticket"])')"
           unset body ticket_response
           echo "::add-mask::${artifact_ticket}"
           artifact_sha="$(cut -d' ' -f1 "$work/artifact.sha256")"
@@ -278,5 +278,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rm -rf "$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
+          sudo rm -rf "$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
           echo "Ephemeral source and all staging material deleted."

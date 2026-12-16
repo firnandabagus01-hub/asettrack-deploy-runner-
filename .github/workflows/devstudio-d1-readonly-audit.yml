@@ -1,0 +1,120 @@
+name: DevStudio D1 Read-only Ledger Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devstudio-d1-readonly-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Inspect live D1 schema and migration ledger (SELECT only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout control-plane schema only
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Query live D1 using fixed read-only statements
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: c906dd7a-8758-4f41-b894-f64138e02fc4
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+          import { resolve } from "node:path";
+
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const database = process.env.D1_DATABASE_ID;
+          if (!token || !account || !database) {
+            throw new Error("Required Cloudflare audit secrets are missing; no request was sent.");
+          }
+          if (!/^[a-f0-9]{32}$/i.test(account) ||
+              database !== "c906dd7a-8758-4f41-b894-f64138e02fc4") {
+            throw new Error("Cloudflare account/database identifier validation failed.");
+          }
+
+          const endpoint = `https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/${database}/query`;
+          async function selectOnly(sql) {
+            if (!/^SELECT\\b/i.test(sql) || sql.includes(";")) {
+              throw new Error("Read-only SQL guard rejected the statement.");
+            }
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${token}`,
+                "content-type": "application/json",
+                accept: "application/json"
+              },
+              body: JSON.stringify({ sql }),
+              signal: AbortSignal.timeout(15000)
+            });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || payload?.success !== true || !Array.isArray(payload.result)) {
+              const errors = Array.isArray(payload?.errors)
+                ? payload.errors.map(e => e.code).join(",")
+                : "unknown";
+              throw new Error(`D1 read query failed (HTTP ${response.status}; codes ${errors}).`);
+            }
+            const first = payload.result[0];
+            if (!first || first.success !== true || !Array.isArray(first.results)) {
+              throw new Error("D1 returned an unexpected query result.");
+            }
+            return first.results;
+          }
+
+          const schema = await selectOnly(
+            "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY type, name"
+          );
+          const migrationTable = schema.some(x => x.type === "table" && x.name === "d1_migrations");
+          let applied = null;
+          if (migrationTable) {
+            applied = await selectOnly(
+              "SELECT id, name, applied_at FROM d1_migrations ORDER BY id"
+            );
+          }
+
+          const schemaDir = resolve("devstudio/schema");
+          const migrationFiles = readdirSync(schemaDir)
+            .filter(name => /^\\d{4}_.+\\.sql$/.test(name))
+            .sort();
+          const report = {
+            audit_mode: "read-only-fixed-select",
+            database_id: database,
+            migration_table_present: migrationTable,
+            applied_migrations: applied,
+            repository_migration_files: migrationFiles,
+            live_schema_objects: schema.map(x => ({
+              name: x.name,
+              type: x.type,
+              sql: x.sql
+            }))
+          };
+          writeFileSync("d1-readonly-audit.json", JSON.stringify(report, null, 2) + "\\n");
+          console.log(JSON.stringify({
+            audit_mode: report.audit_mode,
+            migration_table_present: migrationTable,
+            applied_migration_count: applied?.length ?? null,
+            applied_migrations: applied,
+            repository_migration_files: migrationFiles,
+            live_table_names: schema.filter(x => x.type === "table").map(x => x.name),
+            live_trigger_names: schema.filter(x => x.type === "trigger").map(x => x.name)
+          }, null, 2));
+          NODE
+
+      - name: Upload sanitized audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: devstudio-d1-readonly-audit
+          path: d1-readonly-audit.json
+          if-no-files-found: error
+          retention-days: 7

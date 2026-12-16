@@ -77,15 +77,20 @@ jobs:
             let pages = 0;
             while (true) {
               if (++pages > 20) throw new Error("inventory_page_limit_exceeded");
-              const url = new URL(api.origin + "/b2api/v4/b2_list_file_names");
-              url.searchParams.set("bucketId", bucketId);
-              url.searchParams.set("prefix", prefix);
-              url.searchParams.set("maxFileCount", "1000");
-              if (startFileName) url.searchParams.set("startFileName", startFileName);
-              if (startFileId) url.searchParams.set("startFileId", startFileId);
-              const page = await jsonRequest(url, {
-                method: "GET",
-                headers: { authorization: auth.authorizationToken, accept: "application/json" }
+              const body = {
+                bucketId,
+                prefix,
+                maxFileCount: 1000,
+                ...(startFileName ? { startFileName, startFileId } : {})
+              };
+              const page = await jsonRequest(api.origin + "/b2api/v4/b2_list_file_names", {
+                method: "POST",
+                headers: {
+                  authorization: auth.authorizationToken,
+                  "content-type": "application/json",
+                  accept: "application/json"
+                },
+                body: JSON.stringify(body)
               });
               if (!Array.isArray(page.files)) throw new Error("inventory_response_invalid");
               for (const file of page.files) {

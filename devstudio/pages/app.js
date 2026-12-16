@@ -193,7 +193,7 @@ function renderWorkspaceData(){
   const revisionRows=allRevisions.map(revision=>({title:"Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" ? Source SHA-256: "+revision.source_sha256+" ? Manifest: "+revision.manifest_sha256+" ? "+dateLabel(revision.created_at)}));
   const changeRows=[...workspaceState.codeChanges.values()].flat().map(change=>({title:"Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
   const codePanel=workspacePanel("code","Revisi dan permintaan review Code Studio","Metadata hanya-baca dan dibatasi ke anggota proyek. Isi patch, komentar reviewer, object key, dan file path tidak ditampilkan.");
-  appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi atau permintaan perubahan yang terdaftar. Editor dan penyimpanan patch masih terkunci.");
+  appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi atau permintaan perubahan yang terdaftar. Source vault belum terhubung; editor dan penyimpanan patch tetap terkunci.");
   const eventRows=allEvents.map(event=>({title:event.action+" ? "+event.resource_type,detail:event.actor_id+" ? "+event.resource_id+" ? "+dateLabel(event.created_at)}));
   const activityPanel=workspacePanel("activity","Audit events","Catatan audit dibatasi ke anggota proyek dan metadata yang telah diminimalkan.");
   appendRows(activityPanel,eventRows,"Belum ada event audit untuk proyek yang dapat diakses.");
@@ -209,7 +209,7 @@ function renderWorkspaceData(){
   appendRows(stagingPanel,[{title:"Website",detail:"Manual/default-off; menunggu private artifact vault, OIDC, dan synthetic acceptance."},{title:"Android Group",detail:"Offline-only; menunggu dependency capsule dan digest-pinned sandbox image."},{title:"Production",detail:"Terkunci dan tidak dipanggil oleh staging."}],"");
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
   const backup=workspacePanel("backup","Status kesiapan backup","Tidak ada operasi upload atau restore yang dijalankan dari dashboard.");
-  appendRows(backup,[{title:"B2 primary vault ? menunggu verifikasi biaya",detail:"Smoke test objek uji saja; source belum diunggah."},{title:"Dropbox secondary ? kuota belum diverifikasi",detail:"Tidak ada payload backup yang dikirim."},{title:"Restore ? hanya ke direktori kosong baru",detail:"Butuh review independen dan checksum cocok."}],"");
+  appendRows(backup,[{title:"B2 primary vault · LOCKED",detail:"Key saat ini memiliki deleteFiles dan prefix tidak cocok; sesuai instruksi tidak membuat key baru, source belum diunggah."},{title:"Dropbox secondary · PENDING",detail:"/DevStudio-Backups masih kosong; belum ada payload backup eksternal."},{title:"Restore · LOCAL PASS",detail:"Snapshot lokal terverifikasi; external restore menunggu salinan B2 dan Dropbox."}],"");
 }
 
 

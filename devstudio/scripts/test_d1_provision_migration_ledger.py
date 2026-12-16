@@ -40,6 +40,14 @@ require("npx --yes wrangler@4.173.1 d1 migrations apply" in workflow,
         "guarded migration apply step unexpectedly missing")
 require("npx --yes wrangler@4.173.1 deploy" not in workflow,
         "D1 provisioning workflow must not deploy the Worker")
+require("permissions:\\n  contents: read" in workflow,
+        "D1 provisioning must use read-only repository permissions")
+require("contents: write" not in workflow and "GITHUB_TOKEN" not in workflow and
+        "api.github.com/repos/" not in workflow and 'method="PUT"' not in workflow,
+        "D1 provisioning must never write configuration directly to main")
+require("GITHUB_STEP_SUMMARY" in workflow and
+        "separate reviewed pull request" in workflow,
+        "D1 provisioning must report its ID without mutating repository files")
 require(bool(migrations), "schema migration directory is empty")
 for name in migrations:
     require(name in workflow or "find ../schema" in workflow,

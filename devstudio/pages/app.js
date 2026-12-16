@@ -8,7 +8,7 @@ function navigate(page){if(!titles[page])page="dashboard";views.forEach(v=>{cons
 async function loadSession(){try{const response=await fetch("/whoami",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});if(!response.ok)throw Error("NO_SESSION");const data=await response.json();if(!data.authenticated||!data.csrf_token||!data.expires_at)throw Error("INVALID_SESSION");session=data;const email=String(data.email||"Akun PALAPA");$("email").textContent=email;$("avatar").textContent=(email[0]||"P").toUpperCase();$("role").textContent=String(data.role||"viewer").replaceAll("_"," ");$("today").textContent=new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());expiry=setTimeout(()=>{toast("Sesi berakhir. Silakan masuk kembali.");setTimeout(()=>location.replace("/login"),850)},Math.max(0,data.expires_at*1000-Date.now()));const page=location.hash.slice(1);navigate(titles[page]?page:"dashboard");loadWorkspaceData();loadSecurityStatus()}catch{location.replace("/login")}}
 async function logout(){const button=$("logout");if(!session)return location.replace("/login");button.disabled=true;try{const response=await fetch("/logout",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"x-csrf-token":session.csrf_token}});if(!response.ok)throw Error("LOGOUT_FAILED");clearTimeout(expiry);session=null;location.replace("/login")}catch{button.disabled=false;toast("Tidak dapat mengakhiri sesi. Periksa koneksi lalu coba kembali.")}}
 
-const workspaceState={projects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),api:"pending"};
+const workspaceState={projects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),codeChanges:new Map(),api:"pending"};
 function element(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=String(text);return node}
 function workspacePanel(view,title,description){
   const section=document.querySelector('[data-view="'+view+'"]');if(!section)return null;
@@ -135,15 +135,16 @@ async function loadWorkspaceData(){
     const jobsResults=[];
     // Bound fan-out to avoid exhausting free-tier API rate limits on a large workspace.
     for(const project of workspaceState.projects.slice(0,5)){
-      const [jobs,revisions,events,releases]=await Promise.all([
+      const [jobs,revisions,events,releases,changes]=await Promise.all([
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/jobs"),
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/revisions"),
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/audit-events"),
-        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/release-candidates")
+        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/release-candidates"),
+        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/code-changes")
       ]);
-      jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[],nextCursor:events.next_cursor||null,releases:releases.candidates||[]});
+      jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[],nextCursor:events.next_cursor||null,releases:releases.candidates||[],changes:changes.changes||[]});
     }
-    for(const item of jobsResults){workspaceState.jobs.set(item.project.slug,item.jobs);workspaceState.revisions.set(item.project.slug,item.revisions);workspaceState.events.set(item.project.slug,item.events);workspaceState.eventCursors.set(item.project.slug,item.nextCursor);workspaceState.releaseCandidates.set(item.project.slug,item.releases)}
+    for(const item of jobsResults){workspaceState.jobs.set(item.project.slug,item.jobs);workspaceState.revisions.set(item.project.slug,item.revisions);workspaceState.events.set(item.project.slug,item.events);workspaceState.eventCursors.set(item.project.slug,item.nextCursor);workspaceState.releaseCandidates.set(item.project.slug,item.releases);workspaceState.codeChanges.set(item.project.slug,item.changes)}
     workspaceState.api="ready";renderWorkspaceData();
   }catch(error){renderWorkspaceFailure(error)}
 }
@@ -190,8 +191,9 @@ function renderWorkspaceData(){
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
 
   const revisionRows=allRevisions.map(revision=>({title:"Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" ? Source SHA-256: "+revision.source_sha256+" ? Manifest: "+revision.manifest_sha256+" ? "+dateLabel(revision.created_at)}));
-  const codePanel=workspacePanel("code","Revisi source terdaftar","Mode hanya-baca. Tidak ada editor yang menulis ke source lokal atau membuat patch otomatis.");
-  appendRows(codePanel,revisionRows,"Belum ada revisi source terdaftar. Editor dan penyimpanan patch masih terkunci.");
+  const changeRows=[...workspaceState.codeChanges.values()].flat().map(change=>({title:"Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
+  const codePanel=workspacePanel("code","Revisi dan permintaan review Code Studio","Metadata hanya-baca dan dibatasi ke anggota proyek. Isi patch, komentar reviewer, object key, dan file path tidak ditampilkan.");
+  appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi atau permintaan perubahan yang terdaftar. Editor dan penyimpanan patch masih terkunci.");
   const eventRows=allEvents.map(event=>({title:event.action+" ? "+event.resource_type,detail:event.actor_id+" ? "+event.resource_id+" ? "+dateLabel(event.created_at)}));
   const activityPanel=workspacePanel("activity","Audit events","Catatan audit dibatasi ke anggota proyek dan metadata yang telah diminimalkan.");
   appendRows(activityPanel,eventRows,"Belum ada event audit untuk proyek yang dapat diakses.");

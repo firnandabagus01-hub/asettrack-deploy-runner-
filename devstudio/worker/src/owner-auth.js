@@ -27,13 +27,24 @@ async function readBody(request) {
 
 async function rateLimit(request, env, action) {
   const ip = request.headers.get("cf-connecting-ip");
-  if (!ip || ip.length > 64 || !env.AUTH_RATE_LIMITER) return false;
-  const [ipLimit, actionLimit] = await Promise.all([
-    env.AUTH_RATE_LIMITER.limit({ key: "owner-auth:ip:" + ip }),
-    env.AUTH_RATE_LIMITER.limit({ key: "owner-auth:action:" + action })
-  ]);
-  if (ipLimit?.success === false || actionLimit?.success === false) return "limited";
-  return ipLimit?.success === true && actionLimit?.success === true;
+  if (!ip || ip.length > 64) return { ok: false, reason: "auth_rate_limit_ip_missing" };
+  if (!env.AUTH_RATE_LIMITER) return { ok: false, reason: "auth_rate_limiter_binding_missing" };
+  try {
+    const [ipLimit, actionLimit] = await Promise.all([
+      env.AUTH_RATE_LIMITER.limit({ key: "owner-auth:ip:" + ip }),
+      env.AUTH_RATE_LIMITER.limit({ key: "owner-auth:action:" + action })
+    ]);
+    if (ipLimit?.success === false || actionLimit?.success === false) return { ok: false, limited: true };
+    if (ipLimit?.success === true && actionLimit?.success === true) return { ok: true };
+    return { ok: false, reason: "auth_rate_limiter_unexpected_result" };
+  } catch {
+    return { ok: false, reason: "auth_rate_limiter_call_failed" };
+  }
+}
+
+function authDiagnostic(reason) {
+  // Never include IP addresses, credentials, tokens, email addresses, or provider response bodies.
+  console.warn("[DevStudio auth diagnostic]", JSON.stringify({ stage: "owner_auth", reason }));
 }
 
 async function firebaseRequest(config, action, body) {
@@ -53,11 +64,21 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
   if (request.headers.get("origin") !== config.origin) return forbidden();
   if (!new Set(["login", "resend-verification", "password-reset", "change-email"]).has(action))
     return json({ error: "not_found" }, 404);
-  const rate = await rateLimit(request, env, action).catch(() => false);
-  if (rate === "limited") return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
-  if (rate !== true) return unavailable();
+  const rate = await rateLimit(request, env, action);
+  if (rate.limited) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+  if (!rate.ok) {
+    authDiagnostic(rate.reason || "auth_rate_limiter_unavailable");
+    return unavailable();
+  }
   const email = String(env.DEVSTUDIO_OWNER_EMAIL || "").trim();
-  if (!/^[^\s@]{1,128}@[^\s@]{1,190}\.[A-Za-z]{2,}$/.test(email) || !config.apiKey) return unavailable();
+  if (!/^[^\s@]{1,128}@[^\s@]{1,190}\.[A-Za-z]{2,}$/.test(email)) {
+    authDiagnostic("owner_email_missing_or_invalid");
+    return unavailable();
+  }
+  if (!config.apiKey) {
+    authDiagnostic("firebase_api_key_missing");
+    return unavailable();
+  }
   const parsed = await readBody(request);
   if (parsed.response) return parsed.response;
   const body = parsed.body;
@@ -66,6 +87,7 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
   if (action === "password-reset") {
     if (Object.keys(body).some(key => key !== "username")) return json({ error: "invalid_request" }, 400);
     const sent = await firebaseRequest(config, "sendOobCode", { requestType: "PASSWORD_RESET", email });
+    if (!sent.ok) authDiagnostic("firebase_password_reset_request_failed");
     return sent.ok ? json({ sent: true }) : unavailable();
   }
 
@@ -87,6 +109,7 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
     const changed = await firebaseRequest(config, "sendOobCode", {
       requestType: "VERIFY_AND_CHANGE_EMAIL", idToken: signedIn.data.idToken, newEmail: body.newEmail.trim().toLowerCase()
     });
+    if (!changed.ok) authDiagnostic("firebase_email_change_verification_failed");
     return changed.ok ? json({ verification_sent: true }) : unavailable();
   }
 
@@ -94,6 +117,7 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
     const verification = await firebaseRequest(config, "sendOobCode", {
       requestType: "VERIFY_EMAIL", idToken: signedIn.data.idToken
     });
+    if (!verification.ok) authDiagnostic("firebase_verification_email_send_failed");
     return verification.ok ? json({ error: "email_not_verified" }, 403) : unavailable();
   }
   if (action === "resend-verification") return json({ sent: true });

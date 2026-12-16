@@ -9,6 +9,7 @@ import { handleRunnerVerificationReport } from "./runner-verification-report-han
 import { handleRunnerArtifactUpload, handleRunnerJobFailure } from "./runner-artifact-upload-handler.js";
 import { readBoundedText } from "./bounded-request-body.js";
 import { handleD1ReadonlyAudit } from "./d1-readonly-audit.js";
+import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
@@ -453,6 +454,26 @@ async function getSecurityPosture(request, session, env) {
         return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
       return unavailable();
     }
+    // Live provider check uses the existing owner-managed key. The adapter validates
+    // one bucket + exact prefix and exposes list/read/write only; deleteFiles, if
+    // present on the credential, is never surfaced or invoked by this application.
+    let vaultStatus = "not_connected";
+    if (env.B2_SOURCE_APPLICATION_KEY_ID && env.B2_SOURCE_APPLICATION_KEY &&
+        env.B2_SOURCE_EXPECTED_BUCKET_ID && env.B2_SOURCE_EXPECTED_BUCKET_NAME) {
+      try {
+        const vault = await createB2PrivateSourceVault({
+          applicationKeyId: env.B2_SOURCE_APPLICATION_KEY_ID,
+          applicationKey: env.B2_SOURCE_APPLICATION_KEY,
+          expectedBucketId: env.B2_SOURCE_EXPECTED_BUCKET_ID,
+          expectedBucketName: env.B2_SOURCE_EXPECTED_BUCKET_NAME
+        });
+        const probe = await vault.probe();
+        vaultStatus = probe.connected === true && probe.prefixScoped === true ? "connected" : "unavailable";
+      } catch {
+        // Never return provider diagnostics, credentials, bucket IDs, or object names.
+        vaultStatus = "unavailable";
+      }
+    }
     // Only coarse readiness labels are returned. Never expose environment values,
     // secret presence details, account IDs, object keys, or provider diagnostics.
     return json({ checks: [
@@ -461,7 +482,7 @@ async function getSecurityPosture(request, session, env) {
       { id: "api_feature_flag", status: env.DEVSTUDIO_API_ENABLED === "true" ? "enabled" : "disabled" },
       { id: "metadata_database", status: env.DB ? "configured" : "not_configured" },
       { id: "rate_limiter", status: "configured" },
-      { id: "private_source_vault", status: "not_connected" },
+      { id: "private_source_vault", status: vaultStatus },
       { id: "storage_cost_controls", status: "owner_confirmation_required" },
       { id: "free_tier_confirmation", status: "owner_confirmation_required" },
       { id: "production", status: "locked" }

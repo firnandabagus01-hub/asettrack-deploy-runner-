@@ -49,6 +49,7 @@ function mockDb({ claim, ticketRow, jobRow } = {}) {
       return {
         bind(...params) {
           return {
+            sql, params,
             first: async () => {
               calls.push({ kind: "first", sql, params });
               if (sql.includes("FROM source_intake_claims c INNER JOIN revisions r")) return claim || null;

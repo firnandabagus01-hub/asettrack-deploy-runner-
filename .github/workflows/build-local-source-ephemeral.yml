@@ -52,12 +52,11 @@ jobs:
           test -n "$SOURCE_BUNDLE_PASSPHRASE" || { echo "::error::Missing source bundle decryption secret."; exit 1; }
           [[ "$SOURCE_BUNDLE_PASSPHRASE" =~ ^.{32,}$ ]] || { echo "::error::Source bundle passphrase is too short."; exit 1; }
           [[ "$SOURCE_BUNDLE_SHA256" =~ ^[A-Fa-f0-9]{64}$ ]] || { echo "::error::Source bundle checksum format is invalid."; exit 1; }
-          test -n "$B2_KEY_ID" && test -n "$B2_APPLICATION_KEY" || { echo "::error::B2 backup credentials are missing."; exit 1; }
           for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_STORAGE_BUCKET VITE_FIREBASE_MESSAGING_SENDER_ID VITE_FIREBASE_APP_ID VITE_FIREBASE_APPCHECK_SITE_KEY; do
             test -n "$(printenv "$name")" || { echo "::error::$name is missing from repository variables."; exit 1; }
           done
           test "$VITE_FIREBASE_PROJECT_ID" = "palapa-toserba"
-          echo "Transfer, B2 and website build configuration are present."
+          echo "Worker-mediated transfer and website build configuration are present."
 
       - name: Classify source URL safely (never print secret URL)
         shell: bash

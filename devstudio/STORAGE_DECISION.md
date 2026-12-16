@@ -41,3 +41,11 @@ Any older paragraph in this repository claiming that the B2 bucket does not exis
 ## PC independence acceptance
 
 The purpose of this decision is to retire routine dependence on local PC storage. After migration, B2 private source revisions and DevStudio online workspace must support browse/edit/review/build/restore from an Android device or any browser. PC is limited to initial source intake and emergency recovery. This target is not yet achieved; do not mark migration complete until independent backups, read-back/restore, authenticated online editing and PC-independent builds pass.
+
+## Google Drive decision — not added to the source architecture
+
+Do not add Google Drive as another source store or backup at this stage. The chosen design remains B2 as the private primary source/revision vault and Dropbox as the independent backup destination. Google Drive's free 15 GB is shared across Drive, Gmail and Google Photos, so it is not a dedicated 15 GB project allocation. Adding it now would create another credential, sync path, retention policy and restore target before the B2 workflow is proven. Reconsider only if B2's free allowance or access model proves insufficient and a separate free-tier, no-billing design is verified.
+
+## B2 free-tier guardrail
+
+Backblaze currently advertises the first 10 GB of B2 storage free, free egress up to 3x average monthly stored data, and free Class A/B/C transactions; Class D has a daily free allowance and then a charge. This does not mean unlimited free storage or a guaranteed zero-cost account. Before source upload, verify the account's actual plan, billing/payment state, bucket/key scope, caps/alerts and transaction exposure. If any payment method, billing activation, paid tier, or non-zero charge is required, stop. Do not treat B2 as an unconditional free service.

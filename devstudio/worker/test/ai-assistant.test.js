@@ -6,7 +6,7 @@ const session = { uid: "ai-test-user", role: "admin", csrf: "csrf-test" };
 function request(body, overrides = {}) {
   return new Request(origin + "/api/v1/ai/chat", {
     method: "POST", headers: { origin, "x-csrf-token": "csrf-test",
-      "content-type": "application/json", ...overrides },
+      "content-type": "application/json", "cf-connecting-ip": "203.0.113.9", ...overrides },
     body: JSON.stringify(body)
   });
 }
@@ -40,7 +40,7 @@ test("AI endpoint rejects oversized and malformed requests", async () => {
     { ...session, uid: "oversized-user" }, { AI_ENABLED: "true", API_RATE_LIMITER: edgeLimiter, AI: { run: async () => ({ response: "no" }) } }, origin);
   assert.equal(oversized.status, 400);
   const malformed = await handleAiChat(request({ ...payload, task: "deploy" }),
-    { ...session, uid: "malformed-user" }, { AI_ENABLED: "true", AI: { run: async () => ({ response: "no" }) } }, origin);
+    { ...session, uid: "malformed-user" }, { AI_ENABLED: "true", API_RATE_LIMITER: edgeLimiter, AI: { run: async () => ({ response: "no" }) } }, origin);
   assert.equal(malformed.status, 400);
 });
 test("AI endpoint applies per-user request limits", async () => {

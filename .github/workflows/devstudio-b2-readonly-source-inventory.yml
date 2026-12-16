@@ -98,21 +98,21 @@ jobs:
                   fileNameType: typeof file.fileName,
                   prefixMatch: typeof file.fileName === "string" ? file.fileName.startsWith(prefix) : false,
                   fileIdType: typeof file.fileId,
-                  sizeType: typeof file.size,
-                  sizeSafeInteger: Number.isSafeInteger(file.size),
-                  sizeNonNegative: typeof file.size === "number" ? file.size >= 0 : false,
+                  contentLengthType: typeof file.contentLength,
+                  contentLengthSafeInteger: Number.isSafeInteger(file.contentLength),
+                  contentLengthNonNegative: typeof file.contentLength === "number" ? file.contentLength >= 0 : false,
                   actionType: typeof file.action,
                   action: typeof file.action === "string" ? file.action : null,
                   metadataKeys: Object.keys(file).sort()
                 };
                 if (rejected.fileNameType !== "string" || !rejected.prefixMatch ||
-                    rejected.fileIdType !== "string" || !rejected.sizeSafeInteger ||
-                    !rejected.sizeNonNegative || rejected.action !== "upload") {
+                    rejected.fileIdType !== "string" || !rejected.contentLengthSafeInteger ||
+                    !rejected.contentLengthNonNegative || rejected.action !== "upload") {
                   console.error("B2 inventory metadata rejected; safe shape only:", JSON.stringify(rejected));
                   throw new Error("inventory_object_metadata_rejected");
                 }
                 totals.objects++;
-                totals.bytes += file.size;
+                totals.bytes += file.contentLength;
                 if (!Number.isSafeInteger(totals.bytes) || totals.objects > 20000)
                   throw new Error("inventory_object_limit_exceeded");
                 const lower = file.fileName.toLowerCase();
@@ -121,7 +121,7 @@ jobs:
                 else if (lower.endsWith(".enc")) totals.encrypted++;
                 else totals.other++;
                 hash.update(file.fileName).update("\0").update(file.fileId).update("\0")
-                  .update(String(file.size)).update("\0").update(String(file.uploadTimestamp ?? 0)).update("\n");
+                  .update(String(file.contentLength)).update("\0").update(String(file.uploadTimestamp ?? 0)).update("\n");
               }
               if (!page.nextFileName) break;
               if (typeof page.nextFileId !== "string" || !page.nextFileId)

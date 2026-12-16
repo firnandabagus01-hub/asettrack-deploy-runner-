@@ -30,7 +30,7 @@ test("rejects a streamed request body when actual bytes exceed the limit", async
       controller.close();
     }
   });
-  const request = new Request("https://example.test", { method: "POST", body });
+  const request = new Request("https://example.test", { method: "POST", body, duplex: "half" });
   const result = await readBoundedText(request, 7);
   assert.deepEqual(result, { ok: false, reason: "too_large" });
 });

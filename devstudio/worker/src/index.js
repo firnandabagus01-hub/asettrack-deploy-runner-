@@ -7,6 +7,7 @@ import {
 } from "./runner-ticket-http-handler.js";
 import { handleRunnerVerificationReport } from "./runner-verification-report-handler.js";
 import { handleRunnerArtifactUpload, handleRunnerJobFailure } from "./runner-artifact-upload-handler.js";
+import { readBoundedText } from "./bounded-request-body.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
@@ -102,9 +103,9 @@ async function verifySession(request, secret) {
   } catch { return null; }
 }
 
-async function getFirebaseKeys() {
+async function getFirebaseKeys(forceRefresh = false) {
   const now = Date.now();
-  if (jwksCache && now < jwksExpiresAt) return jwksCache;
+  if (!forceRefresh && jwksCache && now < jwksExpiresAt) return jwksCache;
   const response = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com",
     { signal: AbortSignal.timeout(8000), headers: { accept: "application/json" } });
   if (!response.ok) throw new Error("firebase_keys_unavailable");
@@ -132,8 +133,12 @@ async function verifyFirebaseIdToken(token, projectId) {
     const claims = decodeJsonPart(parts[1]);
     if (header.alg !== "RS256" || typeof header.kid !== "string" || header.typ !== "JWT")
       return { claims: null, reason: "token_header_rejected" };
-    const keys = await getFirebaseKeys();
-    const jwk = keys.find(key => key.kid === header.kid && key.kty === "RSA" && key.use === "sig");
+    let keys = await getFirebaseKeys();
+    let jwk = keys.find(key => key.kid === header.kid && key.kty === "RSA" && key.use === "sig");
+    if (!jwk) {
+      keys = await getFirebaseKeys(true);
+      jwk = keys.find(key => key.kid === header.kid && key.kty === "RSA" && key.use === "sig");
+    }
     if (!jwk) return { claims: null, reason: "signing_key_not_found" };
     const key = await crypto.subtle.importKey("jwk", jwk,
       { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
@@ -149,7 +154,7 @@ async function verifyFirebaseIdToken(token, projectId) {
     if (!Number.isFinite(claims.iat) || !Number.isFinite(claims.exp) ||
         !Number.isFinite(claims.auth_time)) return { claims: null, reason: "token_time_claim_invalid" };
     if (claims.iat > now + 60 || claims.exp <= now || claims.auth_time > now + 60 ||
-        claims.auth_time < now - 24 * 60 * 60 || claims.exp - claims.iat > 3600)
+        claims.exp - claims.iat > 3600)
       return { claims: null, reason: "token_expired_or_time_window_rejected" };
     if (claims.email_verified !== true) return { claims: null, reason: "email_not_verified" };
     if (typeof claims.email !== "string" || claims.email.length > 320)
@@ -206,10 +211,13 @@ async function handleLogin(request, env, config) {
 async function createSession(request, config) {
   if (!sameOrigin(request, config.origin)) return forbidden();
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return json({ error: "invalid_content_type" }, 415);
-  const raw = await request.text();
-  if (raw.length > 12000) return json({ error: "request_too_large" }, 413);
+  const bounded = await readBoundedText(request, 12000);
+  if (!bounded.ok) {
+    if (bounded.reason === "too_large") return json({ error: "request_too_large" }, 413);
+    return json({ error: "invalid_request" }, 400);
+  }
   let body;
-  try { body = JSON.parse(raw); } catch { return json({ error: "invalid_request" }, 400); }
+  try { body = JSON.parse(bounded.text); } catch { return json({ error: "invalid_request" }, 400); }
   const verification = await verifyFirebaseIdToken(body.idToken, config.projectId);
   if (!verification.claims) {
     authDiagnostic("firebase_id_token", verification.reason);
@@ -372,10 +380,13 @@ async function createProjectJob(request, session, env, config, slug) {
       typeof env.DB.batch !== "function") return unavailable();
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json"))
     return json({ error: "invalid_content_type" }, 415);
-  const raw = await request.text();
-  if (raw.length > 2048) return json({ error: "request_too_large" }, 413);
+  const bounded = await readBoundedText(request, 2048);
+  if (!bounded.ok) {
+    if (bounded.reason === "too_large") return json({ error: "request_too_large" }, 413);
+    return json({ error: "invalid_request" }, 400);
+  }
   let body;
-  try { body = JSON.parse(raw); } catch { return json({ error: "invalid_request" }, 400); }
+  try { body = JSON.parse(bounded.text); } catch { return json({ error: "invalid_request" }, 400); }
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       Object.keys(body).sort().join(",") !== "environment,revision_id,target" ||
       typeof body.revision_id !== "string" || !body.revision_id ||

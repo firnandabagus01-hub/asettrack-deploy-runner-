@@ -1,3 +1,4 @@
+import { readBoundedText } from "./bounded-request-body.js";
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
     "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" }
@@ -9,10 +10,14 @@ const unauthorized = () => json({ error: "unauthorized" }, 401);
 async function readBody(request) {
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json"))
     return { response: json({ error: "invalid_content_type" }, 415) };
-  const raw = await request.text();
-  if (raw.length > 4096) return { response: json({ error: "request_too_large" }, 413) };
+  const bounded = await readBoundedText(request, 4096);
+  if (!bounded.ok) {
+    const status = bounded.reason === "too_large" ? 413 : 400;
+    const error = bounded.reason === "too_large" ? "request_too_large" : "invalid_request";
+    return { response: json({ error }, status) };
+  }
   try {
-    const body = JSON.parse(raw);
+    const body = JSON.parse(bounded.text);
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         Object.keys(body).some(key => !["username", "password", "newEmail"].includes(key)))
       return { response: json({ error: "invalid_request" }, 400) };

@@ -91,7 +91,7 @@ test("B2 private source adapter reuses an existing identical object without uplo
 test("B2 private source adapter rejects an existing object-name conflict", async () => {
   const provider = fakeProvider({ listedSize: 999 });
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
-  await assert.rejects(() => vault.putImmutable({
+  await assert.rejects(async () => vault.putImmutable({
     objectName: "devstudio/source/rev/source.zip",
     bytes: provider.archive, expectedSha256: await digest(provider.archive)
   }), /b2_source_object_name_conflict/);

@@ -34,8 +34,20 @@ function request() {
 }
 function dbMock() {
  const calls=[];
- const DB={calls,prepare(sql){return {bind(...params){return {first:async()=>{calls.push({sql,params,kind:"first"});return row;}}};}},
-  batch:async statements=>{calls.push({kind:"batch",statements});return statements.map(()=>({success:true,meta:{changes:1}}));}};
+ const DB={
+  calls,
+  prepare(sql) {
+   return {
+    bind(...params) {
+     return { first: async()=>{ calls.push({sql,params,kind:"first"}); return row; } };
+    }
+   };
+  },
+  batch: async statements => {
+   calls.push({kind:"batch",statements});
+   return statements.map(()=>({success:true,meta:{changes:1}}));
+  }
+ };
  return DB;
 }
 test("artifact endpoint remains owner-locked before OIDC, D1 or B2",async()=>{

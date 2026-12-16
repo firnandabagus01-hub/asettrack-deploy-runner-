@@ -158,3 +158,11 @@ As of this contract:
 - D1 schema exists and has passed in-memory SQLite integrity/append-only tests, but is not bound to the Worker.
 - No operational project, build, code-edit, backup/restore, AI, or persistent Activity Log API is enabled.
 - Build Center, Code Studio, AI, Backup & Restore, and Activity Log must not display simulated operational success.
+
+### Code Studio review metadata (read-only)
+
+| Method and path | Minimum role | Behavior |
+|---|---|---|
+| GET `/api/v1/projects/{projectSlug}/code-changes` | project member | Return at most 50 change-request metadata records scoped to the caller's project membership. Includes opaque change ID, base revision ID, patch/diff hashes, status, requester/reviewer UIDs, and lifecycle timestamps. Excludes patch contents, private object keys, reviewer notes, and file paths. Requires the API feature flag, D1 schema migrations, and per-UID/per-IP rate limiting. |
+
+This endpoint does not create, submit, approve, reject, or apply a patch. It remains unavailable until the required metadata migrations are applied through the separately approved rollout process.

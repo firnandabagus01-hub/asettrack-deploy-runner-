@@ -190,7 +190,7 @@ export async function handleRunnerTicketRequest({
 
     const token = randomTicket();
     const ticketHash = await sha256Hex(new TextEncoder().encode(token));
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    const expiresAt = new Date(Date.now() + (body.ticket_kind === "job-failure" ? 60 : 5) * 60 * 1000).toISOString();
     const insertTicket = env.DB.prepare(
       "INSERT INTO source_access_tickets " +
       "(ticket_id,ticket_sha256,ticket_kind,claim_id,job_id,project_id,revision_id,target," +

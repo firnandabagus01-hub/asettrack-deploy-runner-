@@ -33,7 +33,8 @@ export async function handleAiChat(request, session, env, origin) {
   let body;
   try { body = JSON.parse(raw); } catch { return deny(400, "invalid_request"); }
   if (!body || typeof body !== "object" || Array.isArray(body) ||
-      Object.keys(body).sort().join(",") !== "code,history,question,task" ||
+      Object.keys(body).sort().join(",") !== "code,consent,history,question,task" ||
+      body.consent !== true ||
       typeof body.question !== "string" || !body.question.trim() || body.question.length > 3000 ||
       typeof body.code !== "string" || body.code.length > 9000 ||
       body.task !== "general" ||

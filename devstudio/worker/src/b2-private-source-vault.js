@@ -68,13 +68,13 @@ function safeObjectName(value, prefix) {
  */
 export async function createB2PrivateSourceVault({
   applicationKeyId, applicationKey, expectedBucketId, expectedBucketName,
-  requiredNamePrefix = "devstudio/source/", fetchImpl = fetch, timeoutMs = 15000
+  requiredNamePrefix = "source-transfer/", fetchImpl = fetch, timeoutMs = 15000
 }) {
   if (typeof applicationKeyId !== "string" || !applicationKeyId ||
       typeof applicationKey !== "string" || !applicationKey ||
       !BUCKET_ID.test(expectedBucketId || "") ||
       typeof expectedBucketName !== "string" || !/^[A-Za-z0-9._-]{3,100}$/.test(expectedBucketName) ||
-      typeof requiredNamePrefix !== "string" || !/^devstudio\/[A-Za-z0-9/_-]+\/$/.test(requiredNamePrefix) ||
+      typeof requiredNamePrefix !== "string" || requiredNamePrefix !== "source-transfer/" ||
       typeof fetchImpl !== "function" || !Number.isSafeInteger(timeoutMs) ||
       timeoutMs < 1000 || timeoutMs > 30000)
     throw new TypeError("b2_private_source_vault_configuration_invalid");
@@ -95,7 +95,10 @@ export async function createB2PrivateSourceVault({
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
       !Array.isArray(capabilities) ||
       !["listFiles", "readFiles", "writeFiles"].every(capability => capabilities.includes(capability)) ||
-      capabilities.some(capability => !["listFiles", "readFiles", "writeFiles"].includes(capability)) ||
+      // Existing owner-managed key also carries deleteFiles. The adapter deliberately
+      // tolerates that known capability for compatibility, but never exposes or calls
+      // a delete operation. This is not equivalent to a least-privilege B2 key.
+      capabilities.some(capability => !["listFiles", "readFiles", "writeFiles", "deleteFiles"].includes(capability)) ||
       !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId ||
       allowed.buckets[0]?.name !== expectedBucketName ||

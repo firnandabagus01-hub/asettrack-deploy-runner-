@@ -72,7 +72,7 @@ test("uploads readback-verified APK then atomically consumes ticket, completes j
  assert.equal(payload.status,"succeeded");
  assert.equal(payload.artifact_sha256,digest);
  assert.equal(storedArgs.expectedSha256,digest);
- assert.equal(storedArgs.objectName,"devstudio/artifacts/"+row.job_id+"/run-"+claims.runId+"-attempt-1.apk");
+ assert.equal(storedArgs.objectName,"devstudio/artifacts/"+row.project_id+"/"+row.job_id+"/run-"+claims.runId+"-attempt-1-"+digest+".apk");
  const batch=DB.calls.find(call=>call.kind==="batch");
  assert.equal(batch.statements.length,3);
 });

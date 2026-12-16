@@ -133,7 +133,7 @@ export async function createB2PrivateSourceVault({
           !Number.isSafeInteger(Number(matches[0].size)) ||
           Number(matches[0].size) < 0 || Number(matches[0].size) > maximumBytes)
         throw new Error("b2_source_object_not_unique_or_size_rejected");
-      const readbackUrl = new URL(downloadBase + "/b2api/v2/b2_download_file_by_id");
+      const readbackUrl = new URL(downloadBase + "/b2api/v4/b2_download_file_by_id");
       readbackUrl.searchParams.set("fileId", matches[0].fileId);
       const readback = await fetchImpl(readbackUrl.toString(), {
         method: "GET", headers: { authorization: authToken },
@@ -172,7 +172,7 @@ export async function createB2PrivateSourceVault({
         if (typeof existing.fileId !== "string" || !existing.fileId ||
             Number(existing.size) !== bytes.byteLength)
           throw new Error("b2_source_object_name_conflict");
-        const existingUrl = new URL(downloadBase + "/b2api/v2/b2_download_file_by_id");
+        const existingUrl = new URL(downloadBase + "/b2api/v4/b2_download_file_by_id");
         existingUrl.searchParams.set("fileId", existing.fileId);
         const existingResponse = await fetchImpl(existingUrl.toString(), {
           method: "GET", headers: { authorization: authToken },
@@ -214,7 +214,7 @@ export async function createB2PrivateSourceVault({
           stored.fileName !== name || stored.contentLength !== bytes.byteLength)
         throw new Error("b2_source_upload_receipt_mismatch");
 
-      const readbackUrl = new URL(downloadBase + "/b2api/v2/b2_download_file_by_id");
+      const readbackUrl = new URL(downloadBase + "/b2api/v4/b2_download_file_by_id");
       readbackUrl.searchParams.set("fileId", stored.fileId);
       const readback = await fetchImpl(readbackUrl.toString(), {
         method: "GET", headers: { authorization: authToken },

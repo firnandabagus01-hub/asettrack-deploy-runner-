@@ -16,6 +16,8 @@ def require(condition, message):
 require("workflow_dispatch:" in workflow, "D1 provisioning must remain manual-only")
 require("PROVISION_DEVSTUDIO_D1_FREE_ONLY" in workflow, "explicit provisioning confirmation is missing")
 require("WORKERS_FREE_NO_BILLING_CONFIRMED" in workflow, "no-billing confirmation is missing")
+require("D1_LEDGER_RECONCILED_BACKUP_VERIFIED" in workflow,
+        "live D1 ledger reconciliation and recoverable-backup confirmation is missing")
 require("find ../schema -maxdepth 1 -type f -name '*.sql'" in workflow,
         "expected migration names must be derived from the checked-out schema")
 require("SELECT name FROM sqlite_master WHERE type='table' AND name='d1_migrations'" in workflow,

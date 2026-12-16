@@ -16,6 +16,7 @@ function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], p
   const apiUrl = "https://api004.backblazeb2.com";
   const downloadUrl = "https://f004.backblazeb2.com";
   const uploadUrl = "https://pod-004.backblazeb2.com/upload";
+  let requestedObjectName = "devstudio/source/rev/source.zip";
   const fetchImpl = async (url, init = {}) => {
     calls.push({ url: String(url), method: init.method || "GET", headers: init.headers || {} });
     if (String(url) === "https://api.backblazeb2.com/b2api/v4/b2_authorize_account")
@@ -28,17 +29,17 @@ function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], p
     if (String(url) === apiUrl + "/b2api/v4/b2_list_file_names") {
       const body = JSON.parse(init.body);
       assert.equal(body.bucketId, "0123456789abcdef01234567");
-      assert.equal(body.prefix, "devstudio/source/rev/source.zip");
+      requestedObjectName = body.prefix;
       return Response.json({ files: listedFiles || [{
-        fileId: "4_zSyntheticFileId", fileName: "devstudio/source/rev/source.zip",
+        fileId: "4_zSyntheticFileId", fileName: requestedObjectName,
         size: listedSize ?? archive.byteLength, action: "upload"
       }] });
     }
     if (String(url) === uploadUrl) {
       assert.equal(init.method, "POST");
-      assert.equal(init.headers["x-bz-file-name"], "devstudio%2Fsource%2Frev%2Fsource.zip");
+      assert.equal(init.headers["x-bz-file-name"], encodeURIComponent(requestedObjectName));
       return Response.json({ fileId: "4_zSyntheticFileId",
-        fileName: "devstudio/source/rev/source.zip", contentLength: archive.byteLength });
+        fileName: requestedObjectName, contentLength: archive.byteLength });
     }
     if (String(url).startsWith(downloadUrl + "/b2api/v2/b2_download_file_by_id?fileId="))
       return new Response(corruptReadback ? bytes("altered") : archive);

@@ -41,7 +41,7 @@ function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], p
       return Response.json({ fileId: "4_zSyntheticFileId",
         fileName: requestedObjectName, contentLength: archive.byteLength });
     }
-    if (String(url).startsWith(downloadUrl + "/b2api/v2/b2_download_file_by_id?fileId="))
+    if (String(url).startsWith(downloadUrl + "/b2api/v4/b2_download_file_by_id?fileId="))
       return new Response(corruptReadback ? bytes("altered") : archive);
     throw new Error("unexpected_provider_call");
   };
@@ -57,8 +57,14 @@ test("B2 private source adapter requires bucket and prefix scoped read/write key
   const bad = fakeProvider({ capabilities: ["listFiles","readFiles"] });
   await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: bad.fetchImpl }),
     /b2_source_key_scope_rejected/);
-  const wrongPrefix = fakeProvider({ prefix: "" });
+  const wrongPrefix = fakeProvider({ prefix: "source-transfer/" });
   await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: wrongPrefix.fetchImpl }),
+    /b2_source_key_scope_rejected/);
+});
+
+test("B2 private source adapter rejects delete capability even when bucket and prefix match", async () => {
+  const overprivileged = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","deleteFiles"] });
+  await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: overprivileged.fetchImpl }),
     /b2_source_key_scope_rejected/);
 });
 

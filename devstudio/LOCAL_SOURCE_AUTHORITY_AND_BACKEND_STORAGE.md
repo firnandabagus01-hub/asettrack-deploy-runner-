@@ -1,15 +1,15 @@
-# Local source authority and DevStudio backend storage contract
+# B2 primary source authority and DevStudio backend contract
 
-Status: implementation contract prepared; live backend activation remains gated. This document is authoritative for the current transition and supersedes any older cloud-first wording that would make B2 or GitHub the source of truth.
+Status: architecture decision confirmed by owner on 2026-12-16. Backblaze B2 is the authoritative source store; PC folders are backup copies only. Operational Worker integration remains gated and must not be represented as live until canary acceptance passes.
 
 ## 1. Authority boundary
 
-- The owner's local Android and Website working folders are the sole canonical source of truth.
-- The Android and Website source folders remain authoritative for edits, approvals, and release decisions. A cloud copy is a verified mirror/recovery copy, not an independent authority and never overwrites local source automatically.
-- Backblaze B2 bucket `palapa-devstudio-vault`, prefix `devstudio/source/`, stores immutable encrypted source snapshots and verified revisions as backend-managed storage.
+- Backblaze B2 bucket `palapa-devstudio-vault`, prefix `devstudio/source/`, is the intended authoritative repository for approved Android and Website source revisions.
+- The PC's Android and Website working folders are local backup/working copies, not the authority. They must be kept recoverable, but a local edit is not canonical until submitted to DevStudio and committed as a verified B2 revision.
 - Dropbox `/DevStudio-Backups` is an independent encrypted backup destination.
 - GitHub stores DevStudio control-plane code, schemas, tests, workflows, and verification evidence only. It must never receive AsetTrack source archives or plaintext source.
-- A restore is staged into a new isolated folder. It is compared against the recorded manifest and hashes; it never replaces canonical local folders without a separate explicit approval.
+- B2 revisions are immutable. An approved change creates a new revision; it never silently overwrites an earlier revision.
+- A restore from B2 to PC is staged into a new isolated folder, checked against manifest and hashes, then promoted to the local backup folder only after explicit approval. Never auto-overwrite a working folder.
 
 ## 2. Backend connection boundary
 
@@ -17,7 +17,7 @@ The Cloudflare Worker is the only component allowed to communicate with B2. Brow
 
 The Worker B2 adapter is `worker/src/b2-private-source-vault.js`. It must:
 - authenticate server-side using Worker secrets;
-- validate the exact bucket ID/name and `devstudio/source/` prefix;
+- validate exact bucket ID/name and `devstudio/source/` prefix;
 - accept exactly `listFiles`, `readFiles`, and `writeFiles`; reject delete and every extra capability;
 - generate object names server-side and reject traversal/unsafe names;
 - enforce the 50 MiB archive and 8 KiB manifest limits;
@@ -25,24 +25,24 @@ The Worker B2 adapter is `worker/src/b2-private-source-vault.js`. It must:
 - refuse ambiguous or conflicting immutable object names;
 - never expose provider credentials or raw provider errors to clients.
 
-## 3. Safe source-send flow (local canonical source -> backend mirror)
+## 3. Safe source-send flow (PC backup/approved intake -> B2 authority)
 
-1. Read only the approved local Android and Website working folders.
-2. Build a deterministic manifest containing project, revision identity, target, file paths, sizes, and per-file hashes. Exclude credentials, signing material, user data, local caches, and generated output unless a separately approved contract includes them.
-3. Create the encrypted source bundle locally. Verify authenticated decryption, manifest, archive safety, file hashes, and package/project identity before transfer.
+1. DevStudio reads an explicitly selected local backup snapshot or an approved online workspace revision.
+2. Build a deterministic manifest containing project, revision identity, target, file paths, sizes, and per-file hashes. Exclude credentials, signing material, user data, local caches, and generated output unless separately approved.
+3. Create the encrypted source bundle. Verify authenticated decryption, manifest, archive safety, file hashes, and package/project identity before transfer.
 4. Send the encrypted bundle through the authenticated DevStudio Worker intake endpoint. The browser session must be owner/operator authorized, same-origin, CSRF protected, rate limited, and the request must carry a timestamped single-use HMAC nonce bound to method, path, content length, and both digests.
 5. The Worker reserves the revision and quota claim in D1 before provider writes. It uploads immutable objects to B2 and verifies exact file-ID read-back and SHA-256 before marking storage evidence.
 6. The Worker returns only an opaque revision receipt and digest metadata. It never returns B2 credentials or upload URLs.
-7. The local canonical source remains unchanged. A failed or partial transfer is recorded for reconciliation; it does not trigger delete, overwrite, or source replacement.
+7. Only after durable D1 evidence and B2 read-back verification is the revision canonical. A failed or partial transfer remains uncommitted and does not replace the current canonical revision.
 
-## 4. Safe source-read flow (backend mirror -> isolated consumer)
+## 4. Safe source-read flow (B2 authority -> online workspace or PC backup)
 
 1. An authorized workflow requests a short-lived, single-use source-access ticket. GitHub Actions authenticates with GitHub OIDC pinned to repository ID, owner ID, main ref, workflow ref/SHA, run ID, and staging environment.
 2. D1 stores only the ticket hash and binds the ticket to project, revision, target, source digest, manifest digest, workflow identity, run, and expiry.
 3. The runner presents the opaque ticket to the Worker. It never receives B2 credentials or object keys.
 4. The Worker revalidates the ticket, expiry, run binding, revision evidence, bucket scope, exact object names, expected sizes, and SHA-256. The ticket is consumed only after successful provider read-back.
 5. The Worker streams the archive and exact manifest bytes to an ephemeral staging runner. The runner verifies the digest again before safe extraction into an isolated temporary directory.
-6. The runner removes plaintext source and temporary artifacts at job completion. It cannot publish production or overwrite canonical local source.
+6. The runner removes plaintext source and temporary artifacts at job completion. It cannot publish production or overwrite the PC backup automatically.
 
 ## 5. Required activation gates
 
@@ -53,27 +53,23 @@ The existing source-intake and runner-ticket handlers contain independent source
 - a non-production synthetic canary completes upload, exact file-ID read-back, and digest verification;
 - D1 claim, nonce, ticket, quota, and reconciliation behavior passes integration tests against the live schema;
 - free-tier/account limits and zero-spend guardrails remain valid;
-- owner explicitly approves the operational activation separately.
+- owner explicitly approves operational activation separately.
 
-No production deployment, D1 migration, billing change, paid service, AI activation, build dispatch, or production feature unlock is implied by this contract.
+No production deployment, D1 migration, billing change, paid service, AI activation, build dispatch, or production feature unlock is implied by this document.
 
-## 6. Current verified restore evidence (2026-12-16)
+## 6. Current evidence and honest status (2026-12-16)
 
-The owner reports:
-- encrypted source archive stored in B2 and downloaded again with identical bytes;
-- SHA-256 MATCH and HMAC MATCH;
-- authenticated decryption PASS;
-- restore test PASS with Android 125 files and Website 178 files;
-- local canonical source folders remain intact.
+The owner reports that the encrypted source archive is stored in B2, downloaded again with identical bytes, SHA-256 and HMAC match, authenticated decryption passed, and restore test passed (Android 125 files; Website 178 files). This establishes an independently verified encrypted B2 archive and restore test.
 
-This proves encrypted archive storage/read-back and restore integrity. It does not, by itself, prove that the DevStudio Worker intake/read endpoints are deployed, activated, or integrated with the live D1 ledger. Keep those claims separate.
+It does NOT establish that the DevStudio Worker intake/read endpoints are deployed, activated, or integrated with live D1. The source adapter and protected handlers exist in code but remain activation-locked. Keep these facts distinct.
 
 ## 7. Acceptance criteria
 
-- Local Android and Website folders remain canonical and unchanged by cloud operations.
-- A backend upload is accepted only after B2 exact read-back digest verification and durable D1 evidence.
-- A backend download is available only through a bound, short-lived, single-use ticket and is digest-verified before extraction.
+- B2 is the authoritative store for approved source revisions.
+- A revision becomes canonical only after B2 exact read-back digest verification and durable D1 evidence.
+- A source download is available only through a bound, short-lived, single-use ticket and is digest-verified before extraction.
 - No browser or runner receives B2 credentials.
 - No delete capability or delete endpoint is used.
-- No automatic cloud-to-local overwrite is possible.
-- All source changes continue to originate from the local canonical source and approved change workflow.
+- PC copies are refreshed from verified B2 revisions and are never silently promoted over B2.
+- No automatic cloud-to-PC overwrite is possible.
+- Online editing/building can continue without the PC once the authenticated read/write path and independent backup/restore are operational.

@@ -1,4 +1,4 @@
-> **Current source-authority rule (2026-12-16):** The user's local Android and Website working folders remain the sole canonical source of truth. B2 is a verified encrypted backend mirror/revision store and Dropbox is an independent backup; neither may automatically overwrite local source. This rule supersedes any older cloud-first wording below. Worker-side B2 intake/read integration remains code-prepared but activation-locked pending live D1/schema and canary acceptance.
+> **Owner-confirmed authority decision (2026-12-16):** Backblaze B2 `palapa-devstudio-vault` is the primary source of truth for approved Android and Website revisions. PC folders are backup copies only. Dropbox remains an independent backup. This supersedes any older wording that calls the PC canonical. A B2 encrypted archive has passed owner-reported read-back and restore verification; Worker/D1 integration is still activation-locked until its live gates pass.
 
 # DevStudio storage decision — B2 primary, Dropbox independent copy
 

@@ -1,3 +1,5 @@
+> **Authority decision (owner confirmed 2026-12-16):** B2 is the primary source of truth for approved Android and Website revisions. PC working folders are local backup copies only; Dropbox is the independent backup. A revision becomes canonical only after authenticated Worker intake, immutable B2 upload, exact file-ID read-back/hash verification, and durable D1 evidence. Cloud-to-PC restore is staged and verified, never an automatic overwrite.
+
 # Private source vault container
 
 Status (2026-12-16): the owner reports that the encrypted Android/Website source archive has been stored in the private B2 bucket, downloaded again with identical bytes, authenticated/decrypted, and restored successfully (Android 125 files; Website 178 files). The local source folders remain intact. The Worker-side B2 adapter and protected intake/read handlers are implemented in source but remain independently source-code locked; this external B2 backup success does not mean the Worker API is operationally connected or that its D1 ledger is live-ready. The route also requires the explicit `SOURCE_INTAKE_LEDGER_READY=true` gate after the live migration ledger is reconciled.

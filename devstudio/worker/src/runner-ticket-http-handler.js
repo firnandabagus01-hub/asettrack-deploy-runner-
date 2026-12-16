@@ -149,9 +149,9 @@ export async function handleRunnerTicketRequest({
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       Object.keys(body).sort().join(",") !== "claim_id,job_id,ticket_kind" ||
       typeof body.claim_id !== "string" || !/^[A-Za-z0-9-]{16,64}$/.test(body.claim_id) ||
-      !["verify-download", "build-download"].includes(body.ticket_kind) ||
+      !["verify-download", "build-download", "artifact-upload"].includes(body.ticket_kind) ||
       (body.ticket_kind === "verify-download" && body.job_id !== null) ||
-      (body.ticket_kind === "build-download" &&
+      (["build-download", "artifact-upload"].includes(body.ticket_kind) &&
         (typeof body.job_id !== "string" || !/^[A-Za-z0-9-]{16,64}$/.test(body.job_id))))
     return reject("invalid_ticket_request");
 

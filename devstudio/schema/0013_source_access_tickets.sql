@@ -74,6 +74,8 @@ WHEN NOT EXISTS (
   NEW.ticket_kind='artifact-upload' AND NOT EXISTS (
     SELECT 1 FROM jobs j
     JOIN environments e ON e.environment_id=j.environment_id AND e.project_id=j.project_id
+    JOIN revision_verifications v ON v.project_id=j.project_id AND v.revision_id=j.revision_id
+      AND v.source_sha256=NEW.source_sha256 AND v.manifest_sha256=NEW.manifest_sha256
     WHERE j.job_id=NEW.job_id AND j.project_id=NEW.project_id
       AND j.revision_id=NEW.revision_id AND j.target=NEW.target
       AND j.status='running' AND e.name='staging'

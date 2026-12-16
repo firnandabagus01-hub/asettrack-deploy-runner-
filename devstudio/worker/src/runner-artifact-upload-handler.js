@@ -100,7 +100,7 @@ export async function handleRunnerArtifactUpload({
         row.repository_id !== claims.repositoryId || row.workflow_sha !== claims.workflowSha)
       return reject("runner_identity_mismatch",403);
     if (row.job_status !== "running" || row.environment_name !== "staging" ||
-        (row.runner_run_id && row.runner_run_id !== claims.runId))
+        row.runner_run_id !== claims.runId)
       return reject("job_not_uploadable",409);
 
     const type = row.target === "android-group"
@@ -219,7 +219,7 @@ export async function handleRunnerJobFailure({
         row.repository_id !== claims.repositoryId || row.workflow_sha !== claims.workflowSha)
       return reject("runner_identity_mismatch",403);
     if (row.job_status !== "running" || row.environment_name !== "staging" ||
-        (row.runner_run_id && row.runner_run_id !== claims.runId))
+        row.runner_run_id !== claims.runId)
       return reject("job_not_failible",409);
     const finishedAt = new Date().toISOString();
     const actor = "github-actions:"+claims.repositoryId+":"+claims.runId+":"+claims.runAttempt;

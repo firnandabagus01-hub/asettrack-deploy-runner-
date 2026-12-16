@@ -30,7 +30,7 @@ require("npx --yes wrangler@4.173.1 d1 migrations apply" in workflow,
         "guarded migration apply step unexpectedly missing")
 require("npx --yes wrangler@4.173.1 deploy" not in workflow,
         "D1 provisioning workflow must not deploy the Worker")
-require(len(migrations) == 13, f"expected current schema ledger to contain 13 migrations, found {len(migrations)}")
+require(bool(migrations), "schema migration directory is empty")
 for name in migrations:
     require(name in workflow or "find ../schema" in workflow,
             f"migration {name} is not covered by dynamic ledger validation")

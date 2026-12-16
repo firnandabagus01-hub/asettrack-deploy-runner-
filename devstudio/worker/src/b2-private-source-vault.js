@@ -153,7 +153,7 @@ export async function createB2PrivateSourceVault({
       const name = safeObjectName(objectName, requiredNamePrefix);
       if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > MAX_ARCHIVE_BYTES ||
           !SHA256.test(expectedSha256 || "") || await digestHex("SHA-256", bytes) !== expectedSha256 ||
-          typeof contentType !== "string" || !/^(application\/zip|application\/json)$/.test(contentType))
+          typeof contentType !== "string" || !/^(application\/zip|application\/json|application\/vnd\.android\.package-archive)$/.test(contentType))
         throw new Error("b2_source_payload_digest_or_size_rejected");
 
       // Idempotent retry: never create a second B2 version for an existing object name.

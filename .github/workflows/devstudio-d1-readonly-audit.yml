@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
-          import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+          import { readdirSync, writeFileSync } from "node:fs";
           import { resolve } from "node:path";
 
           const token = process.env.CLOUDFLARE_API_TOKEN;

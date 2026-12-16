@@ -77,3 +77,12 @@ The GitHub Actions B2 preflight is now manual-only and read-only, using Native A
 - Ran the existing authenticated bundle verifier against the Dropbox-downloaded bytes. AES-256-GCM authentication, ZIP CRC, embedded manifest, Android 92-file tree and Website 59-file tree all passed; both tree hashes matched the current local source. Android Group package/version/code and Website HEAD identity passed. The verifier checked archive contents without performing a clean-directory extraction.
 - Temporary download, decrypted archive and verifier copy were removed. No source directory was changed. Dropbox free quota is not yet independently confirmed; no upgrade/billing action was taken.
 - B2 object read-back and restore remain pending because the existing key scope does not satisfy the Worker contract. No new key was created and no gate was weakened.
+
+## 2026-12-16 B2 backup and restore acceptance update
+
+- Owner reports the encrypted Android + Website archive was successfully stored in `palapa-devstudio-vault` and downloaded again; downloaded encrypted bytes exactly match the local encrypted archive.
+- SHA-256: MATCH. HMAC: MATCH. Authenticated decryption: PASS.
+- Clean restore extraction: Android 125 files; Website 178 files. Overall `RESTORE TEST PASS`.
+- Original local source folders remain intact. The isolated restore-test output remains separate from active source; its owner-local path is intentionally omitted from this public repository.
+- This supersedes earlier statements in this document that B2 read-back/decryption/restore were pending. The reported archive-level backup and restore acceptance is now PASS. It does not mean cloud-first migration, authenticated online editing, DevStudio restore UI, or PC-independent builds are complete.
+- No AsetTrack source/archive or credentials were committed. No production deployment, D1 migration, AI activation, billing action, or active-source overwrite was performed.

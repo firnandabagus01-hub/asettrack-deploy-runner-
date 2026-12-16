@@ -1,0 +1,162 @@
+name: DevStudio B2 read-only encrypted source integrity
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devstudio-b2-readonly-encrypted-integrity
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Read and authenticate encrypted B2 source without restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download exact scoped object and verify SHA-256, AES-GCM and ZIP
+        shell: bash
+        env:
+          B2_KEY_ID: ${{ secrets.DEVSTUDIO_B2_TRANSFER_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.DEVSTUDIO_B2_TRANSFER_APPLICATION_KEY }}
+          EXPECTED_SHA256: ${{ secrets.LOCAL_SOURCE_BUNDLE_SHA256 }}
+          BUNDLE_PASSPHRASE: ${{ secrets.LOCAL_SOURCE_BUNDLE_PASSPHRASE }}
+          EXPECTED_BUCKET_ID: 14e9650daea37a5dad2a021d
+          EXPECTED_BUCKET_NAME: palapa-devstudio-vault
+          SOURCE_PREFIX: devstudio/source/
+        run: |
+          set -euo pipefail
+          test -n "$B2_KEY_ID" && test -n "$B2_APPLICATION_KEY"
+          [[ "$EXPECTED_SHA256" =~ ^[A-Fa-f0-9]{64}$ ]]
+          test -n "$BUNDLE_PASSPHRASE"
+          [[ "$BUNDLE_PASSPHRASE" =~ ^.{32,}$ ]]
+          work="$RUNNER_TEMP/devstudio-b2-integrity"
+          mkdir -m 700 -p "$work"
+          trap 'rm -rf "$work"' EXIT
+          export WORKDIR="$work"
+
+          node --input-type=module <<'NODE'
+          import { createHash } from "node:crypto";
+          import { writeFile } from "node:fs/promises";
+
+          const prefix = process.env.SOURCE_PREFIX;
+          const bucketId = process.env.EXPECTED_BUCKET_ID;
+          const bucketName = process.env.EXPECTED_BUCKET_NAME;
+          const expected = process.env.EXPECTED_SHA256.toLowerCase();
+          const maxBytes = 50 * 1024 * 1024;
+
+          async function json(response, label) {
+            if (!response.ok) throw new Error(label + "_http_" + response.status);
+            return response.json();
+          }
+          const authResponse = await fetch("https://api.backblazeb2.com/b2api/v4/b2_authorize_account", {
+            headers: {
+              authorization: "Basic " + Buffer.from(process.env.B2_KEY_ID + ":" + process.env.B2_APPLICATION_KEY).toString("base64"),
+              accept: "application/json"
+            },
+            signal: AbortSignal.timeout(15000)
+          });
+          const auth = await json(authResponse, "b2_authorize");
+          const allowed = auth?.apiInfo?.storageApi?.allowed;
+          const storage = auth?.apiInfo?.storageApi;
+          const caps = allowed?.capabilities;
+          if (!auth.authorizationToken || !storage?.apiUrl || !storage?.downloadUrl ||
+              !Array.isArray(caps) || !["listFiles", "readFiles"].every(x => caps.includes(x)) ||
+              caps.some(x => !["listFiles", "readFiles", "writeFiles", "deleteFiles"].includes(x)) ||
+              !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
+              allowed.buckets[0]?.id !== bucketId || allowed.buckets[0]?.name !== bucketName ||
+              allowed.namePrefix !== prefix) throw new Error("transfer_key_scope_rejected");
+
+          const api = new URL(storage.apiUrl);
+          const download = new URL(storage.downloadUrl);
+          if (api.protocol !== "https:" || !/^api[0-9]+\.backblazeb2\.com$/i.test(api.hostname) ||
+              download.protocol !== "https:" || !/^f[0-9]+\.backblazeb2\.com$/i.test(download.hostname))
+            throw new Error("b2_endpoint_rejected");
+
+          const listing = await json(await fetch(api.origin + "/b2api/v4/b2_list_file_names", {
+            method: "POST",
+            headers: { authorization: auth.authorizationToken, "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ bucketId, prefix, maxFileCount: 100 }),
+            signal: AbortSignal.timeout(15000)
+          }), "b2_list");
+          if (!Array.isArray(listing.files)) throw new Error("b2_listing_invalid");
+          const matches = listing.files.filter(f => typeof f.fileName === "string" &&
+            f.fileName.startsWith(prefix) && f.fileName.toLowerCase().endsWith(".enc") &&
+            f.action === "upload");
+          if (matches.length !== 1 || listing.nextFileName)
+            throw new Error("expected_exactly_one_encrypted_source_object");
+          const item = matches[0];
+          if (typeof item.fileId !== "string" || !Number.isSafeInteger(item.contentLength) ||
+              item.contentLength < 48 || item.contentLength > maxBytes)
+            throw new Error("encrypted_object_metadata_rejected");
+
+          const url = new URL(download.origin + "/b2api/v4/b2_download_file_by_id");
+          url.searchParams.set("fileId", item.fileId);
+          const response = await fetch(url, {
+            headers: { authorization: auth.authorizationToken },
+            signal: AbortSignal.timeout(30000)
+          });
+          if (!response.ok) throw new Error("b2_download_http_" + response.status);
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          if (bytes.byteLength !== item.contentLength || bytes.byteLength > maxBytes)
+            throw new Error("downloaded_object_size_mismatch");
+          const sha = createHash("sha256").update(bytes).digest("hex");
+          if (sha !== expected) throw new Error("trusted_sha256_mismatch");
+          if (Buffer.from(bytes.subarray(0, 4)).toString("ascii") !== "ATB1")
+            throw new Error("encrypted_bundle_header_rejected");
+          await writeFile(process.env.WORKDIR + "/source.enc", bytes, { mode: 0o600 });
+          console.log("B2_OBJECT_READBACK_PASS");
+          console.log(JSON.stringify({
+            bucket: bucketName, prefix,
+            objectCount: 1, storedBytes: item.contentLength,
+            downloadedBytes: bytes.byteLength,
+            trustedSha256Match: true, encryptedFormat: "ATB1",
+            contentReadOnly: true, upload: false, delete: false,
+            databaseChanged: false, restorePerformed: false
+          }, null, 2));
+          NODE
+
+          export ENCRYPTED_FILE="$work/source.enc"
+          export ZIP_FILE="$work/source.zip"
+          node <<'NODE'
+          const fs = require("node:fs");
+          const crypto = require("node:crypto");
+          const data = fs.readFileSync(process.env.ENCRYPTED_FILE);
+          if (data.subarray(0, 4).toString("ascii") !== "ATB1" || data.length < 48)
+            throw new Error("encrypted_bundle_format_rejected");
+          const salt = data.subarray(4, 20);
+          const iv = data.subarray(20, 32);
+          const tag = data.subarray(32, 48);
+          const ciphertext = data.subarray(48);
+          const key = crypto.scryptSync(process.env.BUNDLE_PASSPHRASE, salt, 32);
+          const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+          decipher.setAAD(Buffer.from("ASETTRACK-LOCAL-SOURCE-V1"));
+          decipher.setAuthTag(tag);
+          const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+          fs.writeFileSync(process.env.ZIP_FILE, plaintext, { mode: 0o600 });
+          console.log("AES_256_GCM_AUTHENTICATION_PASS");
+          NODE
+
+          python3 - <<'PY'
+          import os, pathlib, zipfile
+          archive = pathlib.Path(os.environ["ZIP_FILE"])
+          with zipfile.ZipFile(archive) as z:
+              entries = z.infolist()
+              names = [x.filename for x in entries]
+              if not names or any(n.startswith("/") or "\\\\" in n or
+                  any(p == ".." for p in n.split("/")) for n in names):
+                  raise SystemExit("archive_paths_rejected")
+              if not any(n.startswith("android/") for n in names) or not any(n.startswith("website/") for n in names):
+                  raise SystemExit("required_source_roots_missing")
+              if z.testzip() is not None:
+                  raise SystemExit("zip_crc_integrity_failed")
+          print("SOURCE_ZIP_INTEGRITY_PASS")
+          print("requiredRoots=android,website")
+          print("archiveEntries=" + str(len(names)))
+          print("plaintextFilesExtracted=false")
+          PY
+
+          echo "FINAL_RESULT=PASS: B2 read-back SHA-256, ATB1 AES-256-GCM authentication, and ZIP CRC/path checks."
+          echo "No restore, source extraction, upload, delete, deploy, or D1 mutation was performed."

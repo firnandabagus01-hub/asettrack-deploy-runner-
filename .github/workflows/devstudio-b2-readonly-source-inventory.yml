@@ -94,9 +94,21 @@ jobs:
               });
               if (!Array.isArray(page.files)) throw new Error("inventory_response_invalid");
               for (const file of page.files) {
-                if (typeof file.fileName !== "string" || !file.fileName.startsWith(prefix) ||
-                    typeof file.fileId !== "string" || !Number.isSafeInteger(file.size) || file.size < 0 ||
-                    file.action !== "upload") {
+                const rejected = {
+                  fileNameType: typeof file.fileName,
+                  prefixMatch: typeof file.fileName === "string" ? file.fileName.startsWith(prefix) : false,
+                  fileIdType: typeof file.fileId,
+                  sizeType: typeof file.size,
+                  sizeSafeInteger: Number.isSafeInteger(file.size),
+                  sizeNonNegative: typeof file.size === "number" ? file.size >= 0 : false,
+                  actionType: typeof file.action,
+                  action: typeof file.action === "string" ? file.action : null,
+                  metadataKeys: Object.keys(file).sort()
+                };
+                if (rejected.fileNameType !== "string" || !rejected.prefixMatch ||
+                    rejected.fileIdType !== "string" || !rejected.sizeSafeInteger ||
+                    !rejected.sizeNonNegative || rejected.action !== "upload") {
+                  console.error("B2 inventory metadata rejected; safe shape only:", JSON.stringify(rejected));
                   throw new Error("inventory_object_metadata_rejected");
                 }
                 totals.objects++;

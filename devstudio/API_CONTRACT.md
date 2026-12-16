@@ -1,3 +1,15 @@
+## Current implementation addendum — 2026-12-16
+
+This addendum supersedes the older “no D1 binding” and “D1 is not bound” statements below.
+
+- The production Wrangler configuration now declares a D1 binding named `DB` for `palapa-devstudio-meta` and native `API_RATE_LIMITER`. This does not prove the remote D1 database exists, that migrations have been applied, or that the deployed Worker uses the current config.
+- The Worker also contains B2 provider adapters and extensive guarded API handlers, but operational endpoints remain locked by feature/owner gates. The dashboard must not display them as active merely because code and tests exist.
+- No R2 binding is configured; B2 is the selected private object store. Do not describe B2 as R2.
+- CI and local tests validate schemas, handlers, rate limits, OIDC/source transfer, artifact vault and backup metadata behavior. The latest relevant foundation validation run #49730478723 passed. These are automated/synthetic tests, not live account, backup/restore, or deployment acceptance.
+- Current live Worker status is `locked`; anonymous requests are denied as expected. Authenticated owner login/session and dashboard acceptance remain unverified.
+- Do not provision/migrate D1, enable API flags, deploy Worker, or transfer source until owner-side no-billing, remote ledger, backup/rollback, deployed-revision and account gates are verified.
+
+---
 # PALAPA DevStudio — Operational API Contract
 
 Status: design contract; **no operational endpoint is enabled by this document**.

@@ -6,7 +6,7 @@ const pages=new URL("../../pages/",import.meta.url);
 const app=await readFile(new URL("app.js",pages),"utf8");
 const css=await readFile(new URL("app.css",pages),"utf8");
 test("dashboard uses authenticated read-only APIs for project, job, revision, and audit data",()=>{
-  for(const route of ["/api/v1/projects","/jobs","/revisions","/audit-events"]) assert.ok(app.includes(route),"missing "+route);
+  for(const route of ["/api/v1/projects","/jobs","/revisions","/audit-events","/code-changes"]) assert.ok(app.includes(route),"missing "+route);
   assert.match(app,/credentials:"same-origin"/);
   assert.match(app,/cache:"no-store"/);
   assert.match(app,/loadWorkspaceData\(\)/);
@@ -17,7 +17,7 @@ test("dashboard displays API lock and quota blockers without simulating success"
   assert.match(app,/tidak ada data simulasi/i);
   assert.match(app,/belum ada tombol eksekusi build/);
   assert.match(app,/Tidak ada operasi upload atau restore/);
-  assert.match(app,/Mode hanya-baca/);
+  assert.match(app,/hanya-baca/);
 });
 test("live workspace rendering uses textContent and does not inject API values as HTML",()=>{
   assert.match(app,/node\.textContent=String\(text\)/);
@@ -61,3 +61,5 @@ test("Security Center renders only authenticated coarse readiness labels",()=>{
   assert.match(app,/Status keamanan live/);
   assert.match(app,/Status live belum tersedia/);
 });
+
+test("Code Studio renders only the membership-scoped change metadata endpoint",()=>{assert.match(app,/codeChanges:new Map\(\)/);assert.ok(app.includes("/code-changes"));assert.match(app,/change\.patch_sha256/);assert.match(app,/change\.diff_sha256/);assert.match(app,/[Ii]si patch, komentar reviewer, object key, dan file path tidak ditampilkan/);assert.doesNotMatch(app,/change\.patch_content|change\.review_reason|change\.object_key|change\.file_path/)});

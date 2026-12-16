@@ -1,5 +1,6 @@
 import { handleVaultReconciliationRequest } from "./vault-reconciliation-http-handler.js";
 import { handleAiChat } from "./ai-assistant.js";
+import { handleOwnerAuthRequest } from "./owner-auth.js";
 import { handleSourceIntakeRequest } from "./source-intake-http-handler.js";
 import {
   handleRunnerTicketRequest, handleRunnerSourceBundleRequest
@@ -190,14 +191,7 @@ async function handleLogin(request, env, config) {
   const response = await env.ASSETS.fetch(new Request(assetUrl, { headers: { accept: "text/html" } }));
   if (!response.ok) return unavailable();
   let html = await response.text();
-  const replacements = {
-    "__FIREBASE_API_KEY__": config.apiKey,
-    "__FIREBASE_AUTH_DOMAIN__": config.authDomain,
-    "__FIREBASE_PROJECT_ID__": config.projectId,
-    "__FIREBASE_APP_ID__": config.appId
-  };
-  for (const [marker, value] of Object.entries(replacements)) html = html.replaceAll(marker, JSON.stringify(value).slice(1, -1));
-  // Permit only this page's Firebase module script; keep inline scripts blocked otherwise.
+  // Login credentials are proxied server-side; no owner email or Firebase token is exposed to the browser.
   const nonce = base64url(crypto.getRandomValues(new Uint8Array(18)));
   const moduleTag = '<script type="module">';
   if (!html.includes(moduleTag)) return unavailable();
@@ -205,7 +199,7 @@ async function handleLogin(request, env, config) {
   return new Response(html, { status: 200, headers: {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
     "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
-    "content-security-policy": "default-src 'none'; script-src 'nonce-" + nonce + "' https://www.gstatic.com; style-src 'unsafe-inline'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    "content-security-policy": "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
   }});
 }
 
@@ -629,6 +623,11 @@ export default {
     if (request.method === "POST" && url.pathname === "/session") {
       try { return await createSession(request, config); } catch { return unavailable(); }
     }
+    const ownerAuthMatch = url.pathname.match(/^\/auth\/(login|resend-verification|password-reset|change-email)$/);
+    if (request.method === "POST" && ownerAuthMatch) {
+      try { return await handleOwnerAuthRequest({ request, env, config, action: ownerAuthMatch[1], createSession }); }
+      catch { return unavailable(); }
+    }
     if (url.pathname === "/logout") {
       if (request.method !== "POST") return forbidden();
       const session = await verifySession(request, config.sessionSecret);
@@ -701,7 +700,7 @@ export default {
     }
     // Never let SPA asset fallback turn an unimplemented API or reserved auth route into a 200 HTML response.
     if (url.pathname === "/api" || url.pathname.startsWith("/api/") ||
-        ["/session", "/logout", "/whoami", "/health", "/login"].includes(url.pathname))
+        ["/session", "/logout", "/whoami", "/health", "/login", "/auth/login", "/auth/resend-verification", "/auth/password-reset", "/auth/change-email"].includes(url.pathname))
       return forbidden();
     if (env.ASSETS && request.method === "GET" && request.headers.get("upgrade") !== "websocket")
       return env.ASSETS.fetch(request);

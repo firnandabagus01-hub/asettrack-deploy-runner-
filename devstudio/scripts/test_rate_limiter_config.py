@@ -15,12 +15,16 @@ def main():
     for path in CONFIGS:
         config = tomllib.loads(path.read_text(encoding="utf-8"))
         bindings = config.get("ratelimits", [])
-        assert len(bindings) == 1, f"{path.name}: expected exactly one rate-limit binding"
-        binding = bindings[0]
-        assert binding["name"] == "API_RATE_LIMITER"
+        by_name = {binding["name"]: binding for binding in bindings}
+        assert set(by_name) == {"API_RATE_LIMITER", "AUTH_RATE_LIMITER"}
+        binding = by_name["API_RATE_LIMITER"]
         assert binding["namespace_id"] == EXPECTED_NAMESPACE
         assert binding["simple"]["limit"] == 60
         assert binding["simple"]["period"] == 60
+        auth = by_name["AUTH_RATE_LIMITER"]
+        assert auth["namespace_id"] == "20261216011602"
+        assert auth["simple"]["limit"] == 10
+        assert auth["simple"]["period"] == 60
     production = tomllib.loads(CONFIGS[0].read_text(encoding="utf-8"))
     assert production.get("vars", {}).get("DEVSTUDIO_API_ENABLED", "false") != "true"
     d1 = production.get("d1_databases", [])
@@ -30,11 +34,12 @@ def main():
     assert d1[0]["migrations_dir"] == "../schema"
     worker = (ROOT / "worker" / "src" / "index.js").read_text(encoding="utf-8")
     assert "env.API_RATE_LIMITER.limit" in worker
+    assert "env.AUTH_RATE_LIMITER.limit" in (ROOT / "worker" / "src" / "owner-auth.js").read_text(encoding="utf-8")
     assert 'key: "projects:uid:"' in worker
     assert 'key: "projects:ip:"' in worker
     assert 'key: "build-request:uid:"' in worker
     assert 'key: "build-request:ip:"' in worker
-    print("PASS: native API_RATE_LIMITER binding is configured consistently")
+    print("PASS: API and dedicated authentication rate-limit bindings are configured consistently")
     print("PASS: API feature flag remains disabled until explicit activation")
     print("PASS: user and IP rate-limit keys are wired in the Worker")
     print("DEVSTUDIO_RATE_LIMITER_CONFIG=PASS")

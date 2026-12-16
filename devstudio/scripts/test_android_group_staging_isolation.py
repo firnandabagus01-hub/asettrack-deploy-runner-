@@ -17,7 +17,8 @@ if android_workflows:
 required = {
     "exact Group application ID": "com.palapa.toserba.group",
     "unsigned APK only": "unsigned staging APK only",
-    "local source of truth": "sole source of truth",
+    "cloud-first source authority": "target source of truth is the private cloud vault after verified migration",
+    "temporary local migration copy": "preserve the PC source as a temporary migration/recovery copy",
     "no online Gradle resolution": "do not run Gradle online",
     "offline Gradle mode": "--offline --no-daemon --no-build-cache",
     "no network sandbox": "--network=none",

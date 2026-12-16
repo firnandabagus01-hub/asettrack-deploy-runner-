@@ -8,7 +8,7 @@ function navigate(page){if(!titles[page])page="dashboard";views.forEach(v=>{cons
 async function loadSession(){try{const response=await fetch("/whoami",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});if(!response.ok)throw Error("NO_SESSION");const data=await response.json();if(!data.authenticated||!data.csrf_token||!data.expires_at)throw Error("INVALID_SESSION");session=data;const email=String(data.email||"Akun PALAPA");$("email").textContent=email;$("avatar").textContent=(email[0]||"P").toUpperCase();$("role").textContent=String(data.role||"viewer").replaceAll("_"," ");$("today").textContent=new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());expiry=setTimeout(()=>{toast("Sesi berakhir. Silakan masuk kembali.");setTimeout(()=>location.replace("/login"),850)},Math.max(0,data.expires_at*1000-Date.now()));const page=location.hash.slice(1);navigate(titles[page]?page:"dashboard");loadWorkspaceData();loadSecurityStatus()}catch{location.replace("/login")}}
 async function logout(){const button=$("logout");if(!session)return location.replace("/login");button.disabled=true;try{const response=await fetch("/logout",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"x-csrf-token":session.csrf_token}});if(!response.ok)throw Error("LOGOUT_FAILED");clearTimeout(expiry);session=null;location.replace("/login")}catch{button.disabled=false;toast("Tidak dapat mengakhiri sesi. Periksa koneksi lalu coba kembali.")}}
 
-const workspaceState={projects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),api:"pending"};
+const workspaceState={projects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),codeChanges:new Map(),api:"pending"};
 function element(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=String(text);return node}
 function workspacePanel(view,title,description){
   const section=document.querySelector('[data-view="'+view+'"]');if(!section)return null;
@@ -135,15 +135,16 @@ async function loadWorkspaceData(){
     const jobsResults=[];
     // Bound fan-out to avoid exhausting free-tier API rate limits on a large workspace.
     for(const project of workspaceState.projects.slice(0,5)){
-      const [jobs,revisions,events,releases]=await Promise.all([
+      const [jobs,revisions,events,releases,changes]=await Promise.all([
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/jobs"),
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/revisions"),
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/audit-events"),
-        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/release-candidates")
+        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/release-candidates"),
+        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/code-changes")
       ]);
-      jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[],nextCursor:events.next_cursor||null,releases:releases.candidates||[]});
+      jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[],nextCursor:events.next_cursor||null,releases:releases.candidates||[],changes:changes.changes||[]});
     }
-    for(const item of jobsResults){workspaceState.jobs.set(item.project.slug,item.jobs);workspaceState.revisions.set(item.project.slug,item.revisions);workspaceState.events.set(item.project.slug,item.events);workspaceState.eventCursors.set(item.project.slug,item.nextCursor);workspaceState.releaseCandidates.set(item.project.slug,item.releases)}
+    for(const item of jobsResults){workspaceState.jobs.set(item.project.slug,item.jobs);workspaceState.revisions.set(item.project.slug,item.revisions);workspaceState.events.set(item.project.slug,item.events);workspaceState.eventCursors.set(item.project.slug,item.nextCursor);workspaceState.releaseCandidates.set(item.project.slug,item.releases);workspaceState.codeChanges.set(item.project.slug,item.changes)}
     workspaceState.api="ready";renderWorkspaceData();
   }catch(error){renderWorkspaceFailure(error)}
 }
@@ -190,8 +191,9 @@ function renderWorkspaceData(){
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
 
   const revisionRows=allRevisions.map(revision=>({title:"Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" ? Source SHA-256: "+revision.source_sha256+" ? Manifest: "+revision.manifest_sha256+" ? "+dateLabel(revision.created_at)}));
-  const codePanel=workspacePanel("code","Revisi source terdaftar","Mode hanya-baca. Tidak ada editor yang menulis ke source lokal atau membuat patch otomatis.");
-  appendRows(codePanel,revisionRows,"Belum ada revisi source terdaftar. Editor dan penyimpanan patch masih terkunci.");
+  const changeRows=[...workspaceState.codeChanges.values()].flat().map(change=>({title:"Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
+  const codePanel=workspacePanel("code","Revisi dan permintaan review Code Studio","Metadata hanya-baca dan dibatasi ke anggota proyek. Isi patch, komentar reviewer, object key, dan file path tidak ditampilkan.");
+  appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi atau permintaan perubahan yang terdaftar. Editor dan penyimpanan patch masih terkunci.");
   const eventRows=allEvents.map(event=>({title:event.action+" ? "+event.resource_type,detail:event.actor_id+" ? "+event.resource_id+" ? "+dateLabel(event.created_at)}));
   const activityPanel=workspacePanel("activity","Audit events","Catatan audit dibatasi ke anggota proyek dan metadata yang telah diminimalkan.");
   appendRows(activityPanel,eventRows,"Belum ada event audit untuk proyek yang dapat diakses.");
@@ -201,8 +203,8 @@ function renderWorkspaceData(){
     more.addEventListener("click",async()=>{more.disabled=true;more.textContent="Memuat…";try{await loadMoreAuditEvents()}finally{more.disabled=false;more.textContent="Muat aktivitas sebelumnya"}});
     activityPanel.append(more);
   }
-  const generatorPanel=workspacePanel("generator","Generator belum tersedia","Tidak ada template dijalankan atau file dibuat. Semua output wajib melalui preview dan diff review.");
-  appendRows(generatorPanel,[{title:"Template registry",detail:"Belum ada template disetujui."},{title:"Output workspace",detail:"Terisolasi; tidak menulis ke source otoritatif."},{title:"Approval",detail:"Wajib sebelum revisi baru disimpan."}],"");
+  const generatorPanel=workspacePanel("generator","Generator template aman","Preview dokumen dibuat di browser dari template tetap. Tidak ada file source yang ditulis.");
+  appendRows(generatorPanel,[{title:"Registry",detail:"3 template statis versi 1: README, rencana perubahan, acceptance checklist."},{title:"Validasi",detail:"Input dibatasi panjang; template dan nama file tidak dapat diubah pengguna."},{title:"Eksekusi",detail:"Preview saja; tanpa shell, upload, commit, atau overwrite."}],"");
   const stagingPanel=workspacePanel("staging","Gerbang Staging","Status berikut adalah batas operasional, bukan klaim staging sudah berjalan.");
   appendRows(stagingPanel,[{title:"Website",detail:"Manual/default-off; menunggu private artifact vault, OIDC, dan synthetic acceptance."},{title:"Android Group",detail:"Offline-only; menunggu dependency capsule dan digest-pinned sandbox image."},{title:"Production",detail:"Terkunci dan tidak dipanggil oleh staging."}],"");
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
@@ -210,6 +212,34 @@ function renderWorkspaceData(){
   appendRows(backup,[{title:"B2 primary vault ? menunggu verifikasi biaya",detail:"Smoke test objek uji saja; source belum diunggah."},{title:"Dropbox secondary ? kuota belum diverifikasi",detail:"Tidak ada payload backup yang dikirim."},{title:"Restore ? hanya ke direktori kosong baru",detail:"Butuh review independen dan checksum cocok."}],"");
 }
 
+
+function buildGeneratorPreview(template, project, scope){
+  const name=String(project||"").trim();
+  const detail=String(scope||"").trim()||"Belum ditentukan.";
+  if(!name||name.length>80||/[\r\n<>]/.test(name))throw Error("Nama proyek tidak valid.");
+  if(detail.length>1200)throw Error("Ringkasan terlalu panjang.");
+  const registry={
+    readme:{file:"README.md"},
+    "change-plan":{file:"CHANGE_PLAN.md"},
+    acceptance:{file:"ACCEPTANCE_CHECKLIST.md"}
+  };
+  const item=registry[template];
+  if(!item)throw Error("Template tidak terdaftar.");
+  const content=template==="readme"?`# ${name}\n\n## Tujuan\n${detail}\n\n## Batasan\n- Source otoritatif tidak diubah oleh preview.\n- Perubahan harus melalui review dan persetujuan.\n\n## Verifikasi\nCatat pengujian dan hasil sebelum rilis.\n`:
+    template==="change-plan"?`# Rencana Perubahan — ${name}\n\n## Ruang lingkup\n${detail}\n\n## Risiko dan mitigasi\n- Identifikasi file dan dampak sebelum mengubah source.\n- Jangan memasukkan rahasia atau data produksi.\n\n## Verifikasi\n- [ ] Uji otomatis\n- [ ] Diff ditinjau\n- [ ] Rollback disiapkan\n`:`# Acceptance Checklist — ${name}\n\n## Tujuan\n${detail}\n\n## Pemeriksaan\n- [ ] Persyaratan terpenuhi\n- [ ] Uji regresi lulus\n- [ ] Tidak ada rahasia pada artefak\n- [ ] Source revision dan checksum diverifikasi\n- [ ] Persetujuan independen dicatat\n`;
+  return {file:item.file,content};
+}
+$("generator-form").addEventListener("submit",event=>{
+  event.preventDefault();
+  const status=$("generator-status"),output=$("generator-output"),button=$("generator-preview");
+  button.disabled=true;
+  try{
+    const result=buildGeneratorPreview($("generator-template").value,$("generator-project").value,$("generator-scope").value);
+    output.value=result.content;
+    status.textContent="Preview siap · file virtual: "+result.file+" · tidak disimpan.";
+  }catch(error){output.value="";status.textContent=error.message}
+  finally{button.disabled=false}
+});
 
 const aiHistory=[];
 function renderAiMessage(role,content){

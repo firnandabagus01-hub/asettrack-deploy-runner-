@@ -5,6 +5,7 @@ import {
   handleRunnerTicketRequest, handleRunnerSourceBundleRequest
 } from "./runner-ticket-http-handler.js";
 import { handleRunnerVerificationReport } from "./runner-verification-report-handler.js";
+import { handleRunnerArtifactUpload } from "./runner-artifact-upload-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
@@ -607,6 +608,8 @@ export default {
       return handleRunnerSourceBundleRequest({ request, env });
     if (url.pathname === "/internal/runner/verification-report")
       return handleRunnerVerificationReport({ request, env });
+    if (url.pathname === "/internal/runner/artifact-upload")
+      return handleRunnerArtifactUpload({ request, env });
     if (url.pathname === "/api/v1/ai/chat") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, { allow: "POST" });
       const aiSession = await verifySession(request, config.sessionSecret);

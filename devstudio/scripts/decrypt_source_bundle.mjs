@@ -56,12 +56,21 @@ function main(argv) {
   const encrypted = readFileSync(inputPath);
   const plaintext = decryptSourceBundle(encrypted, process.env.BUNDLE_PASSPHRASE || "");
   let fd;
+  let outputCreated = false;
   try {
     fd = openSync(outputPath, "wx", 0o600);
+    outputCreated = true;
     writeFileSync(fd, plaintext);
+    closeSync(fd);
+    fd = undefined;
   } catch (error) {
-    if (fd !== undefined) closeSync(fd);
-    try { unlinkSync(outputPath); } catch {}
+    if (fd !== undefined) {
+      closeSync(fd);
+      fd = undefined;
+    }
+    if (outputCreated) {
+      try { unlinkSync(outputPath); } catch {}
+    }
     throw error;
   } finally {
     if (fd !== undefined) closeSync(fd);

@@ -14,8 +14,8 @@ Last reconciled: 2026-12-16 16:47 Asia/Jakarta. This document supersedes older s
 ## 2. Backup and external storage
 
 - Local paired restore point `ANDROID\04_PRODUCTION_WORK\_BACKUP_VERIFIED\CURRENT-20261214` exists. Fresh manifest comparison: 163 files total (104 Android + 59 Website), missing 0, added 0, changed 0. The local restore verification record is PASS. This is the current verified local backup.
-- Owner reports current encrypted bundle visible at `palapa-devstudio-vault/source-transfer/CURRENT-source-bundle.enc`, displayed as 3.5 MB at 2026-12-16 14:52. This confirms object listing and approximate size only; remote SHA-256 read-back and restore are not verified. Worker prefix/scope mismatch remains; do not weaken its gate or create a new key.
-- Dropbox upload completed to `/DevStudio-Backups/CURRENT-source-bundle.enc` (3,506,531 bytes). Dropbox server `content_hash` matches the locally computed Dropbox content hash for the exact encrypted bundle (local SHA-256 `0eb912f0d9a4a2ae5be4033bfcfca7459dd9f6e0430679f46a277c6fd8caafd3`); byte-integrity check PASS. Clean restore remains pending; plan/quota remains unknown.
+- Owner reports current encrypted bundle visible at `palapa-devstudio-vault/source-transfer/CURRENT-source-bundle.enc`, displayed as 3.5 MB at 2026-12-16 14:52. B2 read-back SHA-256 and restore remain unverified. Worker prefix/scope mismatch remains; do not weaken its gate or create a new key.
+- Dropbox upload completed to `/DevStudio-Backups/CURRENT-source-bundle.enc` (3,506,531 bytes). A fresh Dropbox download-back produced the exact expected size and SHA-256 `0eb912f0d9a4a2ae5be4033bfcfca7459dd9f6e0430679f46a277c6fd8caafd3`. The downloaded copy passed AES-256-GCM authenticated decryption, ZIP CRC, manifest, all 92 Android + 59 Website file hashes/tree hashes, current-source comparison, Group identity (2.1.1/code 39), and Website commit identity. Temporary plaintext was deleted. Dropbox read-back and authenticated bundle/content validation: PASS. Clean-directory extraction/restore test and Dropbox free quota remain unverified.
 - B2 spending controls, Class D exposure, current application-key scope and repaired credential acceptance remain outstanding. Do not access/modify the credential file during the separate repair in progress.
 - Therefore local backup is verified; independent B2+Dropbox paired backup is NOT complete.
 
@@ -34,7 +34,7 @@ Last reconciled: 2026-12-16 16:47 Asia/Jakarta. This document supersedes older s
 - Build Center: request/UI scaffolding exists; no real runner dispatch/status lifecycle is operational.
 - Website staging: workflow is manual-only/default-off; no synthetic end-to-end acceptance.
 - Android Group staging: blocked on exact-revision offline dependency capsule and independently verified digest-pinned Android sandbox image. No online Gradle workaround.
-- Backup/Restore: local paired restore point is verified; external source backup and dashboard restore workflow are not operational.
+- Backup/Restore: local paired restore point is verified; Dropbox external copy read-back and authenticated bundle/content validation pass. A clean-directory extraction/restore test remains pending. B2 read-back/restore remains blocked by the existing key-scope gate; dashboard restore workflow is not operational.
 - Activity Log: read-only query/UI and partial audit event coverage exist; persistent complete append-only ingestion is not active.
 - Release Center: read-only; no verified staging candidate, publish endpoint, APK release, FCM send, or production deploy.
 - Security Center: read-only; authenticated live acceptance not verified.
@@ -69,3 +69,11 @@ Free tiers only; no billing/payment method/paid trials. Public GitHub-hosted run
 - Next safe actions: preserve the verified local bundle and paired restore point; continue non-B2 DevStudio work without accessing credentials. B2 migration can resume only if the user later changes the no-new-key instruction. Dropbox independent copy remains pending; do not activate billing or paid features.
 
 The GitHub Actions B2 preflight is now manual-only and read-only, using Native API v4 with a separate bucket-restricted `listFiles`-only inventory key (no filename prefix). It does not upload, download, hide, overwrite or delete objects; it does not receive the source-vault read/write key.
+
+
+## 2026-12-16 Dropbox independent read-back and content-validation checkpoint
+
+- Downloaded `/DevStudio-Backups/CURRENT-source-bundle.enc` from Dropbox into a temporary validation file; exact size 3,506,531 bytes and raw SHA-256 `0eb912f0d9a4a2ae5be4033bfcfca7459dd9f6e0430679f46a277c6fd8caafd3` matched the local verified bundle.
+- Ran the existing authenticated bundle verifier against the Dropbox-downloaded bytes. AES-256-GCM authentication, ZIP CRC, embedded manifest, Android 92-file tree and Website 59-file tree all passed; both tree hashes matched the current local source. Android Group package/version/code and Website HEAD identity passed. The verifier checked archive contents without performing a clean-directory extraction.
+- Temporary download, decrypted archive and verifier copy were removed. No source directory was changed. Dropbox free quota is not yet independently confirmed; no upgrade/billing action was taken.
+- B2 object read-back and restore remain pending because the existing key scope does not satisfy the Worker contract. No new key was created and no gate was weakened.

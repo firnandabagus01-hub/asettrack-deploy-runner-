@@ -391,10 +391,40 @@ test("owner password reset is proxied and never returns the destination email", 
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("owner authentication fails closed without its dedicated limiter or owner secret", async () => {
+test("owner authentication fails closed and logs only safe reasons for missing prerequisites", async () => {
   const request = ownerAuthRequest("/auth/login", { username: "palapa", password: "test-password" });
-  assert.equal((await worker.fetch(request, env({ DEVSTUDIO_OWNER_EMAIL: EMAIL }))).status, 503);
-  assert.equal((await worker.fetch(request, env({ AUTH_RATE_LIMITER: { async limit() { return { success: true }; } } }))).status, 503);
+  const originalWarn = console.warn;
+  const diagnostics = [];
+  console.warn = (...args) => diagnostics.push(args.join(" "));
+  try {
+    assert.equal((await worker.fetch(request, env({ DEVSTUDIO_OWNER_EMAIL: EMAIL }))).status, 503);
+    assert.equal((await worker.fetch(request, ownerAuthBindings({ DEVSTUDIO_OWNER_EMAIL: "not-an-email" }))).status, 503);
+    assert.equal((await worker.fetch(request, ownerAuthBindings({
+      AUTH_RATE_LIMITER: { async limit() { throw new Error("private provider detail"); } }
+    }))).status, 503);
+    assert.ok(diagnostics.some(line => line.includes("auth_rate_limiter_binding_missing")));
+    assert.ok(diagnostics.some(line => line.includes("owner_email_missing_or_invalid")));
+    assert.ok(diagnostics.some(line => line.includes("auth_rate_limiter_call_failed")));
+    assert.doesNotMatch(diagnostics.join(" "), /owner@example|not-an-email|private provider detail|test-password|203\.0\.113\.10/i);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test("owner authentication identifies missing Worker config without exposing its value", async () => {
+  const originalWarn = console.warn;
+  const diagnostics = [];
+  console.warn = (...args) => diagnostics.push(args.join(" "));
+  try {
+    const response = await worker.fetch(ownerAuthRequest("/auth/login", {
+      username: "palapa", password: "test-password"
+    }), ownerAuthBindings({ SESSION_SECRET: "short" }));
+    assert.equal(response.status, 503);
+    assert.ok(diagnostics.some(line => line.includes("session_secret_missing_or_too_short")));
+    assert.doesNotMatch(diagnostics.join(" "), /owner@example|test-password|short/i);
+  } finally {
+    console.warn = originalWarn;
+  }
 });
 
 test("owner authentication rejects cross-origin requests before provider access", async () => {

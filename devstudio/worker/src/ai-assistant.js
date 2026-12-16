@@ -49,6 +49,23 @@ export async function handleAiChat(request, session, env, origin) {
   const total = history.reduce((sum, item) => sum + item.content.length, 0) +
     body.question.length + body.code.length;
   if (total > 16_000) return deny(413, "request_too_large");
+  // Workers AI is a metered resource. Require the native edge limiter as well as
+  // the per-isolate user limiter; fail closed if the binding or client IP is absent.
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!ip || ip.length > 64 || !env.API_RATE_LIMITER ||
+      typeof env.API_RATE_LIMITER.limit !== "function") return deny(503, "ai_rate_limiter_unavailable");
+  try {
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "ai-chat:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "ai-chat:ip:" + ip })
+    ]);
+    if (uidLimit?.success === false || ipLimit?.success === false)
+      return deny(429, "rate_limited", { "retry-after": "60" });
+    if (uidLimit?.success !== true || ipLimit?.success !== true)
+      return deny(503, "ai_rate_limiter_unavailable");
+  } catch {
+    return deny(503, "ai_rate_limiter_unavailable");
+  }
   if (!allowRate(session.uid)) return deny(429, "rate_limited", { "retry-after": "60" });
   const userContent = body.question + (body.code ? "\n\nMateri yang secara sadar dipilih pengguna untuk dibahas:\n" + body.code : "");
   const messages = [

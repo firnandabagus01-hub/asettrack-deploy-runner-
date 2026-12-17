@@ -530,6 +530,7 @@ async function getSecurityPosture(request, session, env) {
       { id: "rate_limiter", status: "configured" },
       { id: "private_source_vault", status: vaultStatus === "connected" ? "connected_legacy_key" : vaultStatus },
       { id: "source_vault_inspector", status: inspectorInputsPresent ? "configured_unverified" : "disabled" },
+      { id: "runner_verifier", status: "not_connected" },
       { id: "storage_cost_controls", status: "owner_confirmation_required" },
       { id: "free_tier_confirmation", status: "owner_confirmation_required" },
       { id: "production", status: "locked" }

@@ -6,6 +6,16 @@ const PBKDF2_ITERATIONS = 300_000;
 const MAX_CONTAINER_BYTES = 50 * 1024 * 1024;
 const MAX_PLAINTEXT_BYTES = 250 * 1024 * 1024;
 
+async function cryptoOperation(label, operation) {
+  try {
+    return await operation();
+  } catch (cause) {
+    const error = new Error(`dvb2_crypto_${label}_failed`);
+    error.name = typeof cause?.name === "string" ? cause.name : "CryptoError";
+    throw error;
+  }
+}
+
 function equalBytes(left, right) {
   if (!(left instanceof Uint8Array) || !(right instanceof Uint8Array) ||
       left.byteLength !== right.byteLength) return false;
@@ -52,31 +62,32 @@ export async function decryptDvb2SourceBundle({
   let aesKeyBytes;
   let hmacKeyBytes;
   try {
-    const passwordKey = await crypto.subtle.importKey(
+    const passwordKey = await cryptoOperation("pbkdf2_import", () => crypto.subtle.importKey(
       "raw", passphraseBytes, "PBKDF2", false, ["deriveBits"]
-    );
-    derived = new Uint8Array(await crypto.subtle.deriveBits({
+    ));
+    derived = new Uint8Array(await cryptoOperation("pbkdf2_derive", () => crypto.subtle.deriveBits({
       name: "PBKDF2", salt, iterations: PBKDF2_ITERATIONS, hash: "SHA-1"
-    }, passwordKey, 512));
+    }, passwordKey, 512)));
     aesKeyBytes = derived.slice(0, 32);
     hmacKeyBytes = derived.slice(32, 64);
-    const hmacKey = await crypto.subtle.importKey(
+    const hmacKey = await cryptoOperation("hmac_import", () => crypto.subtle.importKey(
       "raw", hmacKeyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["verify"]
-    );
-    const authenticatedOk = await crypto.subtle.verify(
+    ));
+    const authenticatedOk = await cryptoOperation("hmac_verify", () => crypto.subtle.verify(
       "HMAC", hmacKey, suppliedMac, authenticated
-    );
+    ));
     if (!authenticatedOk) throw new Error("dvb2_authentication_failed");
 
-    const aesKey = await crypto.subtle.importKey(
+    const aesKey = await cryptoOperation("aes_cbc_import", () => crypto.subtle.importKey(
       "raw", aesKeyBytes, { name: "AES-CBC" }, false, ["decrypt"]
-    );
+    ));
     let plaintext;
     try {
-      plaintext = new Uint8Array(await crypto.subtle.decrypt(
+      plaintext = new Uint8Array(await cryptoOperation("aes_cbc_decrypt", () => crypto.subtle.decrypt(
         { name: "AES-CBC", iv }, aesKey, containerBytes.subarray(ciphertextStart, ciphertextEnd)
-      ));
-    } catch {
+      )));
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("dvb2_crypto_")) throw error;
       throw new Error("dvb2_decryption_failed");
     }
     if (plaintext.byteLength < 4 || plaintext.byteLength > maximumPlaintextBytes ||

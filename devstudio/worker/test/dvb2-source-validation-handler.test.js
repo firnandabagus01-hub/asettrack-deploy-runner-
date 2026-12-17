@@ -7,6 +7,7 @@ globalThis.crypto ??= webcrypto;
 const SESSION = { role: "admin", uid: "synthetic-admin", csrf: "csrf-synthetic-token" };
 const ZIP = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]);
 const CONTAINER = new Uint8Array([1, 2, 3, 4, 5]);
+const DERIVED_KEY_B64 = Buffer.alloc(64, 7).toString("base64");
 
 function request() {
   return new Request("https://devstudio.example/api/v1/admin/source-vault/validate-bundle", {
@@ -22,7 +23,7 @@ function env(overrides = {}) {
   return {
     APP_ORIGIN: "https://devstudio.example",
     SOURCE_VAULT_DECRYPT_CHECK_ENABLED: "true",
-    B2_SOURCE_BUNDLE_PASSPHRASE: "synthetic-only-passphrase",
+    B2_SOURCE_BUNDLE_DERIVED_KEY_B64: DERIVED_KEY_B64,
     B2_SOURCE_INSPECTION_APPLICATION_KEY_ID: "synthetic-key-id",
     B2_SOURCE_INSPECTION_APPLICATION_KEY: "synthetic-key",
     B2_SOURCE_EXPECTED_BUCKET_ID: "0123456789abcdef01234567",
@@ -48,7 +49,7 @@ test("admin DVB2 validation reads fixed B2 object and returns metadata only", as
       }};
     },
     decrypt: async args => {
-      assert.equal(args.passphrase, "synthetic-only-passphrase");
+      assert.equal(args.derivedKeyBase64, DERIVED_KEY_B64);
       assert.deepEqual(args.containerBytes, CONTAINER);
       return new Uint8Array(ZIP);
     },
@@ -117,4 +118,15 @@ test("DVB2 validation rejects non-admin and invalid source archives", async () =
   assert.deepEqual(await invalid.json(), {
     error: "source_archive_rejected", reason: "archive_sensitive_or_generated_content"
   });
+});
+
+test("DVB2 validation rejects missing derived-key secret before contacting B2", async () => {
+  let inspectorCalled = false;
+  const response = await handleDvb2SourceBundleValidation({
+    request: request(), env: env({ B2_SOURCE_BUNDLE_DERIVED_KEY_B64: "" }), session: SESSION,
+    inspectorFactory: async () => { inspectorCalled = true; }
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "source_derived_key_secret_missing" });
+  assert.equal(inspectorCalled, false);
 });

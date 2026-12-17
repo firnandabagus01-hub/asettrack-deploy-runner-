@@ -46,11 +46,17 @@ jobs:
           if (token.length < 32 || token.length > 512) throw new Error("missing_or_invalid_readonly_token");
           if (manifests.length !== 1) throw new Error("exactly_one_request_manifest_required");
           const request = JSON.parse(fs.readFileSync(manifests[0], "utf8"));
-          if (!request || request.operation !== "read_files" || !Array.isArray(request.paths) ||
-              request.paths.length < 1 || request.paths.length > 4) {
+          if (!request || !["read_files", "tree"].includes(request.operation)) {
             throw new Error("request_manifest_schema_rejected");
           }
-          const paths = request.paths;
+          if (request.operation === "read_files" &&
+              (!Array.isArray(request.paths) || request.paths.length < 1 || request.paths.length > 4)) {
+            throw new Error("request_manifest_schema_rejected");
+          }
+          if (request.operation === "tree" && request.paths !== undefined) {
+            throw new Error("tree_request_must_not_include_paths");
+          }
+          const paths = request.operation === "read_files" ? request.paths : [];
           const allowed = /^(WEBSITE\/02_WORKING\/src|ANDROID\/04_PRODUCTION_WORK)\/[A-Za-z0-9_./-]+\.(?:js|jsx|ts|tsx|css|html)$/;
           for (const p of paths) {
             if (typeof p !== "string" || p.length > 512 || !allowed.test(p) ||
@@ -86,6 +92,22 @@ jobs:
           if (JSON.stringify(names) !== JSON.stringify(["devstudio_read_source_file", "devstudio_source_tree"]) ||
               !listed.tools.every(t => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === false)) {
             throw new Error("mcp_readonly_tool_allowlist_rejected");
+          }
+
+          if (request.operation === "tree") {
+            const called = await rpc("tools/call", {
+              name: "devstudio_source_tree", arguments: {}
+            });
+            if (!Array.isArray(called.content) || typeof called.content[0]?.text !== "string" || called.isError) {
+              throw new Error("source_tree_read_failed");
+            }
+            const treeText = called.content[0].text;
+            if (treeText.length > 180000) throw new Error("source_tree_response_too_large");
+            const treePayload = JSON.parse(treeText);
+            console.log("DEVSTUDIO_SOURCE_TREE_BEGIN");
+            console.log(JSON.stringify(treePayload));
+            console.log("DEVSTUDIO_SOURCE_TREE_END");
+            process.exit(0);
           }
 
           const results = [];

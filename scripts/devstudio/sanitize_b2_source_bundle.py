@@ -17,8 +17,9 @@ def auth_b2():
  a=json.loads(get("https://api.backblazeb2.com/b2api/v4/b2_authorize_account",{"Authorization":"Basic "+basic}))
  al=a.get("apiInfo",{}).get("storageApi",{}).get("allowed",{})
  caps=set(al.get("capabilities",[]))
- if not {"listFiles","readFiles","writeFiles"}.issubset(caps) or "deleteFiles" in caps:die("Transfer key must have list/read/write and must not have deleteFiles.")
  bs=al.get("buckets",[])
+ print("B2 permission diagnostic (non-secret):",json.dumps({"capabilities":sorted(caps),"bucketScopes":[{"id":b.get("id"),"name":b.get("name")} for b in bs],"namePrefix":al.get("namePrefix")}))
+ if not {"listFiles","readFiles","writeFiles"}.issubset(caps) or "deleteFiles" in caps:die("Transfer key permissions rejected; inspect the non-secret diagnostic above. Required: listFiles/readFiles/writeFiles; forbidden: deleteFiles.")
  if len(bs)!=1 or bs[0].get("id")!=BID or bs[0].get("name")!=BNAME or al.get("namePrefix")!=PREFIX:die("Transfer key scope mismatch; expected only target bucket/prefix.")
  return a
 def dl(a,fid):return get(a["apiInfo"]["storageApi"]["downloadUrl"]+"/b2api/v4/b2_download_file_by_id?fileId="+urllib.parse.quote(fid),{"Authorization":a["authorizationToken"]})

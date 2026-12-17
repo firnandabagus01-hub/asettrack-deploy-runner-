@@ -46,12 +46,18 @@ jobs:
           if (token.length < 32 || token.length > 512) throw new Error("missing_or_invalid_readonly_token");
           if (manifests.length !== 1) throw new Error("exactly_one_request_manifest_required");
           const request = JSON.parse(fs.readFileSync(manifests[0], "utf8"));
-          if (!request || request.operation !== "read_files" || !Array.isArray(request.paths) ||
-              request.paths.length < 1 || request.paths.length > 4) {
+          if (!request || !["read_files", "tree"].includes(request.operation)) {
             throw new Error("request_manifest_schema_rejected");
           }
-          const paths = request.paths;
-          const allowed = /^(WEBSITE\/02_WORKING\/src|ANDROID\/04_PRODUCTION_WORK)\/[A-Za-z0-9_./-]+\.(?:js|jsx|ts|tsx|css|html)$/;
+          if (request.operation === "read_files" &&
+              (!Array.isArray(request.paths) || request.paths.length < 1 || request.paths.length > 4)) {
+            throw new Error("request_manifest_schema_rejected");
+          }
+          if (request.operation === "tree" && request.paths !== undefined) {
+            throw new Error("tree_request_must_not_include_paths");
+          }
+          const paths = request.operation === "read_files" ? request.paths : [];
+          const allowed = /^(?:WEBSITE\/02_WORKING\/src\/[A-Za-z0-9_./-]+\.(?:js|jsx|ts|tsx|css|html)|WEBSITE\/02_WORKING\/workers\/(?:admin|storage)\/worker\.js|WEBSITE\/02_WORKING\/tests\/[A-Za-z0-9_./-]+\.js|ANDROID\/04_PRODUCTION_WORK\/[A-Za-z0-9_./-]+\.(?:kt|kts|xml))$/;
           for (const p of paths) {
             if (typeof p !== "string" || p.length > 512 || !allowed.test(p) ||
                 p.includes("\\") || p.split("/").some(s => !s || s === "." || s === "..")) {
@@ -86,6 +92,22 @@ jobs:
           if (JSON.stringify(names) !== JSON.stringify(["devstudio_read_source_file", "devstudio_source_tree"]) ||
               !listed.tools.every(t => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === false)) {
             throw new Error("mcp_readonly_tool_allowlist_rejected");
+          }
+
+          if (request.operation === "tree") {
+            const called = await rpc("tools/call", {
+              name: "devstudio_source_tree", arguments: {}
+            });
+            if (!Array.isArray(called.content) || typeof called.content[0]?.text !== "string" || called.isError) {
+              throw new Error("source_tree_read_failed");
+            }
+            const treeText = called.content[0].text;
+            if (treeText.length > 180000) throw new Error("source_tree_response_too_large");
+            const treePayload = JSON.parse(treeText);
+            console.log("DEVSTUDIO_SOURCE_TREE_BEGIN");
+            console.log(JSON.stringify(treePayload));
+            console.log("DEVSTUDIO_SOURCE_TREE_END");
+            process.exit(0);
           }
 
           const results = [];
@@ -153,6 +175,29 @@ jobs:
               console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_END " + f.path);
             } else {
               console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_SUPPRESSED " + f.path);
+              if (f.path.endsWith("/App.jsx") || f.path.endsWith("/photoStorage.js") || f.path.endsWith("/assetReservation.js") || f.path.endsWith("/workers/storage/worker.js") || f.path.endsWith("/tests/e2e/asset-offline.spec.js")) {
+                const lines = f.content.split(/\r?\n/);
+                const hits = [];
+                const pattern = /AssetQueue|readAssetQueue|saveAssetQueueBatch|removeAssetQueueItem|flush.*queue|queue.*flush|sync.*asset|asset.*sync|online|offline|navigator\.onLine|uploadEvidence|fetchEvidence|WORKER|fetch\(|reserveAndroidAssetCode|runTransaction|transaction|collection\(db|doc\(db|upload|download|Authorization|CORS|bucket|B2|objectKey|verify|authenticate|offline|queue|retry|IndexedDB|sync/i;
+                for (let i = 0; i < lines.length; i++) {
+                  if (pattern.test(lines[i])) {
+                    const from = Math.max(0, i - 5);
+                    const to = Math.min(lines.length, i + 14);
+                    hits.push({ line: i + 1, text: lines.slice(from, to).join("\n") });
+                    i = to - 1;
+                  }
+                  if (hits.length >= 70) break;
+                }
+                const excerpts = JSON.stringify(hits);
+                const excerptSensitive = /PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\s*[:=]/i.test(excerpts);
+                if (!excerptSensitive) {
+                  console.log("DEVSTUDIO_BATCH_TARGETED_EXCERPTS_BEGIN " + f.path);
+                  console.log(excerpts);
+                  console.log("DEVSTUDIO_BATCH_TARGETED_EXCERPTS_END " + f.path);
+                } else {
+                  console.log("DEVSTUDIO_BATCH_TARGETED_EXCERPTS_SUPPRESSED " + f.path);
+                }
+              }
             }
           }
           NODE

@@ -95,7 +95,15 @@ export async function handleDvb2SourceBundleValidation({
       if (!archive?.ok) return json(422, {
         error: "source_archive_rejected", reason: archive?.reason || "archive_validation_failed",
         rejectedComponent: typeof archive?.rejectedComponent === "string"
-          ? archive.rejectedComponent.slice(0, 120) : null
+          ? archive.rejectedComponent.slice(0, 120) : null,
+        excludedCandidates: Array.isArray(archive?.excludedCandidates)
+          ? archive.excludedCandidates.slice(0, 100).map(item => ({
+            path: String(item.path || "").slice(0, 512),
+            category: String(item.category || "review_required").slice(0, 80)
+          })) : [],
+        excludedCandidateCount: Number.isSafeInteger(archive?.excludedCandidateCount)
+          ? archive.excludedCandidateCount : 0,
+        excludedCandidatesTruncated: archive?.excludedCandidatesTruncated === true
       });
       return json(200, {
         validated: true,

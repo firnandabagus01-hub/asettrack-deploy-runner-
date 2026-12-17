@@ -161,6 +161,33 @@ test("ZIP intake rejects secret files, local machine config, generated state, an
   }
 });
 
+test("ZIP inspection reports every sensitive/generated candidate in one complete pass", () => {
+  const names = [
+    "android/local.properties",
+    "android/.gradle/caches/state.bin",
+    "android/app/build/outputs/app.apk",
+    "website/node_modules/pkg/index.js",
+    "website/dist/assets/app.js",
+    "website/.env.production",
+    "website/src/config.json.bak",
+    "website/.wrangler/state.json",
+    "website/coverage/report.txt",
+    "website/_backups/old.zip"
+  ];
+  const result = inspectSourceZip(makeZip(names.map(name => ({ name, data: "synthetic-only" }))));
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "archive_sensitive_or_generated_content");
+  assert.equal(result.excludedCandidateCount, names.length);
+  assert.equal(result.excludedCandidatesTruncated, false);
+  assert.deepEqual(result.excludedCandidates.map(item => item.path), names);
+  assert.equal(result.excludedCandidates.find(item => item.path === "android/local.properties").category,
+    "secret_or_machine_local_configuration");
+  assert.equal(result.excludedCandidates.find(item => item.path === "website/node_modules/pkg/index.js").category,
+    "generated_or_dependency_directory");
+  assert.equal(result.excludedCandidates.find(item => item.path === "website/src/config.json.bak").category,
+    "backup_or_temporary_file");
+});
+
 test("source intake rejects oversized and malformed request headers", async () => {
   const { headers } = await fixture();
   const wrongType = new Headers(headers); wrongType.set("content-type", "application/octet-stream");

@@ -155,7 +155,7 @@ export async function handleApprovedPatchApply({
     const manifestByPath = new Map(fileRows.results.map(file => [file.file_path, file]));
     for (const file of patch.files) {
       const manifest = manifestByPath.get(file.path);
-      if (!manifest || !validPath(file.path) || manifest.operation !== file.operation)
+      if (!manifest || !validPath(file.path) || !["create", "modify", "delete"].includes(file.operation) || manifest.operation !== file.operation)
         return json(422, { error: "approved_patch_file_manifest_mismatch" });
       let baseContent = null;
       try { baseContent = (await extractFile(plaintext, file.path)).content; }

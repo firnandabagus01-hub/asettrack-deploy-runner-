@@ -1,8 +1,19 @@
+import { pbkdf2 } from "node:crypto";
+
 const MAGIC = new TextEncoder().encode("DVB2ENC1");
 const SALT_BYTES = 16;
 const IV_BYTES = 16;
 const MAC_BYTES = 32;
 const PBKDF2_ITERATIONS = 300_000;
+
+function deriveLegacyPbkdf2(password, salt) {
+  return new Promise((resolve, reject) => {
+    pbkdf2(password, salt, PBKDF2_ITERATIONS, 64, "sha1", (error, key) => {
+      if (error) reject(error);
+      else resolve(new Uint8Array(key));
+    });
+  });
+}
 const MAX_CONTAINER_BYTES = 50 * 1024 * 1024;
 const MAX_PLAINTEXT_BYTES = 250 * 1024 * 1024;
 
@@ -28,6 +39,7 @@ function equalBytes(left, right) {
  * Decrypts the existing DVB2ENC1 container in memory.
  * Format: magic(8) || salt(16) || IV(16) || AES-256-CBC/PKCS7 ciphertext || HMAC-SHA256(32).
  * PBKDF2-HMAC-SHA1, 300,000 iterations, 64 derived bytes (AES key then HMAC key).
+ * Uses Node.js crypto PBKDF2 so Workers uses its native OpenSSL-backed implementation; parameters remain byte-for-byte compatible.
  * Caller must keep plaintext in a private, non-persistent processing path.
  */
 export async function decryptDvb2SourceBundle({
@@ -62,12 +74,7 @@ export async function decryptDvb2SourceBundle({
   let aesKeyBytes;
   let hmacKeyBytes;
   try {
-    const passwordKey = await cryptoOperation("pbkdf2_import", () => crypto.subtle.importKey(
-      "raw", passphraseBytes, "PBKDF2", false, ["deriveBits"]
-    ));
-    derived = new Uint8Array(await cryptoOperation("pbkdf2_derive", () => crypto.subtle.deriveBits({
-      name: "PBKDF2", salt, iterations: PBKDF2_ITERATIONS, hash: "SHA-1"
-    }, passwordKey, 512)));
+    derived = await cryptoOperation("pbkdf2_derive", () => deriveLegacyPbkdf2(passphraseBytes, salt));
     aesKeyBytes = derived.slice(0, 32);
     hmacKeyBytes = derived.slice(32, 64);
     const hmacKey = await cryptoOperation("hmac_import", () => crypto.subtle.importKey(

@@ -122,6 +122,10 @@ export async function handleDvb2SourceBundleValidation({
       stage: failureStage,
       errorName: typeof error?.name === "string" ? error.name.slice(0, 40) : "Error",
       errorCode,
+      cryptoCauseName: typeof error?.name === "string" &&
+        /^([A-Za-z]{1,40})$/.test(error.name) ? error.name : null,
+      cryptoCauseCode: typeof error?.causeCode === "string" &&
+        /^[a-z0-9_]{1,96}$/.test(error.causeCode) ? error.causeCode : null,
       rayId: request.headers.get("cf-ray") || null
     }));
     // Preserve the existing safe client response contract.

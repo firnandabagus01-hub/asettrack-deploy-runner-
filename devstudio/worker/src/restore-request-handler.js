@@ -72,10 +72,12 @@ async function createRequest({ request, env, session, slug }) {
       "SELECT ?,p.project_id,r.revision_id,r.manifest_sha256,?,'pending',? " +
       "FROM projects p INNER JOIN project_memberships m ON m.project_id=p.project_id " +
       "INNER JOIN revisions r ON r.project_id=p.project_id " +
-      "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id " +
+      "LEFT JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id " +
       "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 " +
+      "LEFT JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id " +
+      "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 " +
       "WHERE p.slug=? AND p.status='active' AND m.user_id=? AND m.role IN ('operator','admin') " +
-      "AND r.revision_id=? AND r.manifest_sha256=?"
+      "AND r.revision_id=? AND r.manifest_sha256=? AND (v.verification_id IS NOT NULL OR s.registration_id IS NOT NULL)"
     ).bind(restoreId, destinationId, session.uid, slug, session.uid, body.revision_id, body.manifest_sha256).run();
     if (Number(result?.meta?.changes ?? 0) !== 1) return json(409, { error: "verified_restore_point_not_found" });
     return json(201, { restore_request: { restore_request_id: restoreId,

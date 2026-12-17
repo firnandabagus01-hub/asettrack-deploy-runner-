@@ -22,7 +22,7 @@ function environment() {
           return null;
         },
         async run() { return { meta: { changes: 1 } }; },
-        async all() { return { results: [{ file_path: "WEBSITE/02_WORKING/src/app.js", operation: "modify", before_sha256: "a".repeat(64), after_sha256: "c".repeat(64) }] }; }
+        async all() { return { results: [{ file_path: "WEBSITE/02_WORKING/src/app.js", operation: "modify", before_sha256: "a".repeat(64), after_sha256: "eb326958738d171e78bdff8117386308557c0f4d19783441bca3dea03314d2bc" }] }; }
       };
     },
     async batch(items) { statements.push(...items); return items.map(() => ({ meta: { changes: 1 } })); }

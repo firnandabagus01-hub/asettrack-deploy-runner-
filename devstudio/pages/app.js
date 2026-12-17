@@ -145,7 +145,48 @@ async function loadSecurityStatus(){
     panel.dataset.state="locked";
   }
 }
-async function validateB2SourceBundle(){
+
+async function saveWorkspacePatch(path, beforeContent, afterContent, button) {
+  if (afterContent === beforeContent) { toast("Tidak ada perubahan pada file."); return; }
+  const project = workspaceState.loadedProjects.find(item =>
+    (workspaceState.revisions.get(item.slug) || []).some(revision => revision.verified === true));
+  if (!project) { toast("Belum ada proyek dengan revisi terverifikasi."); return; }
+  const revision = (workspaceState.revisions.get(project.slug) || []).find(item => item.verified === true);
+  if (!revision) { toast("Revisi dasar belum terverifikasi."); return; }
+  button.disabled = true;
+  const originalLabel = button.textContent;
+  button.textContent = "Menyimpan patch…";
+  try {
+    const digest = async value => {
+      const bytes = new TextEncoder().encode(value);
+      const hash = await crypto.subtle.digest("SHA-256", bytes);
+      return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+    };
+    const created = await apiPost("/api/v1/projects/" + encodeURIComponent(project.slug) + "/code-changes", {
+      base_revision_id: revision.revision_id,
+      files: [{ path, operation: "modify", before_sha256: await digest(beforeContent), content: afterContent }]
+    });
+    await apiPost("/api/v1/projects/" + encodeURIComponent(project.slug) + "/code-changes/" +
+      encodeURIComponent(created.change.change_id) + "/submit", {});
+    toast("Patch tersimpan di B2 dan diajukan untuk review: " + created.change.change_id);
+    await loadWorkspaceData();
+  } catch (error) {
+    toast("Patch belum tersimpan: " + apiFailureMessage(error));
+  } finally {
+    button.disabled = false;
+    button.textContent = originalLabel;
+  }
+}
+function addPatchControls(row, editor, path, originalContent) {
+  editor.readOnly = false;
+  editor.spellcheck = false;
+  editor.setAttribute("aria-label", "Editor patch " + path);
+  const save = element("button", "button-primary", "Simpan & ajukan patch untuk review");
+  save.type = "button";
+  save.addEventListener("click", () => saveWorkspacePatch(path, originalContent, editor.value, save));
+  row.append(save);
+}
+\nasync function validateB2SourceBundle(){
   const button=$("validate-b2-source"), output=$("b2-validation-result");
   if(!button||!output)return;
   if(session?.role!=="admin"){output.textContent="Akses khusus admin.";return}
@@ -354,7 +395,7 @@ function renderWorkspaceData(){
                   const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error||"source_file_read_failed");
                   const editor=element("textarea","build-control");editor.value=result.content;editor.readOnly=true;editor.style.minHeight="24rem";editor.style.width="100%";editor.style.fontFamily="monospace";
                   const close=element("button","button-secondary","Tutup editor");close.type="button";close.addEventListener("click",()=>{editor.remove();close.remove()});
-                  row.append(close,editor);treeStatus.textContent="File terbuka read-only · "+path+" · SHA-256 bundle cocok.";
+                  row.append(close,editor);addPatchControls(row,editor,path,result.content);treeStatus.textContent="File terbuka read-only · "+path+" · SHA-256 bundle cocok.";
                 }catch(error){treeStatus.textContent="Isi file belum dapat dibuka ("+error.message+")."}
                 finally{open.disabled=false}
               });

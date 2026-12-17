@@ -294,6 +294,7 @@ async function loadWorkspaceData(){
     const result=await apiGet("/api/v1/projects");
     workspaceState.projects=Array.isArray(result.projects)?result.projects:[];
     workspaceState.loadedProjects=workspaceState.projects.slice(0,5);
+    refreshGeneratorProjectOptions();
     workspaceState.jobs.clear();workspaceState.revisions.clear();workspaceState.events.clear();workspaceState.eventCursors.clear();workspaceState.releaseCandidates.clear();workspaceState.codeChanges.clear();workspaceState.restoreRequests.clear();
     const jobsResults=[];
     // Bound fan-out to avoid exhausting free-tier API rate limits on a large workspace.
@@ -704,6 +705,19 @@ function renderWorkspaceData(){
 }
 
 
+function refreshGeneratorProjectOptions(){
+  const select=$("generator-target-project");
+  if(!select)return;
+  const current=select.value;
+  select.replaceChildren(new Option("Pilih proyek terverifikasi…",""));
+  for(const project of workspaceState.loadedProjects){
+    const revision=(workspaceState.revisions.get(project.slug)||[]).find(item=>item.verified===true||item.source_validated===true);
+    const option=new Option(project.display_name||project.slug,project.slug);
+    option.disabled=!revision;
+    select.add(option);
+  }
+  if(current&&Array.from(select.options).some(option=>option.value===current&&!option.disabled))select.value=current;
+}
 function buildGeneratorPreview(template, project, scope){
   const name=String(project||"").trim();
   const detail=String(scope||"").trim()||"Belum ditentukan.";
@@ -720,18 +734,65 @@ function buildGeneratorPreview(template, project, scope){
     template==="change-plan"?`# Rencana Perubahan — ${name}\n\n## Ruang lingkup\n${detail}\n\n## Risiko dan mitigasi\n- Identifikasi file dan dampak sebelum mengubah source.\n- Jangan memasukkan rahasia atau data produksi.\n\n## Verifikasi\n- [ ] Uji otomatis\n- [ ] Diff ditinjau\n- [ ] Rollback disiapkan\n`:`# Acceptance Checklist — ${name}\n\n## Tujuan\n${detail}\n\n## Pemeriksaan\n- [ ] Persyaratan terpenuhi\n- [ ] Uji regresi lulus\n- [ ] Tidak ada rahasia pada artefak\n- [ ] Source revision dan checksum diverifikasi\n- [ ] Persetujuan independen dicatat\n`;
   return {file:item.file,content};
 }
+let generatorPreview=null;
+let generatorDraft=null;
 $("generator-form").addEventListener("submit",event=>{
   event.preventDefault();
   const status=$("generator-status"),output=$("generator-output"),button=$("generator-preview");
   button.disabled=true;
+  generatorPreview=null;generatorDraft=null;
+  $("generator-save-draft").disabled=true;
+  $("generator-submit-review").disabled=true;
   try{
     const result=buildGeneratorPreview($("generator-template").value,$("generator-project").value,$("generator-scope").value);
+    if(!$("generator-target-project").value)throw Error("Pilih proyek yang memiliki revisi source terverifikasi.");
+    generatorPreview=result;
     output.value=result.content;
-    status.textContent="Preview siap · file virtual: "+result.file+" · tidak disimpan.";
+    status.textContent="Preview siap · "+result.file+" · belum disimpan ke source.";
+    $("generator-save-draft").disabled=false;
   }catch(error){output.value="";status.textContent=error.message}
   finally{button.disabled=false}
 });
-
+$("generator-save-draft").addEventListener("click",async()=>{
+  if(!generatorPreview||generatorDraft)return;
+  const status=$("generator-status"),button=$("generator-save-draft");
+  const slug=$("generator-target-project").value;
+  const project=workspaceState.loadedProjects.find(item=>item.slug===slug);
+  const revision=(workspaceState.revisions.get(slug)||[]).find(item=>item.verified===true||item.source_validated===true);
+  if(!project||!revision){status.textContent="Proyek atau revisi dasar terverifikasi tidak tersedia.";return}
+  const android=/(android|mobile|group)/i.test(project.slug+" "+project.display_name);
+  const stamp=new Date().toISOString().replace(/[-:]/g,"").replace(/\.\d{3}Z$/,"Z");
+  const path=(android?"ANDROID/04_PRODUCTION_WORK/":"WEBSITE/02_WORKING/")+"docs/generated/"+generatorPreview.file.replace(/\.md$/i,"")+"-"+stamp+".md";
+  button.disabled=true;button.textContent="Menyimpan draft…";
+  try{
+    const created=await apiPost("/api/v1/projects/"+encodeURIComponent(slug)+"/code-changes",{
+      base_revision_id:revision.revision_id,
+      files:[{path,operation:"create",before_sha256:null,content:generatorPreview.content}]
+    });
+    generatorDraft={projectSlug:slug,changeId:created.change.change_id};
+    status.textContent="Draft Generator tersimpan di B2 workspace: "+generatorDraft.changeId+". Source utama belum berubah.";
+    button.textContent="Draft tersimpan";
+    $("generator-submit-review").disabled=false;
+    await loadWorkspaceData();
+  }catch(error){
+    status.textContent="Draft belum tersimpan: "+apiFailureMessage(error);
+    button.disabled=false;button.textContent="Simpan hasil sebagai draft";
+  }
+});
+$("generator-submit-review").addEventListener("click",async()=>{
+  if(!generatorDraft)return;
+  const button=$("generator-submit-review"),status=$("generator-status");
+  button.disabled=true;button.textContent="Mengajukan…";
+  try{
+    await apiPost("/api/v1/projects/"+encodeURIComponent(generatorDraft.projectSlug)+"/code-changes/"+encodeURIComponent(generatorDraft.changeId)+"/submit",{});
+    status.textContent="Draft diajukan untuk review independen: "+generatorDraft.changeId;
+    button.textContent="Diajukan untuk review";
+    await loadWorkspaceData();
+  }catch(error){
+    status.textContent="Pengajuan review gagal: "+apiFailureMessage(error);
+    button.disabled=false;button.textContent="Ajukan draft untuk review";
+  }
+});
 const aiHistory=[];
 function renderAiMessage(role,content){
   const wrap=element("article","ai-message "+(role==="user"?"ai-user":"ai-assistant"));

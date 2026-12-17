@@ -30,6 +30,19 @@ CREATE TABLE IF NOT EXISTS source_vault_registrations (
 CREATE INDEX IF NOT EXISTS idx_source_vault_registrations_project
   ON source_vault_registrations(project_id, registered_at DESC);
 
+CREATE TRIGGER IF NOT EXISTS source_vault_registration_matches_revision
+BEFORE INSERT ON source_vault_registrations
+WHEN NOT EXISTS (
+  SELECT 1 FROM revisions r
+  WHERE r.project_id = NEW.project_id
+    AND r.revision_id = NEW.revision_id
+    AND r.source_object_key = NEW.container_object_key
+    AND r.source_sha256 = NEW.archive_sha256
+    AND r.manifest_object_key = NEW.manifest_object_key
+    AND r.manifest_sha256 = NEW.manifest_sha256
+)
+BEGIN SELECT RAISE(ABORT, 'source vault registration must match immutable revision'); END;
+
 CREATE TRIGGER IF NOT EXISTS source_vault_registration_no_update
 BEFORE UPDATE ON source_vault_registrations
 BEGIN SELECT RAISE(ABORT, 'source vault registrations are immutable'); END;

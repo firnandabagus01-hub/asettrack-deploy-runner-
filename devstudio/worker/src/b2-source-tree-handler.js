@@ -104,8 +104,13 @@ export async function handleB2SourceTree({ request, env, session,
       if (!env.DB) return json(503, { error: "source_revision_database_unavailable" });
       project = await env.DB.prepare(
         "SELECT p.project_id,p.slug FROM projects p INNER JOIN project_memberships m ON m.project_id=p.project_id " +
-        "INNER JOIN revisions r ON r.project_id=p.project_id WHERE p.slug=? AND p.status='active' " +
-        "AND m.user_id=? AND r.revision_id=? LIMIT 1"
+        "INNER JOIN revisions r ON r.project_id=p.project_id " +
+        "LEFT JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id " +
+        "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 " +
+        "LEFT JOIN source_revision_deltas d ON d.project_id=r.project_id AND d.revision_id=r.revision_id " +
+        "AND d.patch_sha256=r.source_sha256 AND d.manifest_sha256=r.manifest_sha256 " +
+        "WHERE p.slug=? AND p.status='active' AND m.user_id=? AND r.revision_id=? " +
+        "AND (s.registration_id IS NOT NULL OR d.delta_id IS NOT NULL) LIMIT 1"
       ).bind(projectSlug, session.uid, revisionId).first();
       if (!project) return json(404, { error: "source_revision_not_found" });
       baseline = await env.DB.prepare(

@@ -39,6 +39,9 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
+          import { gzipSync } from "node:zlib";
+          import { createHash } from "node:crypto";
+
           const token = process.env.MCP_TOKEN || "";
           const operation = process.env.OPERATION;
           const sourcePath = process.env.SOURCE_PATH || "";
@@ -127,9 +130,9 @@ jobs:
           } else {
             if (payload.path !== sourcePath || typeof payload.content !== "string" ||
                 !Number.isSafeInteger(payload.bytes) || payload.bytes < 0 ||
-                payload.bytes > 65536 ||
+                payload.bytes > 256 * 1024 ||
                 Buffer.byteLength(payload.content, "utf8") !== payload.bytes) {
-              throw new Error("source_file_payload_rejected_or_exceeds_64KiB_log_limit");
+              throw new Error("source_file_payload_rejected_or_exceeds_256KiB_safe_read_limit");
             }
           }
 
@@ -144,11 +147,30 @@ jobs:
               ? { archiveEntries: payload.archiveEntries, paths: payload.paths }
               : { path: payload.path, bytes: payload.bytes, content: payload.content })
           };
-          const serialized = JSON.stringify(output, null, 2);
-          if (Buffer.byteLength(serialized, "utf8") > 200000) {
-            throw new Error("result_exceeds_safe_workflow_log_limit");
+          // Compress validated JSON before writing it to Actions logs.
+          const serialized = JSON.stringify(output);
+          const raw = Buffer.from(serialized, "utf8");
+          const compressed = gzipSync(raw, { level: 6 });
+          const encoded = compressed.toString("base64");
+          const chunkSize = 48000;
+          const chunks = [];
+          for (let offset = 0; offset < encoded.length; offset += chunkSize) {
+            chunks.push(encoded.slice(offset, offset + chunkSize));
           }
-          console.log("DEVSTUDIO_READONLY_MCP_RESULT_BEGIN");
-          console.log(serialized);
-          console.log("DEVSTUDIO_READONLY_MCP_RESULT_END");
+          if (compressed.byteLength > 1024 * 1024 || chunks.length > 24) {
+            throw new Error("compressed_result_exceeds_safe_workflow_log_limit");
+          }
+          const metadata = {
+            encoding: "gzip+base64",
+            compressedBytes: compressed.byteLength,
+            uncompressedBytes: raw.byteLength,
+            sha256: createHash("sha256").update(raw).digest("hex"),
+            chunkCount: chunks.length
+          };
+          console.log("DEVSTUDIO_READONLY_MCP_RESULT_META " + JSON.stringify(metadata));
+          console.log("DEVSTUDIO_READONLY_MCP_RESULT_GZIP_BASE64_BEGIN");
+          chunks.forEach((chunk, index) => {
+            console.log("DEVSTUDIO_READONLY_MCP_RESULT_CHUNK " + (index + 1) + "/" + chunks.length + " " + chunk);
+          });
+          console.log("DEVSTUDIO_READONLY_MCP_RESULT_GZIP_BASE64_END");
           NODE

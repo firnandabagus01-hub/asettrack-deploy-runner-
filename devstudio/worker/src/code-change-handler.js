@@ -2,7 +2,7 @@ import { readBoundedText } from "./bounded-request-body.js";
 import { createB2WorkspaceVault } from "./b2-workspace-vault.js";
 
 const PREFIX = "/api/v1/projects/";
-const MAX_PATCH_BYTES = 512 * 1024;
+const MAX_PATCH_BYTES = 480 * 1024;
 const MAX_FILES = 50;
 const EXT = /\.(?:kt|kts|java|xml|gradle|pro|md|txt|js|jsx|ts|tsx|css|html|json|mjs|cjs|toml|yml|yaml|svg)$/i;
 const DENIED = /(?:^|\/)(?:\.git|\.wrangler|node_modules|backups?|_BACKUP[^/]*|_DROPBOX_UPLOAD)(?:\/|$)|(?:^|\/)(?:\.env[^/]*|local\.properties|google-services\.json|credentials\.json|service-account\.json|firebase-adminsdk\.json|keystore\.properties|gradle\.properties|[^/]+\.(?:bak|backup|old|orig)(?:\.[^/]*)?)$/i;
@@ -184,10 +184,10 @@ async function handleReview({ request, env, session, slug, changeId }) {
 export async function handleCodeChangeRequest({ request, env, session,
   vaultFactory = createB2WorkspaceVault }) {
   const url = new URL(request.url);
-  const match = url.pathname.match(/^\/api\/v1\/projects\/([a-z0-9][a-z0-9-]{0,62})\/code-changes(?:\/([a-zA-Z0-9_-]{8,100})\/review)?$/);
+  const match = url.pathname.match(/^\/api\/v1\/projects\/([a-z0-9][a-z0-9-]{0,62})\/code-changes(?:\/([a-zA-Z0-9_-]{8,100})\/(review|submit))?$/);
   if (!match || url.search || url.hash) return json(404, { error: "not_found" });
   if (request.method !== "POST") return json(405, { error: "method_not_allowed", allow: "POST" });
   if (!session) return json(401, { error: "unauthorized" });
-  if (match[2]) return handleReview({ request, env, session, slug: match[1], changeId: match[2] });
+  if (match[2] && match[3] === "review") return handleReview({ request, env, session, slug: match[1], changeId: match[2] });\n  if (match[2] && match[3] === "submit") return handleSubmitForReview({ request, env, session, slug: match[1], changeId: match[2] });
   return handleSubmit({ request, env, session, slug: match[1], vaultFactory });
 }

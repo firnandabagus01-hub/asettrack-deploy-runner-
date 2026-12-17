@@ -35,6 +35,10 @@ async function readJson(response) {
   try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
   catch { throw new Error("b2_inspector_invalid_json"); }
 }
+async function digestHex(algorithm, bytes) {
+  const digest = await crypto.subtle.digest(algorithm, bytes);
+  return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+}
 function apiOrigin(value, pattern) {
   let url;
   try { url = new URL(value); } catch { throw new Error("b2_inspector_api_url_invalid"); }
@@ -125,25 +129,37 @@ export async function createB2SourceVaultInspector({
             head.headers?.get?.("x-bz-file-id") !== file.fileId ||
             (sha1 !== "none" && !/^[a-f0-9]{40}$/i.test(sha1)))
           throw new Error("b2_inspector_provider_metadata_rejected");
+        // Download the exact immutable file ID in full, under the already-checked
+        // per-object and aggregate byte bounds. This is read-only and never returns bytes.
         const response = await fetchImpl(url.toString(), {
-          method: "GET", headers: { authorization: token, range: "bytes=0-3" },
+          method: "GET", headers: { authorization: token },
           signal: AbortSignal.timeout(timeoutMs)
         });
-        if (response.status !== 206 || response.headers?.get?.("content-range") !== "bytes 0-3/" + size ||
-            Number(response.headers?.get?.("content-length")) !== 4)
-          throw new Error("b2_inspector_range_rejected");
-        const prefix = await readBoundedBytes(response, 4);
-        if (prefix.byteLength !== 4) throw new Error("b2_inspector_prefix_length_mismatch");
+        if (!response.ok || Number(response.headers?.get?.("content-length")) !== size ||
+            response.headers?.get?.("x-bz-file-id") !== file.fileId)
+          throw new Error("b2_inspector_full_read_metadata_mismatch");
+        const bytes = await readBoundedBytes(response, size);
+        if (bytes.byteLength !== size)
+          throw new Error("b2_inspector_full_read_size_mismatch");
+        const prefix = bytes.subarray(0, 4);
         const signatureHex = Array.from(prefix, byte => byte.toString(16).padStart(2, "0")).join("");
-        const formatHint = signatureHex === "41544231" ? "ATB1_ENCRYPTED_CONTAINER"
+        const [sha256, computedSha1] = await Promise.all([
+          digestHex("SHA-256", bytes), digestHex("SHA-1", bytes)
+        ]);
+        const providerSha1Verified = sha1 === "none" ? null : computedSha1 === sha1.toLowerCase();
+        if (providerSha1Verified === false)
+          throw new Error("b2_inspector_provider_sha1_mismatch");
+        const formatHint = signatureHex === "44564232" ? "DVB2_CONTAINER_NEEDS_FORMAT_SPEC"
+          : signatureHex === "41544231" ? "ATB1_CONTAINER_NEEDS_FORMAT_SPEC"
           : ["504b0304", "504b0506", "504b0708"].includes(signatureHex) ? "ZIP_CONTAINER"
           : "OPAQUE_OR_UNKNOWN";
         objects.push(Object.freeze({
           objectName: name, storedBytes: size,
           uploadTimestamp: Number.isSafeInteger(file.uploadTimestamp) ? file.uploadTimestamp : null,
           providerSha1: sha1 === "none" ? null : sha1.toLowerCase(),
-          providerChecksumStatus: sha1 === "none" ? "unavailable" : "reported_by_backblaze",
-          signatureHex, formatHint, prefixBytesRead: 4, fullContentHashed: false, decrypted: false
+          providerChecksumStatus: sha1 === "none" ? "unavailable" : "verified_by_worker",
+          providerSha1Verified, sha256, signatureHex, formatHint,
+          prefixBytesRead: 4, fullContentHashed: true, decrypted: false
         }));
       }
       return Object.freeze({ objectCount: objects.length, totalBytes, objects: Object.freeze(objects) });

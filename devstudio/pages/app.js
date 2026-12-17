@@ -166,7 +166,7 @@ async function saveWorkspacePatch(path, beforeContent, afterContent, button) {
   const expectedProject = path.startsWith("ANDROID/") ? /android|mobile|group/i : /web|website/i;
   const project = workspaceState.loadedProjects.find(item =>
     expectedProject.test(item.slug + " " + item.display_name) &&
-    (workspaceState.revisions.get(item.slug) || []).some(revision => revision.verified === true));
+    (workspaceState.revisions.get(item.slug) || []).some(revision => (revision.verified === true || revision.source_validated === true)));
   if (!project) { toast("Belum ada proyek dengan revisi terverifikasi."); return; }
   const revision = (workspaceState.revisions.get(project.slug) || []).find(item => item.verified === true);
   if (!revision) { toast("Revisi dasar belum terverifikasi."); return; }
@@ -526,7 +526,7 @@ function renderWorkspaceData(){
   const revisionLookup=new Map();
   for(const project of loaded){
     for(const revision of workspaceState.revisions.get(project.slug)||[]){
-      if(revision.verified!==true)continue;
+      if(revision.verified!==true && revision.source_validated!==true)continue;
       const key=project.slug+"|"+revision.revision_id;
       const option=element("option","",projectLabel(project)+" · "+revision.revision_id);option.value=key;revisionSelect.append(option);
       revisionLookup.set(key,{project,revision});

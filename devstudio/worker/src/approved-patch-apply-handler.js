@@ -111,6 +111,8 @@ export async function handleApprovedPatchApply({
       objectName: change.patch_object_key, expectedSha256: change.patch_sha256,
       maximumBytes: MAX_PATCH_BYTES
     });
+    if (patchStored.readbackVerified !== true || patchStored.sha256 !== change.patch_sha256)
+      return json(503, { error: "approved_patch_readback_failed" });
     patchBytes = patchStored.bytes;
     const patch = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(patchBytes));
     if (!patch || patch.format !== "palapa-code-patch-v1" || patch.change_id !== change.change_id ||

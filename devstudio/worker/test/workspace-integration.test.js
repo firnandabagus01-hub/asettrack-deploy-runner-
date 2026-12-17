@@ -62,4 +62,4 @@ test("Security Center renders only authenticated coarse readiness labels",()=>{
   assert.match(app,/Status live belum tersedia/);
 });
 
-test("Code Studio renders only the membership-scoped change metadata endpoint",()=>{assert.match(app,/codeChanges:new Map\(\)/);assert.ok(app.includes("/code-changes"));assert.match(app,/change\.patch_sha256/);assert.match(app,/change\.diff_sha256/);assert.match(app,/[Ii]si patch, komentar reviewer, object key, dan file path tidak ditampilkan/);assert.doesNotMatch(app,/change\.patch_content|change\.review_reason|change\.object_key|change\.file_path/)});
+test("Code Studio renders membership-scoped patch content as text and keeps patch metadata bounded",()=>{assert.match(app,/codeChanges:new Map\(\)/);assert.ok(app.includes("/code-changes"));assert.ok(app.includes("/patch"));assert.match(app,/change\.patch_sha256/);assert.match(app,/change\.diff_sha256/);assert.match(app,/element\("pre","",file\.content/);assert.match(app,/node\.textContent=String\(text\)/);assert.doesNotMatch(app,/\.innerHTML\s*=/);assert.doesNotMatch(app,/change\.patch_content|change\.object_key/)});

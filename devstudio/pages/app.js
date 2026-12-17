@@ -8,7 +8,7 @@ function navigate(page){if(!titles[page])page="dashboard";views.forEach(v=>{cons
 async function loadSession(){try{const response=await fetch("/whoami",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});if(!response.ok)throw Error("NO_SESSION");const data=await response.json();if(!data.authenticated||!data.csrf_token||!data.expires_at)throw Error("INVALID_SESSION");session=data;const email=String(data.email||"Akun PALAPA");$("email").textContent=email;$("avatar").textContent=(email[0]||"P").toUpperCase();$("role").textContent=String(data.role||"viewer").replaceAll("_"," ");$("today").textContent=new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());expiry=setTimeout(()=>{toast("Sesi berakhir. Silakan masuk kembali.");setTimeout(()=>location.replace("/login"),850)},Math.max(0,data.expires_at*1000-Date.now()));const page=location.hash.slice(1);navigate(titles[page]?page:"dashboard");loadWorkspaceData();loadSecurityStatus()}catch{location.replace("/login")}}
 async function logout(){const button=$("logout");if(!session)return location.replace("/login");button.disabled=true;try{const response=await fetch("/logout",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"x-csrf-token":session.csrf_token}});if(!response.ok)throw Error("LOGOUT_FAILED");clearTimeout(expiry);session=null;location.replace("/login")}catch{button.disabled=false;toast("Tidak dapat mengakhiri sesi. Periksa koneksi lalu coba kembali.")}}
 
-const workspaceState={projects:[],loadedProjects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),codeChanges:new Map(),selectedProject:"all",api:"pending"};
+const workspaceState={projects:[],loadedProjects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),codeChanges:new Map(),restoreRequests:new Map(),selectedProject:"all",api:"pending"};
 function element(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=String(text);return node}
 function workspacePanel(view,title,description){
   const section=document.querySelector('[data-view="'+view+'"]');if(!section)return null;
@@ -237,20 +237,21 @@ async function loadWorkspaceData(){
     const result=await apiGet("/api/v1/projects");
     workspaceState.projects=Array.isArray(result.projects)?result.projects:[];
     workspaceState.loadedProjects=workspaceState.projects.slice(0,5);
-    workspaceState.jobs.clear();workspaceState.revisions.clear();workspaceState.events.clear();workspaceState.eventCursors.clear();workspaceState.releaseCandidates.clear();workspaceState.codeChanges.clear();
+    workspaceState.jobs.clear();workspaceState.revisions.clear();workspaceState.events.clear();workspaceState.eventCursors.clear();workspaceState.releaseCandidates.clear();workspaceState.codeChanges.clear();workspaceState.restoreRequests.clear();
     const jobsResults=[];
     // Bound fan-out to avoid exhausting free-tier API rate limits on a large workspace.
     for(const project of workspaceState.loadedProjects){
-      const [jobs,revisions,events,releases,changes]=await Promise.all([
+      const [jobs,revisions,events,releases,changes,restores]=await Promise.all([
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/jobs"),
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/revisions"),
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/audit-events"),
         apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/release-candidates"),
-        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/code-changes")
+        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/code-changes"),
+        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/restore-requests")
       ]);
-      jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[],nextCursor:events.next_cursor||null,releases:releases.candidates||[],changes:changes.changes||[]});
+      jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[],nextCursor:events.next_cursor||null,releases:releases.candidates||[],changes:changes.changes||[],restoreRequests:restores.restore_requests||[]});
     }
-    for(const item of jobsResults){workspaceState.jobs.set(item.project.slug,item.jobs);workspaceState.revisions.set(item.project.slug,item.revisions);workspaceState.events.set(item.project.slug,item.events);workspaceState.eventCursors.set(item.project.slug,item.nextCursor);workspaceState.releaseCandidates.set(item.project.slug,item.releases);workspaceState.codeChanges.set(item.project.slug,item.changes)}
+    for(const item of jobsResults){workspaceState.jobs.set(item.project.slug,item.jobs);workspaceState.revisions.set(item.project.slug,item.revisions);workspaceState.events.set(item.project.slug,item.events);workspaceState.eventCursors.set(item.project.slug,item.nextCursor);workspaceState.releaseCandidates.set(item.project.slug,item.releases);workspaceState.codeChanges.set(item.project.slug,item.changes);workspaceState.restoreRequests.set(item.project.slug,item.restoreRequests)}
     workspaceState.api="ready";renderWorkspaceData();
   }catch(error){renderWorkspaceFailure(error)}
 }
@@ -287,6 +288,24 @@ function renderWorkspaceData(){
   for(const view of ["dashboard","android","website"]){
     const panel=workspacePanel(view,view==="dashboard"?"Proyek terdaftar":view==="android"?"Metadata Android terverifikasi":"Metadata Website terverifikasi","Data dibaca dari API DevStudio dengan keanggotaan proyek.");
     appendRows(panel,view==="dashboard"?projectRows:projects.filter(project=>view==="android"?/android|mobile|group/i.test(project.slug+" "+project.display_name):/web|website/i.test(project.slug+" "+project.display_name)).map(project=>({title:projectLabel(project),detail:"Role: "+project.role+" ? "+project.slug})),"Belum ada proyek aktif yang dapat diakses akun ini.");
+    if(view!=="dashboard" && session?.role==="admin"){
+      const sourceStatus=element("p","live-empty","Source utama tersimpan di B2 privat. Muat daftar file untuk memastikan struktur proyek tersedia.");
+      const sourceButton=element("button","button-secondary","Periksa source B2");
+      sourceButton.type="button";
+      sourceButton.addEventListener("click",async()=>{
+        sourceButton.disabled=true;sourceButton.textContent="Memeriksa…";sourceStatus.textContent="Memuat struktur source dari B2…";
+        try{
+          const response=await fetch("/api/v1/admin/source-vault/tree",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
+          const data=await response.json().catch(()=>({}));
+          if(!response.ok)throw Error(data.error||"source_tree_read_failed");
+          const prefix=view==="android"?"ANDROID/04_PRODUCTION_WORK/":"WEBSITE/02_WORKING/";
+          const paths=(data.paths||[]).filter(path=>String(path).startsWith(prefix));
+          sourceStatus.textContent=paths.length+" file/entri ditemukan di B2 · source asli read-only · "+(data.archiveEntries||0)+" total arsip. Buka Code Studio untuk mengedit melalui patch.";
+        }catch(error){sourceStatus.textContent="Source B2 belum dapat diperiksa: "+String(error.message||"unknown")}
+        finally{sourceButton.disabled=false;sourceButton.textContent="Periksa ulang source B2"}
+      });
+      panel.append(sourceButton,sourceStatus);
+    }
   }
   const buildPanel=workspacePanel("build","Riwayat build","Hanya metadata job yang dikembalikan API; belum ada tombol eksekusi build.");
   addProjectControls(buildPanel);
@@ -301,11 +320,11 @@ function renderWorkspaceData(){
 
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
 
-  const codePanel=workspacePanel("code","Revisi dan permintaan review Code Studio","Metadata hanya-baca dan dibatasi ke anggota proyek. Isi patch, komentar reviewer, object key, dan file path tidak ditampilkan.");
+  const codePanel=workspacePanel("code","Editor, patch, dan review Code Studio","Source asli B2 tetap immutable. Perubahan dikirim sebagai patch baru di prefix workspace dan menunggu review independen.");
   addProjectControls(codePanel);
   const revisionRows=filterRows(allRevisions).map(revision=>({title:revision.project_name+" · Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" · Source SHA-256: "+revision.source_sha256+" · Manifest: "+revision.manifest_sha256+" · "+dateLabel(revision.created_at)}));
   const changeRows=filterRows(allChanges).map(change=>({title:change.project_name+" · Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
-  appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi atau permintaan perubahan yang terdaftar. Source B2 sudah tervalidasi; file tree read-only tersedia, sedangkan editor isi file dan patch menunggu jalur baca per-file.");
+  appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi terverifikasi atau permintaan patch untuk proyek yang dipilih.");
   const reviewQueue=element("section","review-queue");
   reviewQueue.append(element("h3","","Antrean review patch"));
   const pendingChanges=filterRows(allChanges).filter(change=>change.status==="submitted");
@@ -314,7 +333,7 @@ function renderWorkspaceData(){
     const card=element("article","live-row");
     card.append(element("b","","Perubahan "+change.change_id+" · "+change.project_name));
     card.append(element("span","","Revisi dasar: "+change.base_revision_id+" · Pemohon: "+change.requested_by));
-    const inspect=element("button","button-secondary","Buka patch dan diff metadata");inspect.type="button";
+    const inspect=element("button","button-secondary","Buka patch dan manifest SHA-256");inspect.type="button";
     const detail=element("div","review-detail");
     inspect.addEventListener("click",async()=>{
       inspect.disabled=true;inspect.textContent="Memuat patch…";detail.replaceChildren();
@@ -487,8 +506,73 @@ function renderWorkspaceData(){
   const stagingPanel=workspacePanel("staging","Gerbang Staging","Status berikut adalah batas operasional, bukan klaim staging sudah berjalan.");
   appendRows(stagingPanel,[{title:"Website",detail:"Manual/default-off; menunggu private artifact vault, OIDC, dan synthetic acceptance."},{title:"Android Group",detail:"Offline-only; menunggu dependency capsule dan digest-pinned sandbox image."},{title:"Production",detail:"Terkunci dan tidak dipanggil oleh staging."}],"");
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
-  const backup=workspacePanel("backup","Status kesiapan backup","Tidak ada operasi upload atau restore yang dijalankan dari dashboard.");
-  appendRows(backup,[{title:"B2 object observed - VERIFY",detail:"Owner reports palapa-devstudio-vault/source-transfer/CURRENT-source-bundle.enc visible (3.5 MB; 16 Dec 2026 14:52). Remote SHA-256 read-back and restore remain unverified; Worker scope gate stays locked."},{title:"Dropbox secondary - CONTENT VERIFIED",detail:"/DevStudio-Backups/CURRENT-source-bundle.enc upload completed (3,506,531 bytes); Dropbox downloaded copy SHA-256 matches; AES-GCM, ZIP/manifest, 151 source-file hashes and current-source identities all PASS. Free quota still unverified."},{title:"Restore - LOCAL PASS",detail:"Local snapshot PASS; Dropbox read-back and authenticated content validation PASS; B2 read-back/restore remains blocked by key-scope gate."}],"");
+  const backup=workspacePanel("backup","Backup, restore points, dan permintaan pemulihan","Tidak ada operasi upload atau restore yang dijalankan dari dashboard. B2 adalah source utama dan tetap hanya-baca; permintaan pemulihan hanya melalui persetujuan sampai restore runner terintegrasi.");
+  addProjectControls(backup);
+  const allRestores=loaded.flatMap(project=>(workspaceState.restoreRequests.get(project.slug)||[]).map(item=>({...item,project_slug:project.slug,project_name:projectLabel(project)})));
+  const restoreRows=filterRows(allRestores).map(item=>({
+    title:item.project_name+" · "+item.restore_request_id+" · "+item.status,
+    detail:"Revision: "+item.revision_id+" · Manifest: "+item.manifest_sha256+" · Pemohon: "+item.requested_by+" · Reviewer: "+(item.reviewed_by||"Belum ada")
+  }));
+  appendRows(backup,[
+    {title:"Primary source · B2 VERIFIED",detail:"Bundle sanitized tersimpan di palapa-devstudio-vault/devstudio/source/ · 7.731.064 byte · SHA-256 0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772 · 205 entri · decrypt/HMAC/ZIP/read-back PASS."},
+    {title:"Independent backup · Dropbox PENDING",detail:"Salinan independen Dropbox belum diverifikasi pada alur DevStudio. Tidak ada klaim backup eksternal sukses."},
+    {title:"Restore verification · LOCAL PASS",detail:"Restore test lokal sebelumnya lulus: Android 125 file dan Website 178 file. Source B2 tetap menjadi sumber utama; local folders hanya backup."},
+    ...restoreRows
+  ],"Belum ada permintaan restore. Revisi terverifikasi akan tampil sebagai restore point.");
+  const restoreForm=element("form","restore-request-form");
+  const restoreLabel=element("label","","Minta pemulihan revisi terverifikasi");
+  const revisionSelect=element("select","build-control");revisionSelect.required=true;
+  const placeholder=element("option","","Pilih proyek dan revisi");placeholder.value="";revisionSelect.append(placeholder);
+  const revisionLookup=new Map();
+  for(const project of loaded){
+    for(const revision of workspaceState.revisions.get(project.slug)||[]){
+      if(revision.verified!==true)continue;
+      const key=project.slug+"|"+revision.revision_id;
+      const option=element("option","",projectLabel(project)+" · "+revision.revision_id);option.value=key;revisionSelect.append(option);
+      revisionLookup.set(key,{project,revision});
+    }
+  }
+  restoreLabel.append(revisionSelect);
+  const restoreSubmit=element("button","button-secondary","Ajukan permintaan restore");restoreSubmit.type="submit";
+  const restoreNote=element("p","live-empty","Permintaan hanya membuat tiket persetujuan dan destination ID baru. Belum ada file yang dipulihkan atau ditimpa.");
+  restoreForm.append(restoreLabel,restoreSubmit,restoreNote);
+  restoreForm.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const selectedRevision=revisionLookup.get(revisionSelect.value);
+    if(!selectedRevision){toast("Pilih revisi yang sudah terverifikasi.");return}
+    restoreSubmit.disabled=true;
+    try{
+      const result=await apiPost("/api/v1/projects/"+encodeURIComponent(selectedRevision.project.slug)+"/restore-requests",{
+        revision_id:selectedRevision.revision.revision_id,manifest_sha256:selectedRevision.revision.manifest_sha256
+      });
+      toast("Permintaan restore tercatat: "+result.restore_request.restore_request_id);
+      await loadWorkspaceData();
+    }catch(error){toast("Permintaan restore gagal: "+apiFailureMessage(error))}
+    finally{restoreSubmit.disabled=false}
+  });
+  backup.append(restoreForm);
+  const pendingRestores=allRestores.filter(item=>item.status==="pending");
+  if(pendingRestores.length && ["admin","reviewer"].includes(session?.role)){
+    const reviewSection=element("section","review-queue");reviewSection.append(element("h3","","Persetujuan restore"));
+    for(const item of pendingRestores){
+      if(item.requested_by===session?.uid)continue;
+      const card=element("article","live-row");card.append(element("b","","Restore "+item.restore_request_id+" · "+item.revision_id));
+      const reason=element("textarea","build-control");reason.rows=2;reason.maxLength=1000;reason.placeholder="Alasan keputusan restore (wajib)…";
+      const actions=element("div","live-controls");
+      for(const [decision,label] of [["approved","Setujui permintaan"],["rejected","Tolak permintaan"]]){
+        const button=element("button",decision==="approved"?"button-primary":"button-secondary",label);button.type="button";
+        button.addEventListener("click",async()=>{
+          if(reason.value.trim().length<3){toast("Isi alasan minimal 3 karakter.");return}
+          button.disabled=true;
+          try{await apiPost("/api/v1/projects/"+encodeURIComponent(item.project_slug)+"/restore-requests/"+encodeURIComponent(item.restore_request_id)+"/review",{decision,reason:reason.value.trim()});toast("Keputusan restore tercatat.");await loadWorkspaceData()}
+          catch(error){toast("Review restore gagal: "+apiFailureMessage(error));button.disabled=false}
+        });
+        actions.append(button);
+      }
+      card.append(reason,actions);reviewSection.append(card);
+    }
+    backup.append(reviewSection);
+  }
 }
 
 

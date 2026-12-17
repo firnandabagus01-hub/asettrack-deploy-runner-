@@ -57,7 +57,7 @@ jobs:
             throw new Error("tree_request_must_not_include_paths");
           }
           const paths = request.operation === "read_files" ? request.paths : [];
-          const allowed = /^(WEBSITE\/02_WORKING\/src|ANDROID\/04_PRODUCTION_WORK)\/[A-Za-z0-9_./-]+\.(?:js|jsx|ts|tsx|css|html)$/;
+          const allowed = /^(?:WEBSITE\/02_WORKING\/src\/[A-Za-z0-9_./-]+\.(?:js|jsx|ts|tsx|css|html)|WEBSITE\/02_WORKING\/workers\/(?:admin|storage)\/worker\.js|ANDROID\/04_PRODUCTION_WORK\/[A-Za-z0-9_./-]+\.(?:kt|kts|xml))$/;
           for (const p of paths) {
             if (typeof p !== "string" || p.length > 512 || !allowed.test(p) ||
                 p.includes("\\") || p.split("/").some(s => !s || s === "." || s === "..")) {
@@ -175,10 +175,10 @@ jobs:
               console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_END " + f.path);
             } else {
               console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_SUPPRESSED " + f.path);
-              if (f.path.endsWith("/App.jsx") || f.path.endsWith("/photoStorage.js") || f.path.endsWith("/assetReservation.js")) {
+              if (f.path.endsWith("/App.jsx") || f.path.endsWith("/photoStorage.js") || f.path.endsWith("/assetReservation.js") || f.path.endsWith("/workers/storage/worker.js")) {
                 const lines = f.content.split(/\r?\n/);
                 const hits = [];
-                const pattern = /AssetQueue|readAssetQueue|saveAssetQueueBatch|removeAssetQueueItem|flush.*queue|queue.*flush|sync.*asset|asset.*sync|online|offline|navigator\.onLine|uploadEvidence|fetchEvidence|WORKER|fetch\(|reserveAndroidAssetCode|runTransaction|transaction|collection\(db|doc\(db/i;
+                const pattern = /AssetQueue|readAssetQueue|saveAssetQueueBatch|removeAssetQueueItem|flush.*queue|queue.*flush|sync.*asset|asset.*sync|online|offline|navigator\.onLine|uploadEvidence|fetchEvidence|WORKER|fetch\(|reserveAndroidAssetCode|runTransaction|transaction|collection\(db|doc\(db|upload|download|Authorization|CORS|bucket|B2|objectKey|verify|authenticate/i;
                 for (let i = 0; i < lines.length; i++) {
                   if (pattern.test(lines[i])) {
                     const from = Math.max(0, i - 5);

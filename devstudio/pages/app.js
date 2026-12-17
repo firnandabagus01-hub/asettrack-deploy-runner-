@@ -11,7 +11,7 @@ async function logout(){const button=$("logout");if(!session)return location.rep
 const workspaceState={projects:[],loadedProjects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),codeChanges:new Map(),restoreRequests:new Map(),selectedProject:"all",api:"pending"};
 function element(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=String(text);return node}
 function sourceProjectForPath(path){
-  const android=/^ANDROID\\/i.test(String(path));
+  const android=/^ANDROID\//i.test(String(path));
   const matcher=android?/(?:android|mobile|group)/i:/(?:web|website)/i;
   return workspaceState.loadedProjects.find(project=>matcher.test(project.slug+" "+project.display_name))||null;
 }

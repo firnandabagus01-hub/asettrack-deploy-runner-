@@ -26,9 +26,7 @@ function providerFetch() {
       const common = { "content-length": String(bytes.byteLength), "x-bz-content-sha1": sha1,
         "x-bz-file-id": "test-file-id" };
       if (init.method === "HEAD") return new Response(null, { status: 200, headers: common });
-      return new Response(bytes, { status: 206, headers: {
-        ...common, "content-range": "bytes 0-3/4"
-      } });
+      return new Response(bytes, { status: 200, headers: common });
     }
     throw new Error("unexpected_provider_request");
   };

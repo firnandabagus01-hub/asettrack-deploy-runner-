@@ -22,7 +22,13 @@ export async function handleSourceVaultInspection({ request, env, session }) {
   if (request.method !== "GET")
     return json(405, { error: "method_not_allowed", allow: "GET" });
   const url = new URL(request.url);
-  if (url.pathname !== PATH || url.search || url.hash)
+  // Permit only the harmless tracking parameter sometimes appended by shared links.
+  // Reject all functional/unknown query parameters so the inspection contract stays canonical.
+  const queryKeys = [...url.searchParams.keys()];
+  if (url.pathname !== PATH || url.hash ||
+      queryKeys.some((key) => key !== "utm_source") ||
+      url.searchParams.getAll("utm_source").length > 1 ||
+      (url.searchParams.get("utm_source") || "").length > 128)
     return json(404, { error: "not_found" });
   if (session.role !== "admin") return json(403, { error: "forbidden" });
 

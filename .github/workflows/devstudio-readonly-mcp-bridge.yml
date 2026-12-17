@@ -177,4 +177,16 @@ jobs:
             console.log("DEVSTUDIO_READONLY_MCP_RESULT_CHUNK " + (index + 1) + "/" + chunks.length + " " + chunk);
           });
           console.log("DEVSTUDIO_READONLY_MCP_RESULT_GZIP_BASE64_END");
+          // Bounded preview, screened for common credential signatures.
+          if (operation === "read_file") {
+            const preview = payload.content.slice(0, 12000);
+            const looksSensitive = /PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\s*[:=]/i.test(preview);
+            if (!looksSensitive) {
+              console.log("DEVSTUDIO_READONLY_MCP_SOURCE_PREVIEW_BEGIN");
+              console.log(preview);
+              console.log("DEVSTUDIO_READONLY_MCP_SOURCE_PREVIEW_END");
+            } else {
+              console.log("DEVSTUDIO_READONLY_MCP_SOURCE_PREVIEW_SUPPRESSED");
+            }
+          }
           NODE

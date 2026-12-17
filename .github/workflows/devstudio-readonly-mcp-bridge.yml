@@ -110,14 +110,18 @@ jobs:
           const called = await rpc("tools/call", operation === "tree"
             ? { name: "devstudio_source_tree", arguments: {} }
             : { name: "devstudio_read_source_file", arguments: { path: sourcePath } });
-          if (called.isError || !Array.isArray(called.content) ||
-              typeof called.content[0]?.text !== "string") {
-            throw new Error("mcp_source_read_failed");
+          if (!Array.isArray(called.content) || typeof called.content[0]?.text !== "string") {
+            throw new Error("mcp_source_response_missing_text");
           }
 
           let payload;
           try { payload = JSON.parse(called.content[0].text); }
           catch { throw new Error("mcp_source_payload_invalid_json"); }
+          if (called.isError) {
+            const safeCode = typeof payload?.error === "string" && /^[a-z0-9_]{1,80}$/.test(payload.error)
+              ? payload.error : "unspecified_read_error";
+            throw new Error("mcp_source_read_failed:" + safeCode);
+          }
           if (payload?.readOnly !== true || payload?.sourceOfTruth !== "backblaze-b2") {
             throw new Error("source_identity_or_readonly_assertion_failed");
           }

@@ -591,10 +591,18 @@ function renderWorkspaceData(){
   }));
   appendRows(backup,[
     {title:"Primary source · B2 VERIFIED",detail:"Bundle sanitized tersimpan di palapa-devstudio-vault/devstudio/source/ · 7.731.064 byte · SHA-256 0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772 · 205 entri · decrypt/HMAC/ZIP/read-back PASS."},
-    {title:"Independent backup · Dropbox PENDING",detail:"Salinan independen Dropbox belum diverifikasi pada alur DevStudio. Tidak ada klaim backup eksternal sukses."},
+    {title:"Independent backup · Dropbox STALE",detail:"/DevStudio-Backups/CURRENT-source-bundle.enc · 3,5 MB · belum hash-match dengan bundle B2 tersanitasi terbaru."},
     {title:"Restore verification · LOCAL PASS",detail:"Restore test lokal sebelumnya lulus: Android 125 file dan Website 178 file. Source B2 tetap menjadi sumber utama; local folders hanya backup."},
     ...restoreRows
   ],"Belum ada permintaan restore. Revisi terverifikasi akan tampil sebagai restore point.");
+  if(session?.role==="admin"){
+    const snapshotLink=element("a","button-primary","Unduh snapshot B2 terenkripsi terbaru");
+    snapshotLink.href="/api/v1/admin/source-vault/download";
+    snapshotLink.download="CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
+    snapshotLink.rel="noreferrer";
+    backup.append(snapshotLink);
+    backup.append(element("p","live-empty","7.731.064 byte · SHA-256 0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772. Unggah file hasil unduhan ke /DevStudio-Backups dengan nama yang sama; salinan lama tidak ditimpa."));
+  }
   if(session?.role==="admin"){
     const registerButton=element("button","button-primary","Validasi & daftarkan revisi awal dari B2");
     const registerStatus=element("pre","live-empty","Belum dijalankan. Source utama tetap read-only; proses ini hanya menulis manifest immutable dan metadata revisi ke prefix workspace.");

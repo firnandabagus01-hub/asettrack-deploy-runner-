@@ -236,7 +236,11 @@ function addPatchControls(row, editor, path, originalContent) {
   save.addEventListener("click", async () => {
     if (savedDraft) return;
     savedDraft = await saveWorkspacePatch(path, originalContent, editor.value, save);
-    if (savedDraft) submit.disabled = false;
+    if (savedDraft) {
+      editor.readOnly = true;
+      save.disabled = true;
+      submit.disabled = false;
+    }
   });
   submit.addEventListener("click", async () => {
     if (!savedDraft) return;
@@ -245,6 +249,7 @@ function addPatchControls(row, editor, path, originalContent) {
     try {
       await apiPost("/api/v1/projects/" + encodeURIComponent(savedDraft.projectSlug) + "/code-changes/" +
         encodeURIComponent(savedDraft.changeId) + "/submit", {});
+      submit.textContent = "Diajukan untuk review";
       toast("Draft diajukan untuk review independen: " + savedDraft.changeId);
       await loadWorkspaceData();
     } catch (error) {

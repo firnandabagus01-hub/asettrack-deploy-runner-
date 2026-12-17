@@ -153,18 +153,18 @@ jobs:
               console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_END " + f.path);
             } else {
               console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_SUPPRESSED " + f.path);
-              if (f.path.endsWith("/App.jsx")) {
+              if (f.path.endsWith("/App.jsx") || f.path.endsWith("/photoStorage.js") || f.path.endsWith("/assetReservation.js")) {
                 const lines = f.content.split(/\r?\n/);
                 const hits = [];
-                const pattern = /AssetQueue|readAssetQueue|saveAssetQueueBatch|removeAssetQueueItem|flush.*queue|queue.*flush|sync.*asset|asset.*sync|online|offline|navigator\.onLine/i;
+                const pattern = /AssetQueue|readAssetQueue|saveAssetQueueBatch|removeAssetQueueItem|flush.*queue|queue.*flush|sync.*asset|asset.*sync|online|offline|navigator\.onLine|uploadEvidence|fetchEvidence|WORKER|fetch\(|reserveAndroidAssetCode|runTransaction|transaction|collection\(db|doc\(db/i;
                 for (let i = 0; i < lines.length; i++) {
                   if (pattern.test(lines[i])) {
-                    const from = Math.max(0, i - 3);
-                    const to = Math.min(lines.length, i + 5);
+                    const from = Math.max(0, i - 5);
+                    const to = Math.min(lines.length, i + 14);
                     hits.push({ line: i + 1, text: lines.slice(from, to).join("\n") });
                     i = to - 1;
                   }
-                  if (hits.length >= 60) break;
+                  if (hits.length >= 70) break;
                 }
                 const excerpts = JSON.stringify(hits);
                 const excerptSensitive = /PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\s*[:=]/i.test(excerpts);

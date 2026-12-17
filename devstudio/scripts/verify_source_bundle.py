@@ -23,11 +23,15 @@ WEBSITE_COLUMNS = (
     "Nama Aset", "Kode Aset", "Kategori", "Lantai", "Area / Ruangan",
     "Merek/Tipe", "Kondisi", "Interval Hari", "Catatan",
 )
-FORBIDDEN_DIRS = {".git", "node_modules", ".gradle", "build", "dist", "coverage"}
+FORBIDDEN_DIRS = {
+    ".git", ".wrangler", "_backups", "backups", "backup",
+    "node_modules", ".gradle", "build", "dist", "coverage"
+}
 WINDOWS_DEVICES = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
                    *(f"LPT{i}" for i in range(1, 10))}
 SECRET_NAMES = {".env", ".env.local", ".env.production", ".env.development",
-                "service-account.json", "firebase-adminsdk.json"}
+                "service-account.json", "firebase-adminsdk.json", "local.properties",
+                ".npmrc", "credentials.json", "keystore.properties"}
 
 
 class VerificationError(Exception):
@@ -77,8 +81,10 @@ def inspect_archive(archive: zipfile.ZipFile):
         seen.add(key)
         if any(part.casefold() in FORBIDDEN_DIRS for part in parts):
             fail("archive_generated_or_vcs_content_rejected")
-        if any(part.casefold() in SECRET_NAMES for part in parts):
-            fail("archive_secret_file_rejected")
+        if any(part.casefold() in SECRET_NAMES or part.casefold().startswith(".env") or
+               re.search(r"\\.(?:bak|backup|old|orig)$", part, re.IGNORECASE)
+               for part in parts):
+            fail("archive_secret_or_backup_file_rejected")
         if info.flag_bits & 0x1:
             fail("archive_encrypted_entry")
         if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):

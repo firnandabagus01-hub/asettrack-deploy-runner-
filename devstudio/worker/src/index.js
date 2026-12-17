@@ -328,13 +328,18 @@ async function listProjectRevisions(request, session, env, slug) {
     const result = await env.DB.prepare(
       `SELECT r.revision_id, r.source_sha256, r.manifest_sha256, r.created_at,
               CASE WHEN v.verification_id IS NULL THEN 0 ELSE 1 END AS verified,
-              v.verified_at
+              v.verified_at,
+              CASE WHEN s.registration_id IS NULL THEN 0 ELSE 1 END AS source_validated,
+              s.validation_level, s.registered_at
        FROM projects p
        INNER JOIN project_memberships m ON m.project_id = p.project_id
        INNER JOIN revisions r ON r.project_id = p.project_id
        LEFT JOIN revision_verifications v
          ON v.project_id = r.project_id AND v.revision_id = r.revision_id
         AND v.source_sha256 = r.source_sha256 AND v.manifest_sha256 = r.manifest_sha256
+       LEFT JOIN source_vault_registrations s
+         ON s.project_id = r.project_id AND s.revision_id = r.revision_id
+        AND s.archive_sha256 = r.source_sha256 AND s.manifest_sha256 = r.manifest_sha256
        WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active'
        ORDER BY r.created_at DESC, r.revision_id DESC
        LIMIT 50`
@@ -346,6 +351,9 @@ async function listProjectRevisions(request, session, env, slug) {
       manifest_sha256: row.manifest_sha256,
       verified: row.verified === 1,
       verified_at: row.verified_at || null,
+      source_validated: row.source_validated === 1,
+      source_validation_level: row.validation_level || null,
+      source_registered_at: row.registered_at || null,
       created_at: row.created_at
     })) });
   } catch {

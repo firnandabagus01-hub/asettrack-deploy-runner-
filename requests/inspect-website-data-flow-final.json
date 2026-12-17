@@ -1,6 +1,6 @@
 {
   "operation": "read_files",
   "paths": [
-    "WEBSITE/02_WORKING/src/App.jsx"
+    "WEBSITE/02_WORKING/src/assetQueue.js"
   ]
 }

@@ -254,6 +254,6 @@ test("B2 source prefix inspection hashes through DigestStream and returns no obj
   assert.equal(result.objects[0].sha256, await digest(provider.archive));
   assert.equal(result.objects[0].signatureHex, Array.from(provider.archive.subarray(0, 4), b => b.toString(16).padStart(2, "0")).join(""));
   assert.equal("bytes" in result.objects[0], false);
-  assert.equal(provider.calls.filter(call => call.method === "GET").length, 1);
+  assert.equal(provider.calls.filter(call => call.url.startsWith("https://f004.backblazeb2.com/b2api/v4/b2_download_file_by_id")).length, 1);
 });
 

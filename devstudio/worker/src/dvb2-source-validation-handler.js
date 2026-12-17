@@ -3,8 +3,8 @@ import { decryptDvb2SourceBundle } from "./dvb2-source-decrypt.js";
 import { inspectSourceZip } from "./source-zip-safety.js";
 
 const PATH = "/api/v1/admin/source-vault/validate-bundle";
-const OBJECT_NAME = "devstudio/source/CURRENT-source-bundle.enc";
-const EXPECTED_SHA256 = "c08341e11cbeadace23bc69e52919a88c9dd15cda1d1c8d3200a8cf8613fcab7";
+const OBJECT_NAME = "devstudio/source/CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
+const EXPECTED_SHA256 = "0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772";
 const MAX_CONTAINER_BYTES = 50 * 1024 * 1024;
 const MAX_PLAINTEXT_BYTES = 250 * 1024 * 1024;
 
@@ -78,7 +78,7 @@ export async function handleDvb2SourceBundleValidation({
       maximumBytes: MAX_CONTAINER_BYTES
     });
     if (!stored.readbackVerified || stored.sha256 !== EXPECTED_SHA256 ||
-        stored.storedBytes !== 11479816)
+        stored.storedBytes !== 7731064)
       return json(503, { error: "source_bundle_identity_rejected" });
 
     let plaintext = null;

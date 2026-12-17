@@ -133,11 +133,12 @@ export async function handleB2SourceFile({ request, env, session,
       url.searchParams.getAll("project_slug").length > 1 ||
       url.searchParams.getAll("revision_id").length > 1)
     return json(400, { error: "invalid_file_request" });
-  if (session.role !== "admin") return json(403, { error: "forbidden" });
+  if (!["admin", "reviewer"].includes(session.role)) return json(403, { error: "forbidden" });
   const requestedPath = url.searchParams.get("path");
   const projectSlug = url.searchParams.get("project_slug");
   const revisionId = url.searchParams.get("revision_id");
-  if (Boolean(projectSlug) !== Boolean(revisionId) ||
+  if ((session.role === "reviewer" && !revisionId) ||
+      Boolean(projectSlug) !== Boolean(revisionId) ||
       (projectSlug && !/^[a-z0-9][a-z0-9-]{0,62}$/.test(projectSlug)) ||
       (revisionId && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(revisionId)))
     return json(400, { error: "invalid_revision_selector" });
@@ -168,7 +169,7 @@ export async function handleB2SourceFile({ request, env, session,
       project = await env.DB.prepare(
         "SELECT p.project_id,p.slug FROM projects p INNER JOIN project_memberships m ON m.project_id=p.project_id " +
         "INNER JOIN revisions r ON r.project_id=p.project_id WHERE p.slug=? AND p.status='active' " +
-        "AND m.user_id=? AND r.revision_id=? LIMIT 1"
+        "AND m.user_id=? AND m.role IN ('admin','reviewer') AND r.revision_id=? LIMIT 1"
       ).bind(projectSlug, session.uid, revisionId).first();
       if (!project) return json(404, { error: "source_revision_not_found" });
       baseline = await env.DB.prepare(

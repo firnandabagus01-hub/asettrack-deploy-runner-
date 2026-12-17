@@ -1,1 +1,1 @@
-{"operation":"read_files","paths":["ANDROID/04_PRODUCTION_WORK/app/src/main/java/com/example/sync/AsetTrackSyncWorker.kt","ANDROID/04_PRODUCTION_WORK/app/src/main/java/com/example/ui/AssetViewModel.kt","ANDROID/04_PRODUCTION_WORK/app/src/main/java/com/example/data/dao/AssetDaos.kt","ANDROID/04_PRODUCTION_WORK/app/src/main/java/com/example/data/repository/AssetRepository.kt"]}
+{"operation":"read_files","paths":["ANDROID/04_PRODUCTION_WORK/app/src/main/java/com/example/sync/AsetTrackSyncWorker.kt"]}

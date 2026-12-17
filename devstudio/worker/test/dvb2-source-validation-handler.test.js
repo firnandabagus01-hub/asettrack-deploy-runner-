@@ -112,11 +112,15 @@ test("DVB2 validation rejects non-admin and invalid source archives", async () =
       sha256: args.expectedSha256, readbackVerified: true, bytes: new Uint8Array(CONTAINER)
     }) }),
     decrypt: async () => new Uint8Array([0x50, 0x4b, 0x00]),
-    inspectZip: () => ({ ok: false, reason: "archive_sensitive_or_generated_content" })
+    inspectZip: () => ({
+      ok: false, reason: "archive_sensitive_or_generated_content",
+      rejectedComponent: "build"
+    })
   });
   assert.equal(invalid.status, 422);
   assert.deepEqual(await invalid.json(), {
-    error: "source_archive_rejected", reason: "archive_sensitive_or_generated_content"
+    error: "source_archive_rejected", reason: "archive_sensitive_or_generated_content",
+    rejectedComponent: "build"
   });
 });
 

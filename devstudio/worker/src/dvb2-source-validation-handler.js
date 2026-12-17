@@ -93,7 +93,9 @@ export async function handleDvb2SourceBundleValidation({
       failureStage = "archive_safety_inspection";
       const archive = inspectZip(plaintext);
       if (!archive?.ok) return json(422, {
-        error: "source_archive_rejected", reason: archive?.reason || "archive_validation_failed"
+        error: "source_archive_rejected", reason: archive?.reason || "archive_validation_failed",
+        rejectedComponent: typeof archive?.rejectedComponent === "string"
+          ? archive.rejectedComponent.slice(0, 120) : null
       });
       return json(200, {
         validated: true,

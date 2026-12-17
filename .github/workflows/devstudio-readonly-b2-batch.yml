@@ -198,8 +198,29 @@ jobs:
                 } else {
                   console.log("DEVSTUDIO_BATCH_TARGETED_EXCERPTS_SUPPRESSED " + f.path);
                 }
+                if (f.path.endsWith("/AssetViewModel.kt")) {
+                  const photoHits = [];
+                  const photoPattern = /uploadAssetPhoto|uploadPendingMaintenancePhotos|photoUri|photoUploadClient|MultipartBody|photoFile|photoCacheDir/i;
+                  for (let i = 0; i < lines.length; i++) {
+                    if (!photoPattern.test(lines[i])) continue;
+                    const from = Math.max(0, i - 4);
+                    const to = Math.min(lines.length, i + 10);
+                    const context = lines.slice(from, to).filter(line => !/PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\\s*[:=]/i.test(line));
+                    photoHits.push({ line: i + 1, text: context.join("\\n") });
+                    i = to - 1;
+                    if (photoHits.length >= 35) break;
+                  }
+                  const safePhotoHits = JSON.stringify(photoHits);
+                  if (!/PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\\s*[:=]/i.test(safePhotoHits)) {
+                    console.log("DEVSTUDIO_ANDROID_PHOTO_EXCERPTS_BEGIN");
+                    console.log(safePhotoHits);
+                    console.log("DEVSTUDIO_ANDROID_PHOTO_EXCERPTS_END");
+                  } else {
+                    console.log("DEVSTUDIO_ANDROID_PHOTO_EXCERPTS_SUPPRESSED");
+                  }
+                }
                 if (f.path.endsWith("/App.jsx")) {
-                  const queueRange = lines.slice(790, 985).join("\n");
+                  const queueRange = lines.slice(790, 985).join("\\n");
                   const rangeSensitive = /PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\s*[:=]/i.test(queueRange);
                   if (!rangeSensitive) {
                     console.log("DEVSTUDIO_QUEUE_PROCESSOR_RANGE_BEGIN");

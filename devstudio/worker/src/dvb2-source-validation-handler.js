@@ -50,6 +50,7 @@ export async function handleDvb2SourceBundleValidation({
 
   const ip = request.headers.get("cf-connecting-ip");
   if (!ip || ip.length > 64) return json(503, { error: "source_validation_client_ip_unavailable" });
+  let failureStage = "b2_inspector_initialization";
   try {
     let uidLimit, ipLimit;
     try {
@@ -71,6 +72,7 @@ export async function handleDvb2SourceBundleValidation({
       expectedBucketId: env.B2_SOURCE_EXPECTED_BUCKET_ID,
       expectedBucketName: env.B2_SOURCE_EXPECTED_BUCKET_NAME
     });
+    failureStage = "b2_object_read";
     const stored = await inspector.readImmutable({
       objectName: OBJECT_NAME, expectedSha256: EXPECTED_SHA256,
       maximumBytes: MAX_CONTAINER_BYTES
@@ -81,12 +83,14 @@ export async function handleDvb2SourceBundleValidation({
 
     let plaintext = null;
     try {
+      failureStage = "bundle_decryption";
       plaintext = await decrypt({
         containerBytes: stored.bytes,
         passphrase: env.B2_SOURCE_BUNDLE_PASSPHRASE,
         maximumContainerBytes: MAX_CONTAINER_BYTES,
         maximumPlaintextBytes: MAX_PLAINTEXT_BYTES
       });
+      failureStage = "archive_safety_inspection";
       const archive = inspectZip(plaintext);
       if (!archive?.ok) return json(422, {
         error: "source_archive_rejected", reason: archive?.reason || "archive_validation_failed"
@@ -113,7 +117,7 @@ export async function handleDvb2SourceBundleValidation({
     // Never return provider details, passphrase-related data, or source content.
     const reason = typeof error?.message === "string" &&
       /^(?:dvb2|b2_inspector)_[a-z0-9_]+$/.test(error.message)
-      ? error.message : "source_bundle_validation_provider_unavailable";
+      ? error.message : "source_bundle_validation_" + failureStage + "_failed";
     return json(reason === "dvb2_authentication_failed" ? 422 : 503, { error: reason });
   }
 }

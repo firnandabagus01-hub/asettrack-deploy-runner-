@@ -108,7 +108,7 @@ test("DVB2 validation rejects non-admin and invalid source archives", async () =
   const invalid = await handleDvb2SourceBundleValidation({
     request: request(), env: env(), session: SESSION,
     inspectorFactory: async () => ({ readImmutable: async args => ({
-      objectName: args.objectName, storedBytes: 11479816,
+      objectName: args.objectName, storedBytes: 7731064,
       sha256: args.expectedSha256, readbackVerified: true, bytes: new Uint8Array(CONTAINER)
     }) }),
     decrypt: async () => new Uint8Array([0x50, 0x4b, 0x00]),

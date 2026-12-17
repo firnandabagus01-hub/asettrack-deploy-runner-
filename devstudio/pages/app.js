@@ -145,6 +145,35 @@ async function loadSecurityStatus(){
     panel.dataset.state="locked";
   }
 }
+async function validateB2SourceBundle(){
+  const button=$("validate-b2-source"), output=$("b2-validation-result");
+  if(!button||!output)return;
+  if(session?.role!=="admin"){output.textContent="Akses khusus admin.";return}
+  button.disabled=true;button.textContent="Memvalidasi…";
+  output.textContent="Memeriksa bundle terenkripsi langsung dari B2. Source tidak dikirim ke browser.";
+  try{
+    const response=await fetch("/api/v1/admin/source-vault/validate-bundle",{
+      method:"POST",credentials:"same-origin",cache:"no-store",
+      headers:{accept:"application/json","x-csrf-token":session.csrf_token}
+    });
+    let data={};try{data=await response.json()}catch{}
+    if(!response.ok){
+      const messages={
+        401:"Sesi admin tidak valid. Login ulang lalu coba lagi.",
+        403:"Ditolak: periksa role admin dan sesi/CSRF.",
+        422:data.error==="dvb2_authentication_failed"?"Passphrase B2 tidak cocok atau autentikasi bundle gagal.":data.error==="source_archive_rejected"?"Arsip ditolak pemeriksaan keamanan: "+String(data.reason||"alasan tidak tersedia"):"Validasi gagal: "+String(data.error||"422"),
+        429:"Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
+        503:"Validasi terkunci atau konfigurasi/akses B2 belum lengkap. Source tidak diubah."
+      };
+      throw Error(messages[response.status]||("Validasi gagal: "+String(data.error||response.status)));
+    }
+    output.textContent=JSON.stringify(data,null,2);
+  }catch(error){
+    output.textContent=String(error?.message||"Validasi gagal. Tidak ada status sukses yang diasumsikan.");
+  }finally{
+    button.disabled=false;button.textContent="Validasi Source B2";
+  }
+}
 async function loadWorkspaceData(){
   try{
     const result=await apiGet("/api/v1/projects");
@@ -304,6 +333,7 @@ $("ai-clear").addEventListener("click",()=>{
   $("ai-conversation").replaceChildren(element("p","live-empty","Percakapan dan materi lokal dibersihkan. Tidak ada riwayat percakapan yang disimpan."));
 });
 
+$("validate-b2-source")?.addEventListener("click",validateB2SourceBundle);
 document.addEventListener("click",event=>{const item=event.target.closest("[data-page]");if(item)navigate(item.dataset.page)});
 $("menu").addEventListener("click",()=>{const open=$("sidebar").classList.toggle("open");$("scrim").classList.toggle("show",open);$("menu").setAttribute("aria-expanded",String(open))});$("scrim").addEventListener("click",closeMenu);$("logout").addEventListener("click",logout);document.addEventListener("keydown",event=>{if(event.key==="Escape")closeMenu()});window.addEventListener("hashchange",()=>{const page=location.hash.slice(1);if(titles[page])navigate(page)});loadSession();
 })();

@@ -90,7 +90,7 @@ export async function handleApprovedPatchApply({
       "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 " +
       "LEFT JOIN source_revision_deltas d ON d.project_id=r.project_id AND d.revision_id=r.revision_id " +
       "WHERE r.project_id=? AND (v.verification_id IS NOT NULL OR s.registration_id IS NOT NULL OR d.delta_id IS NOT NULL) " +
-      "ORDER BY r.created_at DESC,r.revision_id DESC LIMIT 1"
+      "ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1"
     ).bind(change.project_id).first();
     if (!latest || latest.revision_id !== change.base_revision_id)
       return json(409, { error: "patch_base_revision_is_stale", latest_revision_id: latest?.revision_id || null });

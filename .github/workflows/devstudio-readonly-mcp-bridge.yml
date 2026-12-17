@@ -149,7 +149,7 @@ jobs:
             containerSha256: payload.containerSha256 || null,
             ...(operation === "tree"
               ? { archiveEntries: payload.archiveEntries, paths: payload.paths }
-              : { path: payload.path, bytes: payload.bytes, content: payload.content })
+              : { path: payload.path, bytes: payload.bytes, content: payload.content, ...(payload.jsxAnalysis ? { jsxAnalysis: payload.jsxAnalysis } : {}) })
           };
           // Compress validated JSON before writing it to Actions logs.
           const serialized = JSON.stringify(output);

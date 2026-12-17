@@ -294,7 +294,6 @@ async function loadWorkspaceData(){
     const result=await apiGet("/api/v1/projects");
     workspaceState.projects=Array.isArray(result.projects)?result.projects:[];
     workspaceState.loadedProjects=workspaceState.projects.slice(0,5);
-    refreshGeneratorProjectOptions();
     workspaceState.jobs.clear();workspaceState.revisions.clear();workspaceState.events.clear();workspaceState.eventCursors.clear();workspaceState.releaseCandidates.clear();workspaceState.codeChanges.clear();workspaceState.restoreRequests.clear();
     const jobsResults=[];
     // Bound fan-out to avoid exhausting free-tier API rate limits on a large workspace.
@@ -310,6 +309,7 @@ async function loadWorkspaceData(){
       jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[],nextCursor:events.next_cursor||null,releases:releases.candidates||[],changes:changes.changes||[],restoreRequests:restores.restore_requests||[]});
     }
     for(const item of jobsResults){workspaceState.jobs.set(item.project.slug,item.jobs);workspaceState.revisions.set(item.project.slug,item.revisions);workspaceState.events.set(item.project.slug,item.events);workspaceState.eventCursors.set(item.project.slug,item.nextCursor);workspaceState.releaseCandidates.set(item.project.slug,item.releases);workspaceState.codeChanges.set(item.project.slug,item.changes);workspaceState.restoreRequests.set(item.project.slug,item.restoreRequests)}
+    refreshGeneratorProjectOptions();
     workspaceState.api="ready";renderWorkspaceData();
   }catch(error){renderWorkspaceFailure(error)}
 }

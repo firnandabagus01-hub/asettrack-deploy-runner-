@@ -329,8 +329,9 @@ async function listProjectRevisions(request, session, env, slug) {
       `SELECT r.revision_id, r.source_sha256, r.manifest_sha256, r.created_at,
               CASE WHEN v.verification_id IS NULL THEN 0 ELSE 1 END AS verified,
               v.verified_at,
-              CASE WHEN s.registration_id IS NULL THEN 0 ELSE 1 END AS source_validated,
-              s.validation_level, s.registered_at
+              CASE WHEN s.registration_id IS NULL AND d.delta_id IS NULL THEN 0 ELSE 1 END AS source_validated,
+              CASE WHEN d.delta_id IS NOT NULL THEN 'approved_patch_delta' ELSE s.validation_level END AS validation_level,
+              COALESCE(d.created_at,s.registered_at) AS registered_at
        FROM projects p
        INNER JOIN project_memberships m ON m.project_id = p.project_id
        INNER JOIN revisions r ON r.project_id = p.project_id
@@ -340,6 +341,9 @@ async function listProjectRevisions(request, session, env, slug) {
        LEFT JOIN source_vault_registrations s
          ON s.project_id = r.project_id AND s.revision_id = r.revision_id
         AND s.archive_sha256 = r.source_sha256 AND s.manifest_sha256 = r.manifest_sha256
+       LEFT JOIN source_revision_deltas d
+         ON d.project_id = r.project_id AND d.revision_id = r.revision_id
+        AND d.patch_sha256 = r.source_sha256 AND d.manifest_sha256 = r.manifest_sha256
        WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active'
        ORDER BY r.created_at DESC, r.revision_id DESC
        LIMIT 50`

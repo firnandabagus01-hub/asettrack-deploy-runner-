@@ -1,1 +1,6 @@
-{"operation":"read_files","paths":["WEBSITE/02_WORKING/workers/storage/worker.js"]}
+{
+  "operation": "read_files",
+  "paths": [
+    "ANDROID/04_PRODUCTION_WORK/app/src/main/java/com/example/sync/AsetTrackSyncWorker.kt"
+  ]
+}

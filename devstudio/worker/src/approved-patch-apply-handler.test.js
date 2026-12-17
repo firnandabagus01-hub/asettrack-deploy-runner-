@@ -19,7 +19,7 @@ function makeRequest(changeId = "change-12345678") {
       "cf-connecting-ip": "192.0.2.4", "content-type": "application/json" }, body: "{}"
   });
 }
-function makeEnv({ latestRevision = "base-revision", beforeSha, afterSha, patchSha, patchBytes } = {}) {
+function makeEnv({ latestRevision = "base-revision", beforeSha, afterSha, patchSha, patchBytes, archiveSha } = {}) {
   const DB = {
     prepare(sql) {
       return { sql, args: [], bind(...args) { this.args = args; return this; },
@@ -32,7 +32,7 @@ function makeEnv({ latestRevision = "base-revision", beforeSha, afterSha, patchS
           if (this.sql.includes("FROM source_revision_deltas WHERE change_id")) return null;
           if (this.sql.includes("SELECT r.revision_id FROM revisions")) return { revision_id: latestRevision };
           if (this.sql.includes("SELECT container_object_key")) return {
-            container_object_key: "devstudio/source/base.enc", container_sha256: containerSha, container_bytes: 7731064
+            container_object_key: "devstudio/source/base.enc", container_sha256: containerSha, container_bytes: 7731064, archive_sha256: archiveSha
           };
           return null;
         },
@@ -60,7 +60,8 @@ async function fixture() {
   const patchSha = await digest(patchBytes);
   const beforeSha = await digest("old content");
   const afterSha = await digest("new content");
-  return { patchBytes, patchSha, beforeSha, afterSha };
+  const archiveSha = await digest(new Uint8Array([1,2,3,4]));
+  return { patchBytes, patchSha, beforeSha, afterSha, archiveSha };
 }
 test("applies an independently approved patch as an immutable B2 delta revision", async () => {
   const f = await fixture();

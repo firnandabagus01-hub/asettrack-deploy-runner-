@@ -67,6 +67,7 @@ test("security posture returns only coarse readiness states and no secret values
     { id: "rate_limiter", status: "configured" },
     { id: "private_source_vault", status: "not_connected" },
     { id: "source_vault_inspector", status: "disabled" },
+    { id: "runner_verifier", status: "not_connected" },
     { id: "storage_cost_controls", status: "owner_confirmation_required" },
     { id: "free_tier_confirmation", status: "owner_confirmation_required" },
     { id: "production", status: "locked" }

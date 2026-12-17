@@ -164,5 +164,51 @@ export async function createB2SourceVaultInspector({
       }
       return Object.freeze({ objectCount: objects.length, totalBytes, objects: Object.freeze(objects) });
     }
+
+    async readImmutable({ objectName: nameValue, expectedSha256, maximumBytes = MAX_BYTES }) {
+      const name = objectName(nameValue);
+      if (typeof expectedSha256 !== "string" || !/^[a-f0-9]{64}$/.test(expectedSha256) ||
+          !Number.isSafeInteger(maximumBytes) || maximumBytes < 1 || maximumBytes > MAX_BYTES)
+        throw new Error("b2_inspector_read_configuration_rejected");
+      const listing = await list();
+      if (!Array.isArray(listing.files) || listing.nextFileName ||
+          listing.files.some(file => file?.action !== "upload" && file?.action !== "hide"))
+        throw new Error("b2_inspector_read_listing_rejected");
+      const matches = listing.files.filter(file => file?.action === "upload" && file?.fileName === name);
+      if (matches.length !== 1) throw new Error("b2_inspector_read_object_not_unique");
+      const file = matches[0];
+      const size = Number(file.contentLength);
+      if (typeof file.fileId !== "string" || !file.fileId ||
+          !Number.isSafeInteger(size) || size < 1 || size > maximumBytes)
+        throw new Error("b2_inspector_read_metadata_rejected");
+      const url = new URL(downloadBase + "/b2api/v4/b2_download_file_by_id");
+      url.searchParams.set("fileId", file.fileId);
+      const head = await fetchImpl(url.toString(), {
+        method: "HEAD", headers: { authorization: token }, signal: AbortSignal.timeout(timeoutMs)
+      });
+      const providerSha1 = head.headers?.get?.("x-bz-content-sha1") || "";
+      if (!head.ok || Number(head.headers?.get?.("content-length")) !== size ||
+          head.headers?.get?.("x-bz-file-id") !== file.fileId ||
+          (providerSha1 !== "none" && !/^[a-f0-9]{40}$/i.test(providerSha1)))
+        throw new Error("b2_inspector_read_provider_metadata_rejected");
+      const response = await fetchImpl(url.toString(), {
+        method: "GET", headers: { authorization: token }, signal: AbortSignal.timeout(timeoutMs)
+      });
+      if (!response.ok || Number(response.headers?.get?.("content-length")) !== size ||
+          response.headers?.get?.("x-bz-file-id") !== file.fileId)
+        throw new Error("b2_inspector_read_response_metadata_rejected");
+      const bytes = await readBoundedBytes(response, maximumBytes);
+      if (bytes.byteLength !== size ||
+          await digestHex("SHA-256", bytes) !== expectedSha256)
+        throw new Error("b2_inspector_read_sha256_mismatch");
+      if (providerSha1 !== "none" &&
+          await digestHex("SHA-1", bytes) !== providerSha1.toLowerCase())
+        throw new Error("b2_inspector_read_provider_sha1_mismatch");
+      return Object.freeze({
+        objectName: name, fileId: file.fileId, storedBytes: size,
+        sha256: expectedSha256, bytes, readbackVerified: true
+      });
+    },
+
   });
 }

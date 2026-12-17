@@ -66,7 +66,7 @@ test("submits a bounded patch to immutable B2 and writes metadata atomically", a
   const body = await response.json();
   assert.equal(body.change.status, "draft");
   assert.equal(body.change.readback_verified, true);
-  assert.equal(env.statements.length, 3);
+  assert.equal(env.statements.length, 2);
   assert.ok(storedBytes > 0);
 });
 

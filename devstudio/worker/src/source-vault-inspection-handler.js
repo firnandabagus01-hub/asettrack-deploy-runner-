@@ -1,4 +1,4 @@
-import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
+import { createB2SourceVaultInspector } from "./b2-source-vault-inspector.js";
 
 const PATH = "/api/v1/admin/source-vault/inspect";
 const MAX_OBJECTS = 10;
@@ -16,11 +16,7 @@ function json(status, payload) {
   });
 }
 
-/**
- * Admin-only, bounded, read-only inspection of existing objects under the fixed
- * devstudio/source/ prefix. It hashes bytes in the Worker and never returns them.
- * No D1 binding is used and no provider mutation operation is called.
- */
+/** Admin-only, bounded inspection using a dedicated list/read-only B2 key. */
 export async function handleSourceVaultInspection({ request, env, session }) {
   if (!request || !env || !session) return json(503, { error: "service_unavailable" });
   if (request.method !== "GET")
@@ -30,9 +26,10 @@ export async function handleSourceVaultInspection({ request, env, session }) {
     return json(404, { error: "not_found" });
   if (session.role !== "admin") return json(403, { error: "forbidden" });
 
-  // Independent fail-closed activation switch; does not unlock the API globally.
+  // Separate credentials ensure inspection cannot inherit upload/delete permissions.
   if (env.SOURCE_VAULT_INSPECTION_ENABLED !== "true" ||
-      !env.B2_SOURCE_APPLICATION_KEY_ID || !env.B2_SOURCE_APPLICATION_KEY ||
+      !env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID ||
+      !env.B2_SOURCE_INSPECTION_APPLICATION_KEY ||
       !env.B2_SOURCE_EXPECTED_BUCKET_ID || !env.B2_SOURCE_EXPECTED_BUCKET_NAME ||
       typeof env.API_RATE_LIMITER?.limit !== "function")
     return json(503, { error: "service_unavailable" });
@@ -49,13 +46,13 @@ export async function handleSourceVaultInspection({ request, env, session }) {
     if (!uidLimit?.success || !ipLimit?.success)
       return json(503, { error: "service_unavailable" });
 
-    const vault = await createB2PrivateSourceVault({
-      applicationKeyId: env.B2_SOURCE_APPLICATION_KEY_ID,
-      applicationKey: env.B2_SOURCE_APPLICATION_KEY,
+    const inspector = await createB2SourceVaultInspector({
+      applicationKeyId: env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID,
+      applicationKey: env.B2_SOURCE_INSPECTION_APPLICATION_KEY,
       expectedBucketId: env.B2_SOURCE_EXPECTED_BUCKET_ID,
       expectedBucketName: env.B2_SOURCE_EXPECTED_BUCKET_NAME
     });
-    const result = await vault.inspectPrefix({
+    const result = await inspector.inspectPrefix({
       maximumObjects: MAX_OBJECTS,
       maximumTotalBytes: MAX_TOTAL_BYTES
     });
@@ -68,7 +65,6 @@ export async function handleSourceVaultInspection({ request, env, session }) {
       objects: result.objects
     });
   } catch {
-    // Do not leak provider response bodies, object identifiers, or credentials.
     return json(503, { error: "source_vault_inspection_failed" });
   }
 }

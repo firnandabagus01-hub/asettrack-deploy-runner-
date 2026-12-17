@@ -1,0 +1,148 @@
+const AUTH_URL = "https://api.backblazeb2.com/b2api/v4/b2_authorize_account";
+const MAX_BYTES = 50 * 1024 * 1024;
+const BUCKET_ID = /^[a-f0-9]{24}$/i;
+async function readBoundedBytes(response, maximum) {
+  if (!response?.ok && response?.status !== 206) throw new Error("b2_inspector_provider_failed");
+  const declared = Number(response.headers?.get?.("content-length"));
+  if (Number.isFinite(declared) && declared > maximum) throw new Error("b2_inspector_response_too_large");
+  if (!response.body?.getReader) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maximum) throw new Error("b2_inspector_response_too_large");
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maximum) {
+        await reader.cancel();
+        throw new Error("b2_inspector_response_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock?.(); }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+async function readJson(response) {
+  const bytes = await readBoundedBytes(response, 1024 * 1024);
+  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  catch { throw new Error("b2_inspector_invalid_json"); }
+}
+function apiOrigin(value, pattern) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error("b2_inspector_api_url_invalid"); }
+  if (url.protocol !== "https:" || !pattern.test(url.hostname) || url.port ||
+      url.username || url.password || url.pathname !== "/" || url.search || url.hash)
+    throw new Error("b2_inspector_api_url_rejected");
+  return url.origin;
+}
+function objectName(value) {
+  if (typeof value !== "string" || !value.startsWith("devstudio/source/") ||
+      value.length > 512 || value.includes("..") || value.startsWith("/") ||
+      !/^[A-Za-z0-9/_.-]+$/.test(value))
+    throw new Error("b2_inspector_object_name_rejected");
+  return value;
+}
+/** Dedicated least-privilege inspector: listFiles + readFiles only. */
+export async function createB2SourceVaultInspector({
+  applicationKeyId, applicationKey, expectedBucketId, expectedBucketName,
+  fetchImpl = fetch, timeoutMs = 15000
+}) {
+  if (!applicationKeyId || !applicationKey || !BUCKET_ID.test(expectedBucketId || "") ||
+      typeof expectedBucketName !== "string" || !/^[A-Za-z0-9._-]{3,100}$/.test(expectedBucketName) ||
+      typeof fetchImpl !== "function" || !Number.isSafeInteger(timeoutMs) ||
+      timeoutMs < 1000 || timeoutMs > 30000)
+    throw new TypeError("b2_inspector_configuration_invalid");
+  const authResponse = await fetchImpl(AUTH_URL, {
+    method: "GET",
+    headers: { authorization: "Basic " + btoa(applicationKeyId + ":" + applicationKey), accept: "application/json" },
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const auth = await readJson(authResponse);
+  const storage = auth?.apiInfo?.storageApi;
+  const allowed = storage?.allowed;
+  const capabilities = allowed?.capabilities;
+  if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
+      typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
+      !Array.isArray(capabilities) || capabilities.length !== 2 ||
+      !capabilities.includes("listFiles") || !capabilities.includes("readFiles") ||
+      !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
+      allowed.buckets[0]?.id !== expectedBucketId || allowed.buckets[0]?.name !== expectedBucketName ||
+      allowed.namePrefix !== "devstudio/source/")
+    throw new Error("b2_inspector_key_must_be_strictly_read_only");
+  const apiBase = apiOrigin(storage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
+  const downloadBase = apiOrigin(storage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
+  const token = auth.authorizationToken;
+  async function list() {
+    const response = await fetchImpl(apiBase + "/b2api/v4/b2_list_file_names", {
+      method: "POST",
+      headers: { authorization: token, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ bucketId: expectedBucketId, prefix: "devstudio/source/", maxFileCount: 11 }),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    return readJson(response);
+  }
+  return Object.freeze({
+    capabilities: Object.freeze(["listFiles", "readFiles"]),
+    async inspectPrefix({ maximumObjects = 10, maximumTotalBytes = MAX_BYTES } = {}) {
+      if (!Number.isSafeInteger(maximumObjects) || maximumObjects < 1 || maximumObjects > 10 ||
+          !Number.isSafeInteger(maximumTotalBytes) || maximumTotalBytes < 1 || maximumTotalBytes > MAX_BYTES)
+        throw new Error("b2_inspector_limits_rejected");
+      const listing = await list();
+      if (!Array.isArray(listing.files) || listing.nextFileName)
+        throw new Error("b2_inspector_listing_incomplete");
+      if (listing.files.some(file => file?.action !== "upload" && file?.action !== "hide"))
+        throw new Error("b2_inspector_unexpected_file_action");
+      const files = listing.files.filter(file => file.action === "upload");
+      if (files.length > maximumObjects) throw new Error("b2_inspector_object_count_exceeded");
+      let totalBytes = 0;
+      const objects = [];
+      for (const file of files) {
+        const name = objectName(file?.fileName);
+        const size = Number(file?.contentLength);
+        if (typeof file.fileId !== "string" || !file.fileId || !Number.isSafeInteger(size) ||
+            size < 4 || size > MAX_BYTES || totalBytes + size > maximumTotalBytes)
+          throw new Error("b2_inspector_object_metadata_rejected");
+        totalBytes += size;
+        const url = new URL(downloadBase + "/b2api/v4/b2_download_file_by_id");
+        url.searchParams.set("fileId", file.fileId);
+        const head = await fetchImpl(url.toString(), {
+          method: "HEAD", headers: { authorization: token }, signal: AbortSignal.timeout(timeoutMs)
+        });
+        const sha1 = head.headers?.get?.("x-bz-content-sha1") || "";
+        if (!head.ok || Number(head.headers?.get?.("content-length")) !== size ||
+            head.headers?.get?.("x-bz-file-id") !== file.fileId ||
+            (sha1 !== "none" && !/^[a-f0-9]{40}$/i.test(sha1)))
+          throw new Error("b2_inspector_provider_metadata_rejected");
+        const response = await fetchImpl(url.toString(), {
+          method: "GET", headers: { authorization: token, range: "bytes=0-3" },
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        if (response.status !== 206 || response.headers?.get?.("content-range") !== "bytes 0-3/" + size ||
+            Number(response.headers?.get?.("content-length")) !== 4)
+          throw new Error("b2_inspector_range_rejected");
+        const prefix = await readBoundedBytes(response, 4);
+        if (prefix.byteLength !== 4) throw new Error("b2_inspector_prefix_length_mismatch");
+        const signatureHex = Array.from(prefix, byte => byte.toString(16).padStart(2, "0")).join("");
+        const formatHint = signatureHex === "41544231" ? "ATB1_ENCRYPTED_CONTAINER"
+          : ["504b0304", "504b0506", "504b0708"].includes(signatureHex) ? "ZIP_CONTAINER"
+          : "OPAQUE_OR_UNKNOWN";
+        objects.push(Object.freeze({
+          objectName: name, storedBytes: size,
+          uploadTimestamp: Number.isSafeInteger(file.uploadTimestamp) ? file.uploadTimestamp : null,
+          providerSha1: sha1 === "none" ? null : sha1.toLowerCase(),
+          providerChecksumStatus: sha1 === "none" ? "unavailable" : "reported_by_backblaze",
+          signatureHex, formatHint, prefixBytesRead: 4, fullContentHashed: false, decrypted: false
+        }));
+      }
+      return Object.freeze({ objectCount: objects.length, totalBytes, objects: Object.freeze(objects) });
+    }
+  });
+}

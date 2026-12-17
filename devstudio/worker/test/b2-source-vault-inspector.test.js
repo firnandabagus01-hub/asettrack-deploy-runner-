@@ -1,10 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createB2SourceVaultInspector } from "../src/b2-source-vault-inspector.js";
 
 const bucketId = "0123456789abcdef01234567";
-const archive = new TextEncoder().encode("ATB1 synthetic test object");
-function provider(capabilities = ["listFiles", "readFiles"], rangeBytes = archive.slice(0, 4)) {
+const archive = new TextEncoder().encode("DVB2 synthetic test object");
+const sha1 = bytes => createHash("sha1").update(bytes).digest("hex");
+const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+function provider(capabilities = ["listFiles", "readFiles", "writeFiles"], payload = archive) {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
     calls.push({ url: String(url), method: init.method || "GET", headers: init.headers || {} });
@@ -17,15 +20,12 @@ function provider(capabilities = ["listFiles", "readFiles"], rangeBytes = archiv
       } } });
     if (String(url) === "https://api004.backblazeb2.com/b2api/v4/b2_list_file_names")
       return Response.json({ files: [{ fileId: "file-id", fileName: "devstudio/source/current.enc",
-        contentLength: archive.byteLength, action: "upload" }] });
+        contentLength: payload.byteLength, action: "upload" }] });
     if (String(url).startsWith("https://f004.backblazeb2.com/b2api/v4/b2_download_file_by_id")) {
       const headers = { "content-length": String(archive.byteLength),
         "x-bz-content-sha1": "a".repeat(40), "x-bz-file-id": "file-id" };
       if (init.method === "HEAD") return new Response(null, { status: 200, headers });
-      if (init.headers?.range === "bytes=0-3")
-        return new Response(rangeBytes, { status: 206, headers: {
-          ...headers, "content-length": "4", "content-range": `bytes 0-3/${archive.byteLength}`
-        } });
+      return new Response(payload, { status: 200, headers });
     }
     throw new Error("unexpected_provider_call");
   };
@@ -34,7 +34,7 @@ function provider(capabilities = ["listFiles", "readFiles"], rangeBytes = archiv
 const config = { applicationKeyId: "id", applicationKey: "secret",
   expectedBucketId: bucketId, expectedBucketName: "private-source-vault" };
 
-test("scoped inspector uses list/read only and reads four bytes with the supplied write-scoped key", async () => {
+test("scoped inspector fully reads and hashes the immutable object using only list/read APIs", async () => {
   const p = provider(["listFiles", "readFiles", "writeFiles"]);
   const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
   assert.deepEqual(inspector.capabilities, ["listFiles", "readFiles"]);
@@ -73,9 +73,19 @@ test("scoped inspector rejects unscoped bucket and invalid limits", async () => 
     /b2_inspector_limits_rejected/);
 });
 
-test("scoped inspector cancels a range response that exceeds four bytes", async () => {
-  const p = provider(["listFiles", "readFiles", "writeFiles"], new Uint8Array([65, 84, 66, 49, 99]));
-  const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
+test("scoped inspector rejects provider SHA-1 mismatch after full bounded read", async () => {
+  const p = provider(["listFiles", "readFiles", "writeFiles"]);
+  const originalFetch = p.fetchImpl;
+  const fetchImpl = async (url, init = {}) => {
+    const response = await originalFetch(url, init);
+    if (String(url).startsWith("https://f004.backblazeb2.com/") && init.method === "HEAD") {
+      const headers = new Headers(response.headers);
+      headers.set("x-bz-content-sha1", "b".repeat(40));
+      return new Response(null, { status: 200, headers });
+    }
+    return response;
+  };
+  const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl });
   await assert.rejects(() => inspector.inspectPrefix({ maximumObjects: 10, maximumTotalBytes: 1024 }),
-    /b2_inspector_response_too_large/);
+    /b2_inspector_provider_sha1_mismatch/);
 });

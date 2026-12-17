@@ -34,6 +34,10 @@ function makeZip(name = "ANDROID/README.md") {
   zip.set(local, 0); zip.set(central, local.length); zip.set(end, local.length + central.length);
   return zip;
 }
+async function digest(bytes) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    b => b.toString(16).padStart(2, "0")).join("");
+}
 function request(projectSlug = null, revisionId = null) {
   const query = projectSlug && revisionId
     ? "?project_slug=" + encodeURIComponent(projectSlug) + "&revision_id=" + encodeURIComponent(revisionId) : "";
@@ -74,11 +78,13 @@ test("admin B2 source tree returns only safe path metadata", async () => {
 });
 
 test("B2 source tree overlays approved delta revisions for the selected project", async () => {
+  const zip = makeZip();
+  const archiveSha = await digest(zip);
   const DB = { prepare(sql) { return { bind() { return this; }, async first() {
     if (sql.includes("SELECT p.project_id,p.slug"))
       return { project_id: "project-android", slug: "asettrack-android" };
     return { container_object_key: "devstudio/source/base.enc",
-      container_sha256: "0".repeat(64), container_bytes: 7731064 };
+      container_sha256: "0".repeat(64), container_bytes: 7731064, archive_sha256: archiveSha };
   }}; }};
   const response = await handleB2SourceTree({
     request("asettrack-android", "delta-1"), env({ DB }), session: SESSION,
@@ -86,7 +92,7 @@ test("B2 source tree overlays approved delta revisions for the selected project"
       objectName: args.objectName, storedBytes: 7731064,
       sha256: args.expectedSha256, readbackVerified: true, bytes: new Uint8Array(CONTAINER)
     }) }),
-    decrypt: async () => makeZip(),
+    decrypt: async () => zip,
     inspectZip: () => ({ ok: true, value: { entryCount: 1, uncompressedBytes: 0 } }),
     loadDeltaChain: async () => [{ patch: { files: [
       { path: "ANDROID/New.kt", operation: "create", content: "new file" }

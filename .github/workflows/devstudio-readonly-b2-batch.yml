@@ -1,0 +1,153 @@
+name: DevStudio read-only B2 batch reader
+
+on:
+  push:
+    branches:
+      - devstudio-readonly-requests
+    paths:
+      - "requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devstudio-readonly-b2-batch
+  cancel-in-progress: false
+
+jobs:
+  read-batch:
+    name: Read approved source files from pinned B2 snapshot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout request manifest only
+        uses: actions/checkout@v4
+        with:
+          ref: devstudio-readonly-requests
+          sparse-checkout: requests
+          persist-credentials: false
+
+      - name: Validate request and read files through read-only MCP
+        shell: bash
+        env:
+          MCP_TOKEN: ${{ secrets.DEVSTUDIO_MCP_READONLY_TOKEN }}
+          MCP_ENDPOINT: https://palapa-devstudio.firnanda-bagus01.workers.dev/mcp
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import { gzipSync } from "node:zlib";
+          import { createHash } from "node:crypto";
+
+          const token = process.env.MCP_TOKEN || "";
+          const endpoint = process.env.MCP_ENDPOINT;
+          const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+          const changed = (event.commits || []).flatMap(c => c.added || []).concat(
+            (event.commits || []).flatMap(c => c.modified || [])
+          );
+          const manifests = [...new Set(changed.filter(p => /^requests\/[a-z0-9_-]{1,48}\.json$/.test(p)))];
+          if (token.length < 32 || token.length > 512) throw new Error("missing_or_invalid_readonly_token");
+          if (manifests.length !== 1) throw new Error("exactly_one_request_manifest_required");
+          const request = JSON.parse(fs.readFileSync(manifests[0], "utf8"));
+          if (!request || request.operation !== "read_files" || !Array.isArray(request.paths) ||
+              request.paths.length < 1 || request.paths.length > 4) {
+            throw new Error("request_manifest_schema_rejected");
+          }
+          const paths = request.paths;
+          const allowed = /^(WEBSITE\/02_WORKING\/src|ANDROID\/04_PRODUCTION_WORK)\/[A-Za-z0-9_./-]+\.(?:js|jsx|ts|tsx|css|html)$/;
+          for (const p of paths) {
+            if (typeof p !== "string" || p.length > 512 || !allowed.test(p) ||
+                p.includes("\\") || p.split("/").some(s => !s || s === "." || s === "..")) {
+              throw new Error("request_path_rejected");
+            }
+          }
+          if (new Set(paths).size !== paths.length) throw new Error("duplicate_paths_rejected");
+
+          let id = 0;
+          async function rpc(method, params = {}) {
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: { authorization: "Bearer " + token, "content-type": "application/json", accept: "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
+              signal: AbortSignal.timeout(45000)
+            });
+            if (!response.ok) throw new Error("mcp_http_status_" + response.status);
+            const body = await response.json();
+            if (body?.error) throw new Error("mcp_rpc_error_" + String(body.error.code));
+            if (body?.jsonrpc !== "2.0" || body.id !== id || !body.result) throw new Error("mcp_response_shape_invalid");
+            return body.result;
+          }
+          const init = await rpc("initialize", {
+            protocolVersion: "2025-03-26", capabilities: {},
+            clientInfo: { name: "devstudio-readonly-batch", version: "1.0.0" }
+          });
+          if (init.protocolVersion !== "2025-03-26" || init.serverInfo?.name !== "palapa-devstudio-readonly") {
+            throw new Error("mcp_server_identity_rejected");
+          }
+          const listed = await rpc("tools/list");
+          const names = (listed.tools || []).map(t => t.name).sort();
+          if (JSON.stringify(names) !== JSON.stringify(["devstudio_read_source_file", "devstudio_source_tree"]) ||
+              !listed.tools.every(t => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === false)) {
+            throw new Error("mcp_readonly_tool_allowlist_rejected");
+          }
+
+          const results = [];
+          let totalBytes = 0;
+          for (const path of paths) {
+            const called = await rpc("tools/call", {
+              name: "devstudio_read_source_file", arguments: { path }
+            });
+            if (!Array.isArray(called.content) || typeof called.content[0]?.text !== "string") {
+              throw new Error("source_response_missing_text");
+            }
+            let payload;
+            try { payload = JSON.parse(called.content[0].text); }
+            catch { throw new Error("source_payload_invalid_json"); }
+            if (called.isError) {
+              const code = typeof payload?.error === "string" && /^[a-z0-9_]{1,80}$/.test(payload.error)
+                ? payload.error : "unspecified_read_error";
+              throw new Error("source_read_failed:" + code);
+            }
+            if (payload?.readOnly !== true || payload?.sourceOfTruth !== "backblaze-b2" ||
+                payload.path !== path || typeof payload.content !== "string" ||
+                !Number.isSafeInteger(payload.bytes) || payload.bytes < 0 ||
+                payload.bytes > 256 * 1024 || Buffer.byteLength(payload.content, "utf8") !== payload.bytes) {
+              throw new Error("source_identity_or_payload_validation_failed");
+            }
+            totalBytes += payload.bytes;
+            if (totalBytes > 512 * 1024) throw new Error("batch_total_exceeds_512KiB");
+            results.push({
+              path, bytes: payload.bytes, content: payload.content,
+              ...(payload.jsxAnalysis ? { jsxAnalysis: payload.jsxAnalysis } : {})
+            });
+          }
+          const output = {
+            status: "PASS", operation: "read_files",
+            sourceOfTruth: "backblaze-b2", readOnly: true,
+            objectName: "pinned-sanitized-source-snapshot",
+            files: results
+          };
+          const raw = Buffer.from(JSON.stringify(output), "utf8");
+          const compressed = gzipSync(raw, { level: 6 });
+          if (compressed.byteLength > 1024 * 1024) throw new Error("compressed_batch_exceeds_limit");
+          const encoded = compressed.toString("base64");
+          const chunkSize = 48000;
+          const chunks = [];
+          for (let i = 0; i < encoded.length; i += chunkSize) chunks.push(encoded.slice(i, i + chunkSize));
+          console.log("DEVSTUDIO_BATCH_META " + JSON.stringify({
+            status: "PASS", fileCount: results.length, totalBytes,
+            compressedBytes: compressed.byteLength,
+            uncompressedBytes: raw.byteLength,
+            sha256: createHash("sha256").update(raw).digest("hex"),
+            chunkCount: chunks.length
+          }));
+          console.log("DEVSTUDIO_BATCH_GZIP_BASE64_BEGIN");
+          chunks.forEach((c, i) => console.log("DEVSTUDIO_BATCH_CHUNK " + (i + 1) + "/" + chunks.length + " " + c));
+          console.log("DEVSTUDIO_BATCH_GZIP_BASE64_END");
+          for (const f of results) {
+            console.log("DEVSTUDIO_BATCH_FILE " + JSON.stringify({
+              path: f.path, bytes: f.bytes, jsxAnalysis: f.jsxAnalysis || null
+            }));
+          }
+          NODE

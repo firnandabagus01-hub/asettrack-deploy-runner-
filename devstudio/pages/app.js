@@ -288,6 +288,24 @@ function renderWorkspaceData(){
   for(const view of ["dashboard","android","website"]){
     const panel=workspacePanel(view,view==="dashboard"?"Proyek terdaftar":view==="android"?"Metadata Android terverifikasi":"Metadata Website terverifikasi","Data dibaca dari API DevStudio dengan keanggotaan proyek.");
     appendRows(panel,view==="dashboard"?projectRows:projects.filter(project=>view==="android"?/android|mobile|group/i.test(project.slug+" "+project.display_name):/web|website/i.test(project.slug+" "+project.display_name)).map(project=>({title:projectLabel(project),detail:"Role: "+project.role+" ? "+project.slug})),"Belum ada proyek aktif yang dapat diakses akun ini.");
+    if(view!=="dashboard" && session?.role==="admin"){
+      const sourceStatus=element("p","live-empty","Source utama tersimpan di B2 privat. Muat daftar file untuk memastikan struktur proyek tersedia.");
+      const sourceButton=element("button","button-secondary","Periksa source B2");
+      sourceButton.type="button";
+      sourceButton.addEventListener("click",async()=>{
+        sourceButton.disabled=true;sourceButton.textContent="Memeriksa…";sourceStatus.textContent="Memuat struktur source dari B2…";
+        try{
+          const response=await fetch("/api/v1/admin/source-vault/tree",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
+          const data=await response.json().catch(()=>({}));
+          if(!response.ok)throw Error(data.error||"source_tree_read_failed");
+          const prefix=view==="android"?"ANDROID/04_PRODUCTION_WORK/":"WEBSITE/02_WORKING/";
+          const paths=(data.paths||[]).filter(path=>String(path).startsWith(prefix));
+          sourceStatus.textContent=paths.length+" file/entri ditemukan di B2 · source asli read-only · "+(data.archiveEntries||0)+" total arsip. Buka Code Studio untuk mengedit melalui patch.";
+        }catch(error){sourceStatus.textContent="Source B2 belum dapat diperiksa: "+String(error.message||"unknown")}
+        finally{sourceButton.disabled=false;sourceButton.textContent="Periksa ulang source B2"}
+      });
+      panel.append(sourceButton,sourceStatus);
+    }
   }
   const buildPanel=workspacePanel("build","Riwayat build","Hanya metadata job yang dikembalikan API; belum ada tombol eksekusi build.");
   addProjectControls(buildPanel);
@@ -302,11 +320,11 @@ function renderWorkspaceData(){
 
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
 
-  const codePanel=workspacePanel("code","Revisi dan permintaan review Code Studio","Metadata hanya-baca dan dibatasi ke anggota proyek. Isi patch, komentar reviewer, object key, dan file path tidak ditampilkan.");
+  const codePanel=workspacePanel("code","Editor, patch, dan review Code Studio","Source asli B2 tetap immutable. Perubahan dikirim sebagai patch baru di prefix workspace dan menunggu review independen.");
   addProjectControls(codePanel);
   const revisionRows=filterRows(allRevisions).map(revision=>({title:revision.project_name+" · Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" · Source SHA-256: "+revision.source_sha256+" · Manifest: "+revision.manifest_sha256+" · "+dateLabel(revision.created_at)}));
   const changeRows=filterRows(allChanges).map(change=>({title:change.project_name+" · Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
-  appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi atau permintaan perubahan yang terdaftar. Source B2 sudah tervalidasi; file tree read-only tersedia, sedangkan editor isi file dan patch menunggu jalur baca per-file.");
+  appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi terverifikasi atau permintaan patch untuk proyek yang dipilih.");
   const reviewQueue=element("section","review-queue");
   reviewQueue.append(element("h3","","Antrean review patch"));
   const pendingChanges=filterRows(allChanges).filter(change=>change.status==="submitted");
@@ -315,7 +333,7 @@ function renderWorkspaceData(){
     const card=element("article","live-row");
     card.append(element("b","","Perubahan "+change.change_id+" · "+change.project_name));
     card.append(element("span","","Revisi dasar: "+change.base_revision_id+" · Pemohon: "+change.requested_by));
-    const inspect=element("button","button-secondary","Buka patch dan diff metadata");inspect.type="button";
+    const inspect=element("button","button-secondary","Buka patch dan manifest SHA-256");inspect.type="button";
     const detail=element("div","review-detail");
     inspect.addEventListener("click",async()=>{
       inspect.disabled=true;inspect.textContent="Memuat patch…";detail.replaceChildren();

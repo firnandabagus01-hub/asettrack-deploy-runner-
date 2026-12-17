@@ -263,38 +263,107 @@ function renderWorkspaceData(){
         const data=await response.json().catch(()=>({}));
         if(!response.ok)throw Object.assign(Error(data.error||"source_tree_read_failed"),{status:response.status});
         treeStatus.textContent="Terhubung · "+data.archiveEntries+" entri · read-only · SHA-256 cocok.";
-        for(const path of data.paths||[]){
-          const row=element("article","live-row");
-          row.append(element("b","",path));
-          const canOpen=/\.(?:kt|kts|java|xml|gradle|pro|md|txt|js|jsx|ts|tsx|css|html|json|mjs|cjs|toml|yml|yaml|svg)$/i.test(path) &&
-            !/(?:^|\/)(?:\.git|\.wrangler|node_modules|_BACKUP[^/]*|_DROPBOX_UPLOAD|backups?)(?:\/|$)|(?:^|\/)(?:\.env[^/]*|local\.properties|google-services\.json|credentials\.json|service-account\.json|firebase-adminsdk\.json|keystore\.properties|gradle\.properties|[^/]+\.(?:bak|backup|old|orig)(?:\.[^/]*)?)$/i.test(path);
-          const hint=element("span","",canOpen?"File teks · baca aman tersedia":"Metadata saja · tipe file dibatasi");
-          row.append(hint);
-          if(canOpen){
-            const openButton=element("button","button-secondary","Buka isi");
-            openButton.type="button";
-            openButton.addEventListener("click",async()=>{
-              openButton.disabled=true;openButton.textContent="Membaca…";
-              try{
-                const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(path),{
-                  credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}
-                });
-                const result=await response.json().catch(()=>({}));
-                if(!response.ok)throw Error(result.error||"source_file_read_failed");
-                const viewer=element("pre","",result.content);
-                viewer.style.maxHeight="32rem";viewer.style.overflow="auto";viewer.style.whiteSpace="pre";
-                viewer.style.tabSize="2";
-                const close=element("button","button-secondary","Tutup isi file");
-                close.type="button";close.addEventListener("click",()=>{viewer.remove();close.remove()});
-                row.append(close,viewer);
-                treeStatus.textContent="File dibuka read-only · "+path+" · "+result.bytes+" byte · B2 SHA-256 cocok.";
-              }catch(error){treeStatus.textContent="Isi file belum dapat dibuka ("+error.message+")."}
-              finally{openButton.disabled=false;openButton.textContent="Buka isi"}
-            });
-            row.append(openButton);
+        const paths=Array.isArray(data.paths)?data.paths:[];
+        const root={folders:new Map(),files:[]};
+        for(const fullPath of paths){
+          const parts=String(fullPath).split("/");
+          let node=root;
+          for(let i=0;i<parts.length;i++){
+            const name=parts[i];
+            if(i===parts.length-1)node.files.push({name,path:fullPath});
+            else{
+              if(!node.folders.has(name))node.folders.set(name,{folders:new Map(),files:[]});
+              node=node.folders.get(name);
+            }
           }
-          treeList.append(row);
         }
+        const search=element("input","build-control");
+        search.type="search";search.placeholder="Cari file atau folder…";search.setAttribute("aria-label","Cari file atau folder");
+        const breadcrumb=element("nav","live-controls");breadcrumb.setAttribute("aria-label","Lokasi folder");
+        const listing=element("div","live-list");
+        treeList.replaceChildren(search,breadcrumb,listing);
+        let current=[];
+        const isReadable=path=>/\\.(?:kt|kts|java|xml|gradle|pro|md|txt|js|jsx|ts|tsx|css|html|json|mjs|cjs|toml|yml|yaml|svg)$/i.test(path) &&
+          !/(?:^|\\/)(?:\\.git|\\.wrangler|node_modules|_BACKUP[^/]*|_DROPBOX_UPLOAD|backups?)(?:\\/|$)|(?:^|\\/)(?:\\.env[^/]*|local\\.properties|google-services\\.json|credentials\\.json|service-account\\.json|firebase-adminsdk\\.json|keystore\\.properties|gradle\\.properties|[^/]+\\.(?:bak|backup|old|orig)(?:\\.[^/]*)?)$/i.test(path);
+        const getNode=parts=>parts.reduce((node,name)=>node?.folders.get(name),root);
+        const addButton=(parent,label,iconName,handler)=>{
+          const button=element("button","button-secondary",label);button.type="button";
+          button.addEventListener("click",handler);parent.append(button);
+        };
+        const renderBreadcrumb=()=>{
+          breadcrumb.replaceChildren();
+          addButton(breadcrumb,"Source B2","folder",()=>{current=[];render()});
+          let prefix=[];
+          for(const part of current){prefix.push(part);const captured=prefix.slice();addButton(breadcrumb,part,"folder",()=>{current=captured;render()})}
+        };
+        const render=()=>{
+          listing.replaceChildren();renderBreadcrumb();
+          const node=getNode(current);
+          if(!node){current=[];return render()}
+          const folders=[...node.folders.keys()].sort((a,b)=>a.localeCompare(b));
+          const files=node.files.slice().sort((a,b)=>a.name.localeCompare(b.name));
+          if(!folders.length&&!files.length)listing.append(element("p","live-empty","Folder ini kosong."));
+          for(const name of folders){
+            const row=element("article","live-row");
+            const open=element("button","button-secondary","📁 "+name);open.type="button";
+            open.addEventListener("click",()=>{current.push(name);render()});
+            row.append(open,element("span","","Folder"));
+            listing.append(row);
+          }
+          for(const file of files){
+            const row=element("article","live-row");
+            row.append(element("b","",file.name));
+            if(isReadable(file.path)){
+              const open=element("button","button-secondary","Buka isi");open.type="button";
+              open.addEventListener("click",async()=>{
+                open.disabled=true;open.textContent="Membaca…";
+                try{
+                  const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(file.path),{
+                    credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}
+                  });
+                  const result=await response.json().catch(()=>({}));
+                  if(!response.ok)throw Error(result.error||"source_file_read_failed");
+                  const editor=element("textarea","build-control");editor.value=result.content;editor.readOnly=true;
+                  editor.setAttribute("aria-label","Isi file read-only "+file.path);editor.style.minHeight="24rem";editor.style.width="100%";editor.style.fontFamily="monospace";
+                  const close=element("button","button-secondary","Tutup editor");close.type="button";
+                  close.addEventListener("click",()=>{editor.remove();close.remove()});
+                  row.append(close,editor);
+                  treeStatus.textContent="File terbuka read-only · "+file.path+" · "+result.bytes+" byte · SHA-256 bundle cocok.";
+                }catch(error){treeStatus.textContent="Isi file belum dapat dibuka ("+error.message+")."}
+                finally{open.disabled=false;open.textContent="Buka isi"}
+              });
+              row.append(open);
+            }else row.append(element("span","","Metadata saja · tipe file dibatasi"));
+            listing.append(row);
+          }
+        };
+        search.addEventListener("input",()=>{
+          const query=search.value.trim().toLowerCase();
+          if(!query){render();return}
+          listing.replaceChildren();breadcrumb.replaceChildren(element("span","","Hasil pencarian seluruh source"));
+          const matches=paths.filter(path=>path.toLowerCase().includes(query)).slice(0,100);
+          if(!matches.length)listing.append(element("p","live-empty","Tidak ada file atau folder yang cocok."));
+          for(const path of matches){
+            const row=element("article","live-row");row.append(element("b","",path));
+            if(isReadable(path)){
+              const open=element("button","button-secondary","Buka isi");open.type="button";
+              open.addEventListener("click",async()=>{
+                open.disabled=true;
+                try{
+                  const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(path),{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
+                  const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error||"source_file_read_failed");
+                  const editor=element("textarea","build-control");editor.value=result.content;editor.readOnly=true;editor.style.minHeight="24rem";editor.style.width="100%";editor.style.fontFamily="monospace";
+                  const close=element("button","button-secondary","Tutup editor");close.type="button";close.addEventListener("click",()=>{editor.remove();close.remove()});
+                  row.append(close,editor);treeStatus.textContent="File terbuka read-only · "+path+" · SHA-256 bundle cocok.";
+                }catch(error){treeStatus.textContent="Isi file belum dapat dibuka ("+error.message+")."}
+                finally{open.disabled=false}
+              });
+              row.append(open);
+            }else row.append(element("span","","Metadata saja"));
+            listing.append(row);
+          }
+        });
+        render();
       }catch(error){
         treeStatus.textContent=error.message==="unauthorized"?"Sesi berakhir. Silakan masuk kembali.":"Struktur B2 belum dapat dimuat ("+error.message+").";
       }finally{treeButton.disabled=false;treeButton.textContent="Muat ulang struktur source B2"}

@@ -283,8 +283,8 @@ function renderWorkspaceData(){
         const listing=element("div","live-list");
         treeList.replaceChildren(search,breadcrumb,listing);
         let current=[];
-        const isReadable=path=>/\\.(?:kt|kts|java|xml|gradle|pro|md|txt|js|jsx|ts|tsx|css|html|json|mjs|cjs|toml|yml|yaml|svg)$/i.test(path) &&
-          !/(?:^|\\/)(?:\\.git|\\.wrangler|node_modules|_BACKUP[^/]*|_DROPBOX_UPLOAD|backups?)(?:\\/|$)|(?:^|\\/)(?:\\.env[^/]*|local\\.properties|google-services\\.json|credentials\\.json|service-account\\.json|firebase-adminsdk\\.json|keystore\\.properties|gradle\\.properties|[^/]+\\.(?:bak|backup|old|orig)(?:\\.[^/]*)?)$/i.test(path);
+        const isReadable=path=>/\.(?:kt|kts|java|xml|gradle|pro|md|txt|js|jsx|ts|tsx|css|html|json|mjs|cjs|toml|yml|yaml|svg)$/i.test(path) &&
+          !/(?:^|\/)(?:\.git|\.wrangler|node_modules|_BACKUP[^/]*|_DROPBOX_UPLOAD|backups?)(?:\/|$)|(?:^|\/)(?:\.env[^/]*|local\.properties|google-services\.json|credentials\.json|service-account\.json|firebase-adminsdk\.json|keystore\.properties|gradle\.properties|[^/]+\.(?:bak|backup|old|orig)(?:\.[^/]*)?)$/i.test(path);
         const getNode=parts=>parts.reduce((node,name)=>node?.folders.get(name),root);
         const addButton=(parent,label,iconName,handler)=>{
           const button=element("button","button-secondary",label);button.type="button";

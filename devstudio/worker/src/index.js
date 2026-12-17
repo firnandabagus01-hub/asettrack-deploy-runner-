@@ -346,7 +346,7 @@ async function listProjectRevisions(request, session, env, slug) {
          ON d.project_id = r.project_id AND d.revision_id = r.revision_id
         AND d.patch_sha256 = r.source_sha256 AND d.manifest_sha256 = r.manifest_sha256
        WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active'
-       ORDER BY r.created_at DESC, r.revision_id DESC
+       ORDER BY r.created_at DESC, r.rowid DESC
        LIMIT 50`
     ).bind(slug, session.uid).all();
     if (!result || !Array.isArray(result.results)) return unavailable();

@@ -96,7 +96,7 @@ export async function handleApprovedPatchApply({
       return json(409, { error: "patch_base_revision_is_stale", latest_revision_id: latest?.revision_id || null });
 
     const baseline = await env.DB.prepare(
-      "SELECT container_object_key,container_sha256,container_bytes FROM source_vault_registrations " +
+      "SELECT container_object_key,container_sha256,container_bytes,archive_sha256 FROM source_vault_registrations " +
       "WHERE project_id=? ORDER BY registered_at ASC LIMIT 1"
     ).bind(change.project_id).first();
     if (!baseline) return json(409, { error: "immutable_b2_baseline_not_found" });
@@ -143,6 +143,8 @@ export async function handleApprovedPatchApply({
     });
     const archive = inspectZip(plaintext);
     if (!archive?.ok) return json(422, { error: "source_baseline_archive_rejected" });
+    if (await sha256Hex(plaintext) !== baseline.archive_sha256)
+      return json(503, { error: "source_baseline_archive_digest_mismatch" });
     const priorPatches = await loadDeltaChain({
       db: env.DB, env, projectId: change.project_id, projectSlug: change.slug,
       revisionId: change.base_revision_id, vault: workspace

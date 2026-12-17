@@ -27,6 +27,29 @@ if (typeof crypto.DigestStream !== "function") {
     }
   });
 }
+if (typeof crypto.DigestStream !== "function") {
+  Object.defineProperty(crypto, "DigestStream", {
+    configurable: true,
+    value: class extends WritableStream {
+      constructor() {
+        let resolveDigest;
+        const digest = new Promise(resolve => { resolveDigest = resolve; });
+        const chunks = [];
+        super({
+          write(chunk) { chunks.push(new Uint8Array(chunk)); },
+          async close() {
+            const length = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+            const all = new Uint8Array(length);
+            let offset = 0;
+            for (const chunk of chunks) { all.set(chunk, offset); offset += chunk.byteLength; }
+            resolveDigest(await crypto.subtle.digest("SHA-256", all));
+          }
+        });
+        this.digest = digest;
+      }
+    }
+  });
+}
 const bytes = value => new TextEncoder().encode(value);
 async function digest(value) {
   const hash = await crypto.subtle.digest("SHA-256", value);

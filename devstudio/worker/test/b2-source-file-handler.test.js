@@ -93,7 +93,7 @@ test("per-file reader fails closed on missing path and corrupted file checksum",
   const missing = await handleB2SourceFile({
     request: request("ANDROID/not-found.md"), env: env(), session: SESSION, ...dependencies()
   });
-  assert.equal(missing.status, 503);
+  assert.equal(missing.status, 404);
   const corruptZip = makeZip("ANDROID/README.md", "changed");
   const corrupted = new Uint8Array(corruptZip);
   // Mutate the stored file payload without changing the central CRC.

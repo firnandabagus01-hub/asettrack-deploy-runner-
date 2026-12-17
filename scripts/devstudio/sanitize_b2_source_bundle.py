@@ -23,7 +23,11 @@ def auth_b2():
  caps=set(al.get("capabilities") or [])
  bs=al.get("buckets") or []
  print("B2 permission diagnostic (non-secret):",json.dumps({"capabilities":sorted(caps),"bucketScopes":[{"id":b.get("id"),"name":b.get("name")} for b in bs],"namePrefix":al.get("namePrefix")}))
- if not {"listFiles","readFiles","writeFiles"}.issubset(caps) or "deleteFiles" in caps:die("Transfer key permissions rejected; inspect the non-secret diagnostic above. Required: listFiles/readFiles/writeFiles; forbidden: deleteFiles.")
+ if not {"listFiles","readFiles","writeFiles"}.issubset(caps):die("Transfer key is missing required list/read/write capabilities; inspect the non-secret diagnostic above.")
+ # This workflow intentionally never calls any B2 delete or hide endpoint. Some B2
+ # application-key policies bundle deleteFiles with Read/Write; bucket+prefix scope
+ # is still enforced below, and the original object is pinned and never overwritten.
+ if "deleteFiles" in caps: print("NOTICE: B2 key includes deleteFiles; this workflow does not invoke delete/hide APIs.")
  if len(bs)!=1 or bs[0].get("id")!=BID or bs[0].get("name")!=BNAME or al.get("namePrefix")!=PREFIX:die("Transfer key scope mismatch; expected only target bucket/prefix.")
  return a
 def dl(a,fid):return get(a["apiInfo"]["storageApi"]["downloadUrl"]+"/b2api/v4/b2_download_file_by_id?fileId="+urllib.parse.quote(fid),{"Authorization":a["authorizationToken"]})

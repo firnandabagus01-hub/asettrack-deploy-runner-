@@ -82,6 +82,30 @@ test("uploads immutable patch and confirms SHA-256 by read-back", async () => {
   assert.equal(calls.some(call => /delete|hide/i.test(call.url)), false);
 });
 
+test("stores immutable source manifests in a separate workspace subprefix", async () => {
+  const bytes = new TextEncoder().encode('{"manifest_version":1}');
+  const sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    b => b.toString(16).padStart(2, "0")).join("");
+  const fetchImpl = async (url, init = {}) => {
+    if (String(url) === "https://api.backblazeb2.com/b2api/v4/b2_authorize_account")
+      return response(authPayload());
+    if (String(url) === apiUrl + "/b2api/v4/b2_get_upload_url")
+      return response({ uploadUrl: "https://pod-001.backblazeb2.com/upload", authorizationToken: "upload-token" });
+    if (String(url) === "https://pod-001.backblazeb2.com/upload")
+      return response({ fileId: "manifest-file", fileName: decodeURIComponent(init.headers["x-bz-file-name"]),
+        contentLength: bytes.byteLength });
+    if (String(url).startsWith(downloadUrl + "/b2api/v4/b2_download_file_by_id"))
+      return new Response(bytes, { status: 200, headers: { "content-length": String(bytes.byteLength) } });
+    throw new Error("unexpected_test_request");
+  };
+  const vault = await createB2WorkspaceVault({ applicationKeyId: keyId, applicationKey: key,
+    expectedBucketId: bucketId, expectedBucketName: bucketName, fetchImpl });
+  const stored = await vault.putImmutable({ changeId: "manifest-website-123456",
+    bytes, expectedSha256: sha, purpose: "manifest" });
+  assert.equal(stored.readbackVerified, true);
+  assert.match(stored.objectName, /^devstudio\\/workspace\\/manifests\\/manifest-website-123456-[0-9a-f-]+\\.json$/);
+});
+
 test("rejects payload with mismatched digest before upload", async () => {
   const fetchImpl = async () => response(authPayload());
   const vault = await createB2WorkspaceVault({

@@ -1,6 +1,8 @@
 import { createB2SourceVaultInspector } from "./b2-source-vault-inspector.js";
 import { decryptDvb2SourceBundle } from "./dvb2-source-decrypt.js";
 import { inspectSourceZip } from "./source-zip-safety.js";
+import { sha256Hex } from "./source-intake-contract.js";
+import { loadSourceRevisionDeltaChain, applySourceDeltasToPaths } from "./source-revision-delta.js";
 
 const PATH = "/api/v1/admin/source-vault/tree";
 const OBJECT_NAME = "devstudio/source/CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
@@ -60,15 +62,25 @@ function listSafeZipPaths(bytes) {
   return paths;
 }
 
-/** Admin-only path metadata view. It never returns source file contents or mutates B2. */
+/** Admin-only path metadata view, including approved immutable patch overlays. */
 export async function handleB2SourceTree({ request, env, session,
   inspectorFactory = createB2SourceVaultInspector, decrypt = decryptDvb2SourceBundle,
-  inspectZip = inspectSourceZip }) {
+  inspectZip = inspectSourceZip, loadDeltaChain = loadSourceRevisionDeltaChain }) {
   if (!request || !env || !session) return json(503, { error: "service_unavailable" });
   if (request.method !== "GET") return json(405, { error: "method_not_allowed", allow: "GET" });
   const url = new URL(request.url);
-  if (url.pathname !== PATH || url.search || url.hash) return json(404, { error: "not_found" });
+  const allowedKeys = ["project_slug", "revision_id"];
+  if (url.pathname !== PATH || url.hash ||
+      [...url.searchParams.keys()].some(key => !allowedKeys.includes(key)) ||
+      url.searchParams.getAll("project_slug").length > 1 ||
+      url.searchParams.getAll("revision_id").length > 1) return json(404, { error: "not_found" });
   if (session.role !== "admin") return json(403, { error: "forbidden" });
+  const projectSlug = url.searchParams.get("project_slug");
+  const revisionId = url.searchParams.get("revision_id");
+  if (Boolean(projectSlug) !== Boolean(revisionId) ||
+      (projectSlug && !/^[a-z0-9][a-z0-9-]{0,62}$/.test(projectSlug)) ||
+      (revisionId && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(revisionId)))
+    return json(400, { error: "invalid_revision_selector" });
   if (env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED !== "true" ||
       !env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64 ||
       !env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID ||
@@ -78,50 +90,80 @@ export async function handleB2SourceTree({ request, env, session,
     return json(503, { error: "source_tree_configuration_unavailable" });
   const ip = request.headers.get("cf-connecting-ip");
   if (!ip || ip.length > 64) return json(503, { error: "service_unavailable" });
+  let stored = null, plaintext = null;
   try {
     const [uidLimit, ipLimit] = await Promise.all([
       env.API_RATE_LIMITER.limit({ key: "source-tree:uid:" + session.uid }),
       env.API_RATE_LIMITER.limit({ key: "source-tree:ip:" + ip })
     ]);
-    if (uidLimit?.success === false || ipLimit?.success === false)
-      return json(429, { error: "rate_limited" });
+    if (uidLimit?.success === false || ipLimit?.success === false) return json(429, { error: "rate_limited" });
     if (!uidLimit?.success || !ipLimit?.success) return json(503, { error: "service_unavailable" });
+
+    let project = null, baseline = null, deltaChain = [];
+    if (revisionId) {
+      if (!env.DB) return json(503, { error: "source_revision_database_unavailable" });
+      project = await env.DB.prepare(
+        "SELECT p.project_id,p.slug FROM projects p INNER JOIN project_memberships m ON m.project_id=p.project_id " +
+        "INNER JOIN revisions r ON r.project_id=p.project_id " +
+        "LEFT JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id " +
+        "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 " +
+        "LEFT JOIN source_revision_deltas d ON d.project_id=r.project_id AND d.revision_id=r.revision_id " +
+        "AND d.patch_sha256=r.source_sha256 AND d.manifest_sha256=r.manifest_sha256 " +
+        "WHERE p.slug=? AND p.status='active' AND m.user_id=? AND r.revision_id=? " +
+        "AND (s.registration_id IS NOT NULL OR d.delta_id IS NOT NULL) LIMIT 1"
+      ).bind(projectSlug, session.uid, revisionId).first();
+      if (!project) return json(404, { error: "source_revision_not_found" });
+      baseline = await env.DB.prepare(
+        "SELECT container_object_key,container_sha256,container_bytes,archive_sha256 FROM source_vault_registrations " +
+        "WHERE project_id=? ORDER BY registered_at ASC LIMIT 1"
+      ).bind(project.project_id).first();
+      if (!baseline) return json(404, { error: "source_revision_baseline_not_found" });
+      deltaChain = await loadDeltaChain({
+        db: env.DB, env, projectId: project.project_id, projectSlug: project.slug, revisionId
+      });
+    }
+
     const inspector = await inspectorFactory({
       applicationKeyId: env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID,
       applicationKey: env.B2_SOURCE_INSPECTION_APPLICATION_KEY,
       expectedBucketId: env.B2_SOURCE_EXPECTED_BUCKET_ID,
       expectedBucketName: env.B2_SOURCE_EXPECTED_BUCKET_NAME
     });
-    const stored = await inspector.readImmutable({
-      objectName: OBJECT_NAME, expectedSha256: EXPECTED_SHA256,
+    stored = await inspector.readImmutable({
+      objectName: baseline?.container_object_key || OBJECT_NAME,
+      expectedSha256: baseline?.container_sha256 || EXPECTED_SHA256,
       maximumBytes: MAX_CONTAINER_BYTES
     });
-    if (!stored.readbackVerified || stored.sha256 !== EXPECTED_SHA256 || stored.storedBytes !== 7731064)
+    if (!stored.readbackVerified ||
+        stored.sha256 !== (baseline?.container_sha256 || EXPECTED_SHA256) ||
+        stored.storedBytes !== (baseline?.container_bytes || 7731064))
       return json(503, { error: "source_bundle_identity_rejected" });
-    let plaintext = null;
-    try {
-      plaintext = await decrypt({
-        containerBytes: stored.bytes,
-        derivedKeyBase64: env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64,
-        maximumContainerBytes: MAX_CONTAINER_BYTES,
-        maximumPlaintextBytes: MAX_PLAINTEXT_BYTES
-      });
-      const checked = inspectZip(plaintext);
-      if (!checked?.ok) return json(422, { error: "source_archive_rejected" });
-      const paths = listSafeZipPaths(plaintext);
-      return json(200, {
-        connected: true, readOnly: true, sourceOfTruth: "backblaze-b2",
-        objectName: OBJECT_NAME, containerSha256: EXPECTED_SHA256,
-        archiveEntries: paths.length, paths, sourceContentsReturned: false
-      });
-    } finally {
-      plaintext?.fill(0);
-      stored.bytes.fill(0);
-    }
+    plaintext = await decrypt({
+      containerBytes: stored.bytes, derivedKeyBase64: env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64,
+      maximumContainerBytes: MAX_CONTAINER_BYTES, maximumPlaintextBytes: MAX_PLAINTEXT_BYTES
+    });
+    const checked = inspectZip(plaintext);
+    if (!checked?.ok) return json(422, { error: "source_archive_rejected" });
+    if (revisionId && await sha256Hex(plaintext) !== baseline.archive_sha256)
+      return json(503, { error: "source_baseline_archive_digest_mismatch" });
+    let paths = listSafeZipPaths(plaintext);
+    if (revisionId) paths = applySourceDeltasToPaths(paths, deltaChain.map(item => item.patch));
+    if (paths.length > MAX_RETURNED_PATHS) return json(413, { error: "source_tree_path_limit" });
+    return json(200, {
+      connected: true, readOnly: true, sourceOfTruth: "backblaze-b2",
+      objectName: baseline?.container_object_key || OBJECT_NAME,
+      containerSha256: baseline?.container_sha256 || EXPECTED_SHA256,
+      archiveEntries: paths.length, paths, sourceContentsReturned: false,
+      revisionId: revisionId || null, appliedDeltas: deltaChain.length
+    });
   } catch (error) {
     const code = typeof error?.message === "string" &&
-      /^source_tree_[a-z0-9_]+$/.test(error.message) ? error.message : "source_tree_read_failed";
+      /^(?:source_tree|source_delta|b2_workspace|dvb2)_[a-z0-9_]+$/.test(error.message)
+      ? error.message : "source_tree_read_failed";
     console.error("[DevStudio source tree diagnostic]", JSON.stringify({ errorCode: code }));
     return json(503, { error: code });
+  } finally {
+    plaintext?.fill(0);
+    stored?.bytes?.fill(0);
   }
 }

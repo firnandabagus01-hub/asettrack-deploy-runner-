@@ -17,6 +17,7 @@ import { handleB2SourceFile } from "./b2-source-file-handler.js";
 import { handleB2SourceRevisionRegistration } from "./b2-source-revision-registration-handler.js";
 import { handleB2WorkspaceProbe } from "./b2-workspace-probe-handler.js";
 import { handleRestoreRequest } from "./restore-request-handler.js";
+import { handleApprovedPatchApply } from "./approved-patch-apply-handler.js";
 import { handleCodeChangeRequest } from "./code-change-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
@@ -329,8 +330,9 @@ async function listProjectRevisions(request, session, env, slug) {
       `SELECT r.revision_id, r.source_sha256, r.manifest_sha256, r.created_at,
               CASE WHEN v.verification_id IS NULL THEN 0 ELSE 1 END AS verified,
               v.verified_at,
-              CASE WHEN s.registration_id IS NULL THEN 0 ELSE 1 END AS source_validated,
-              s.validation_level, s.registered_at
+              CASE WHEN s.registration_id IS NULL AND d.delta_id IS NULL THEN 0 ELSE 1 END AS source_validated,
+              CASE WHEN d.delta_id IS NOT NULL THEN 'approved_patch_delta' ELSE s.validation_level END AS validation_level,
+              COALESCE(d.created_at,s.registered_at) AS registered_at
        FROM projects p
        INNER JOIN project_memberships m ON m.project_id = p.project_id
        INNER JOIN revisions r ON r.project_id = p.project_id
@@ -340,8 +342,11 @@ async function listProjectRevisions(request, session, env, slug) {
        LEFT JOIN source_vault_registrations s
          ON s.project_id = r.project_id AND s.revision_id = r.revision_id
         AND s.archive_sha256 = r.source_sha256 AND s.manifest_sha256 = r.manifest_sha256
+       LEFT JOIN source_revision_deltas d
+         ON d.project_id = r.project_id AND d.revision_id = r.revision_id
+        AND d.patch_sha256 = r.source_sha256 AND d.manifest_sha256 = r.manifest_sha256
        WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active'
-       ORDER BY r.created_at DESC, r.revision_id DESC
+       ORDER BY r.created_at DESC, r.rowid DESC
        LIMIT 50`
     ).bind(slug, session.uid).all();
     if (!result || !Array.isArray(result.results)) return unavailable();
@@ -465,7 +470,7 @@ async function createProjectJob(request, session, env, config, slug) {
     const audited = Number(results?.[1]?.meta?.changes ?? 0);
     if (inserted !== 1 || audited !== 1) return json({ error: "project_revision_not_found" }, 404);
     return json({ job: { job_id: jobId, revision_id: body.revision_id, target: body.target,
-      environment: body.environment, status: "queued" }, dispatch: "disabled_pending_private_source_vault" }, 202);
+      environment: body.environment, status: "queued" }, dispatch: "disabled_pending_runner_verifier" }, 202);
   } catch {
     return unavailable();
   }
@@ -525,6 +530,7 @@ async function getSecurityPosture(request, session, env) {
       { id: "rate_limiter", status: "configured" },
       { id: "private_source_vault", status: vaultStatus === "connected" ? "connected_legacy_key" : vaultStatus },
       { id: "source_vault_inspector", status: inspectorInputsPresent ? "configured_unverified" : "disabled" },
+      { id: "runner_verifier", status: "not_connected" },
       { id: "storage_cost_controls", status: "owner_confirmation_required" },
       { id: "free_tier_confirmation", status: "owner_confirmation_required" },
       { id: "production", status: "locked" }
@@ -603,20 +609,24 @@ async function listProjectCodeChanges(request, session, env, slug) {
     }
     // Metadata only: never return patch contents, object keys, reviewer comments, or file paths.
     const result = await env.DB.prepare(
-      "SELECT c.change_id, c.base_revision_id, c.patch_sha256, c.diff_sha256, " +
-      "c.status, c.requested_by, c.reviewed_by, c.created_at, c.submitted_at, c.reviewed_at " +
+      "SELECT p.slug AS project_slug, p.display_name AS project_name, c.change_id, c.base_revision_id, c.patch_sha256, c.diff_sha256, " +
+      "c.status, c.requested_by, c.reviewed_by, c.created_at, c.submitted_at, c.reviewed_at, " +
+      "d.revision_id AS applied_revision_id " +
       "FROM projects p INNER JOIN project_memberships m ON m.project_id = p.project_id " +
       "INNER JOIN code_change_requests c ON c.project_id = p.project_id " +
+      "LEFT JOIN source_revision_deltas d ON d.change_id = c.change_id " +
       "WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active' " +
       "ORDER BY c.created_at DESC, c.change_id DESC LIMIT 50"
     ).bind(slug, session.uid).all();
     if (!result || !Array.isArray(result.results)) return unavailable();
     return json({ changes: result.results.map(row => ({
+      project_slug: row.project_slug, project_name: row.project_name,
       change_id: row.change_id, base_revision_id: row.base_revision_id,
       patch_sha256: row.patch_sha256, diff_sha256: row.diff_sha256, status: row.status,
       requested_by: row.requested_by, reviewed_by: row.reviewed_by || null,
       created_at: row.created_at, submitted_at: row.submitted_at || null,
-      reviewed_at: row.reviewed_at || null
+      reviewed_at: row.reviewed_at || null,
+      applied_revision_id: row.applied_revision_id || null
     })) });
   } catch { return unavailable(); }
 }
@@ -765,6 +775,8 @@ export default {
       return handleCodeChangeRequest({ request, env, session });
     if (url.pathname.startsWith("/api/v1/projects/") && url.pathname.includes("/restore-requests"))
       return handleRestoreRequest({ request, env, session });
+    if (url.pathname.includes("/code-changes/") && url.pathname.endsWith("/apply"))
+      return handleApprovedPatchApply({ request, env, session });
     const codeChangesMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/code-changes$/);
     if (codeChangesMatch) {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });

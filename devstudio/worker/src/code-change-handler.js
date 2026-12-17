@@ -78,7 +78,9 @@ async function handleSubmit({ request, env, session, slug, vaultFactory = create
     "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 " +
     "LEFT JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id " +
     "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 " +
-    "WHERE r.project_id=? AND r.revision_id=? AND (v.verification_id IS NOT NULL OR s.registration_id IS NOT NULL) LIMIT 1"
+    "LEFT JOIN source_revision_deltas d ON d.project_id=r.project_id AND d.revision_id=r.revision_id " +
+    "AND d.patch_sha256=r.source_sha256 AND d.manifest_sha256=r.manifest_sha256 " +
+    "WHERE r.project_id=? AND r.revision_id=? AND (v.verification_id IS NOT NULL OR s.registration_id IS NOT NULL OR d.delta_id IS NOT NULL) LIMIT 1"
   ).bind(project.project_id, body.base_revision_id).first();
   if (!revision) return json(409, { error: "base_revision_not_verified" });
 

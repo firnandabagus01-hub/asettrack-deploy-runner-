@@ -124,6 +124,45 @@ def main():
         "SELECT COUNT(*) FROM revision_verifications WHERE revision_id='r2'"
     ).fetchone()[0] == 0
 
+    # An approved immutable patch creates a separate delta revision, never a build attestation.
+    db.execute(
+        """INSERT INTO code_change_requests
+           (change_id,project_id,base_revision_id,patch_object_key,patch_sha256,diff_sha256,status,
+            requested_by,reviewed_by,review_reason,submitted_at,reviewed_at)
+           VALUES(?,?,?,?,?,?,'approved',?,?,?,?,?)""",
+        ("change-r2", "p2", "r2", "p2/patch", "e" * 64, "f" * 64,
+         "requester-1", "reviewer-1", "Reviewed and approved.", "2026-12-17T10:00:00Z",
+         "2026-12-17T10:01:00Z"),
+    )
+    db.execute(
+        """INSERT INTO revisions
+           (revision_id,project_id,source_object_key,manifest_object_key,source_sha256,manifest_sha256,created_by)
+           VALUES(?,?,?,?,?,?,?)""",
+        ("delta-r2", "p2", "p2/patch", "p2/manifest-delta", "e" * 64, "d" * 64, "reviewer-1"),
+    )
+    db.execute(
+        """INSERT INTO source_revision_deltas
+           (delta_id,project_id,revision_id,base_revision_id,change_id,patch_object_key,patch_sha256,
+            manifest_object_key,manifest_sha256,file_count,created_by)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+        ("delta-1", "p2", "delta-r2", "r2", "change-r2", "p2/patch", "e" * 64,
+         "p2/manifest-delta", "d" * 64, 1, "reviewer-1"),
+    )
+    rejected(
+        db,
+        "UPDATE source_revision_deltas SET patch_sha256=? WHERE delta_id='delta-1'",
+        ("1" * 64,),
+        "B2 source delta mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM source_revision_deltas WHERE delta_id='delta-1'",
+        label="B2 source delta deletion",
+    )
+    assert db.execute(
+        "SELECT COUNT(*) FROM revision_verifications WHERE revision_id='delta-r2'"
+    ).fetchone()[0] == 0
+
     # Membership role values are constrained and scoped to a project.
     db.execute(
         "INSERT INTO project_memberships(project_id,user_id,role,granted_by) VALUES(?,?,?,?)",

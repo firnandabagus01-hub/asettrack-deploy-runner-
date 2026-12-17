@@ -10,6 +10,34 @@ async function logout(){const button=$("logout");if(!session)return location.rep
 
 const workspaceState={projects:[],loadedProjects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),codeChanges:new Map(),restoreRequests:new Map(),selectedProject:"all",api:"pending"};
 function element(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=String(text);return node}
+function sourceProjectForPath(path){
+  const android=/^ANDROID\//i.test(String(path));
+  const matcher=android?/(?:android|mobile|group)/i:/(?:web|website)/i;
+  return workspaceState.loadedProjects.find(project=>matcher.test(project.slug+" "+project.display_name))||null;
+}
+function sourceRevisionQueryForPath(path){
+  const project=sourceProjectForPath(path);
+  if(!project)return "";
+  const revision=(workspaceState.revisions.get(project.slug)||[]).find(item=>item.source_validated===true);
+  if(!revision)return "";
+  return "&project_slug="+encodeURIComponent(project.slug)+"&revision_id="+encodeURIComponent(revision.revision_id);
+}
+function sourceRevisionQueryForProject(project){
+  if(!project)return "";
+  const revision=(workspaceState.revisions.get(project.slug)||[]).find(item=>item.source_validated===true);
+  return revision?"?project_slug="+encodeURIComponent(project.slug)+"&revision_id="+encodeURIComponent(revision.revision_id):"";
+}
+function simpleLineDiff(before,after){
+  const oldLines=String(before??"").split("\n"),newLines=String(after??"").split("\n");
+  let prefix=0;while(prefix<oldLines.length&&prefix<newLines.length&&oldLines[prefix]===newLines[prefix])prefix++;
+  let suffix=0;while(suffix<oldLines.length-prefix&&suffix<newLines.length-prefix&&oldLines[oldLines.length-1-suffix]===newLines[newLines.length-1-suffix])suffix++;
+  return [
+    ...oldLines.slice(0,prefix).map(line=>"  "+line),
+    ...oldLines.slice(prefix,oldLines.length-suffix).map(line=>"- "+line),
+    ...newLines.slice(prefix,newLines.length-suffix).map(line=>"+ "+line),
+    ...oldLines.slice(oldLines.length-suffix).map(line=>"  "+line)
+  ].join("\n");
+}
 function workspacePanel(view,title,description){
   const section=document.querySelector('[data-view="'+view+'"]');if(!section)return null;
   let panel=section.querySelector('[data-live-panel]');
@@ -42,7 +70,7 @@ function renderBuildRequestForm(panel){
   if(!panel)return;
   const form=element("form","build-request");
   const heading=element("h3","","Buat permintaan build");
-  const note=element("p","live-empty","Permintaan hanya masuk antrean metadata. Runner belum dijalankan sampai private source vault dan verifikasi snapshot tersedia. Validasi source B2 saja belum membuka build.");
+  const note=element("p","live-empty","Permintaan hanya masuk antrean metadata. Runner belum dijalankan karena runner verifier belum terhubung dan belum menghasilkan attestation build. Validasi source B2 saja belum membuka build.");
   form.append(heading,note);
   const canRequest=["operator","admin"].includes(session?.role);
   const eligible=workspaceState.projects.filter(project=>canRequest&&["operator","admin"].includes(project.role));
@@ -346,8 +374,21 @@ function renderWorkspaceData(){
           const fileCard=element("article","review-file");
           fileCard.append(element("b","",file.operation.toUpperCase()+" · "+file.path));
           fileCard.append(element("small","", "Sebelum SHA-256: "+(manifest.before_sha256||"—")+" · Sesudah SHA-256: "+(manifest.after_sha256||"—")));
-          const content=element("pre","",file.content===null?"[File akan dihapus]":String(file.content||""));
-          fileCard.append(content);detail.append(fileCard);
+          if(session?.role==="admin"){
+            let beforeContent="";
+            if(file.operation!=="create"){
+              try{
+                const base=await apiGet("/api/v1/admin/source-vault/file?path="+encodeURIComponent(file.path)+
+                  "&project_slug="+encodeURIComponent(change.project_slug)+"&revision_id="+encodeURIComponent(change.base_revision_id));
+                beforeContent=base.content;
+              }catch(error){beforeContent="[Konten dasar tidak dapat dibaca: "+apiFailureMessage(error)+"]"}
+            }
+            fileCard.append(element("small","","Diff (baris unchanged / dihapus / ditambahkan)"));
+            fileCard.append(element("pre","",simpleLineDiff(beforeContent,file.content===null?"":String(file.content||""))));
+          }else{
+            fileCard.append(element("pre","",file.content===null?"[File akan dihapus]":String(file.content||"")));
+          }
+          detail.append(fileCard);
         }
         if(change.requested_by!==session?.uid && ["admin","reviewer"].includes(session?.role)){
           const reason=element("textarea","build-control");reason.rows=3;reason.maxLength=1000;reason.placeholder="Alasan keputusan review (wajib)…";
@@ -369,6 +410,33 @@ function renderWorkspaceData(){
     });
     card.append(inspect,detail);reviewQueue.append(card);
   }
+  const approvedChanges=filterRows(allChanges).filter(change=>change.status==="approved"&&!change.applied_revision_id);
+  const appliedChanges=filterRows(allChanges).filter(change=>change.applied_revision_id);
+  if(appliedChanges.length){
+    const appliedSection=element("section","review-queue");appliedSection.append(element("h3","","Patch yang sudah menjadi revisi"));
+    for(const change of appliedChanges)appliedSection.append(element("p","live-empty",change.change_id+" → "+change.applied_revision_id));
+    reviewQueue.append(appliedSection);
+  }
+  if(approvedChanges.length && session?.role==="admin"){
+    const applySection=element("section","review-queue");applySection.append(element("h3","","Patch disetujui · siap diterapkan"));
+    applySection.append(element("p","live-empty","Menerapkan patch membuat revisi delta immutable baru di B2 workspace. Source baseline tidak ditimpa; Build tetap terkunci."));
+    for(const change of approvedChanges){
+      const card=element("article","live-row");
+      card.append(element("b","","Patch "+change.change_id+" · "+change.project_name));
+      card.append(element("span","","Revisi dasar: "+change.base_revision_id+" · SHA-256: "+change.patch_sha256));
+      const applyButton=element("button","button-primary","Terapkan sebagai revisi baru");applyButton.type="button";
+      applyButton.addEventListener("click",async()=>{
+        applyButton.disabled=true;applyButton.textContent="Memvalidasi dan menerapkan…";
+        try{
+          const result=await apiPost("/api/v1/projects/"+encodeURIComponent(change.project_slug)+"/code-changes/"+encodeURIComponent(change.change_id)+"/apply",{});
+          toast("Patch diterapkan sebagai revisi "+(result.revision?.revision_id||result.revision_id)+". Build tetap terkunci.");
+          await loadWorkspaceData();
+        }catch(error){toast("Penerapan patch gagal: "+apiFailureMessage(error));applyButton.disabled=false;applyButton.textContent="Coba terapkan kembali"}
+      });
+      card.append(applyButton);applySection.append(card);
+    }
+    reviewQueue.append(applySection);
+  }
   codePanel.append(reviewQueue);
 
   if(session?.role==="admin"){
@@ -382,11 +450,17 @@ function renderWorkspaceData(){
       treeStatus.textContent="Worker membaca arsip tervalidasi. Isi file tidak dikirim.";
       treeList.replaceChildren();
       try{
-        const response=await fetch("/api/v1/admin/source-vault/tree",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
+        const selectedProject=workspaceState.loadedProjects.find(project=>project.slug===workspaceState.selectedProject)||null;
+        const treeUrl="/api/v1/admin/source-vault/tree"+sourceRevisionQueryForProject(selectedProject);
+        const response=await fetch(treeUrl,{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
         const data=await response.json().catch(()=>({}));
         if(!response.ok)throw Object.assign(Error(data.error||"source_tree_read_failed"),{status:response.status});
-        treeStatus.textContent="Terhubung · "+data.archiveEntries+" entri · read-only · SHA-256 cocok.";
-        const paths=Array.isArray(data.paths)?data.paths:[];
+        treeStatus.textContent="Terhubung · "+data.archiveEntries+" entri · read-only · "+(data.appliedDeltas||0)+" patch diterapkan · SHA-256 cocok.";
+        let paths=Array.isArray(data.paths)?data.paths:[];
+        if(selectedProject){
+          const androidProject=/(?:android|mobile|group)/i.test(selectedProject.slug+" "+selectedProject.display_name);
+          paths=paths.filter(path=>androidProject?String(path).startsWith("ANDROID/04_PRODUCTION_WORK/"):String(path).startsWith("WEBSITE/02_WORKING/"));
+        }
         const root={folders:new Map(),files:[]};
         for(const fullPath of paths){
           const parts=String(fullPath).split("/");
@@ -441,7 +515,7 @@ function renderWorkspaceData(){
               open.addEventListener("click",async()=>{
                 open.disabled=true;open.textContent="Membaca…";
                 try{
-                  const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(file.path),{
+                  const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(file.path)+sourceRevisionQueryForPath(file.path),{
                     credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}
                   });
                   const result=await response.json().catch(()=>({}));
@@ -473,7 +547,7 @@ function renderWorkspaceData(){
               open.addEventListener("click",async()=>{
                 open.disabled=true;
                 try{
-                  const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(path),{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
+                  const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(path)+sourceRevisionQueryForPath(path),{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
                   const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error||"source_file_read_failed");
                   const editor=element("textarea","build-control");editor.value=result.content;editor.readOnly=false;editor.style.minHeight="24rem";editor.style.width="100%";editor.style.fontFamily="monospace";
                   const close=element("button","button-secondary","Tutup editor");close.type="button";close.addEventListener("click",()=>{editor.remove();close.remove()});

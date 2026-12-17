@@ -76,8 +76,10 @@ async function createRequest({ request, env, session, slug }) {
       "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 " +
       "LEFT JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id " +
       "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 " +
+      "LEFT JOIN source_revision_deltas d ON d.project_id=r.project_id AND d.revision_id=r.revision_id " +
+      "AND d.patch_sha256=r.source_sha256 AND d.manifest_sha256=r.manifest_sha256 " +
       "WHERE p.slug=? AND p.status='active' AND m.user_id=? AND m.role IN ('operator','admin') " +
-      "AND r.revision_id=? AND r.manifest_sha256=? AND (v.verification_id IS NOT NULL OR s.registration_id IS NOT NULL)"
+      "AND r.revision_id=? AND r.manifest_sha256=? AND (v.verification_id IS NOT NULL OR s.registration_id IS NOT NULL OR d.delta_id IS NOT NULL)"
     ).bind(restoreId, destinationId, session.uid, slug, session.uid, body.revision_id, body.manifest_sha256).run();
     if (Number(result?.meta?.changes ?? 0) !== 1) return json(409, { error: "verified_restore_point_not_found" });
     return json(201, { restore_request: { restore_request_id: restoreId,

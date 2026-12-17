@@ -62,6 +62,13 @@ test("Security Center renders only authenticated coarse readiness labels",()=>{
   assert.match(app,/Status live belum tersedia/);
 });
 
+test("approved patches create immutable B2 delta revisions and remain build-locked",()=>{
+  assert.ok(app.includes("/apply"));
+  assert.ok(app.includes("Terapkan sebagai revisi baru"));
+  assert.ok(app.includes("applied_revision_id"));
+  assert.ok(app.includes("sourceRevisionQueryForPath"));
+  assert.match(app,/Build tetap terkunci/);
+});
 test("B2 source registrations enable Code Studio edits without making builds eligible",()=>{
   assert.ok(app.includes("/api/v1/admin/source-vault/register-revisions"));
   assert.match(app,/source_validated/);

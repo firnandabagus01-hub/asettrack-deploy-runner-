@@ -32,8 +32,14 @@ function makeZip(name = "ANDROID/README.md", value = "# Source\nRead-only fixtur
   zip.set(local); zip.set(central, local.length); zip.set(end, local.length + central.length);
   return zip;
 }
-function request(path = "ANDROID/README.md") {
-  return new Request("https://devstudio.example/api/v1/admin/source-vault/file?path=" + encodeURIComponent(path), {
+async function digest(bytes) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    b => b.toString(16).padStart(2, "0")).join("");
+}
+function request(path = "ANDROID/README.md", projectSlug = null, revisionId = null) {
+  const query = "path=" + encodeURIComponent(path) +
+    (projectSlug && revisionId ? "&project_slug=" + encodeURIComponent(projectSlug) + "&revision_id=" + encodeURIComponent(revisionId) : "");
+  return new Request("https://devstudio.example/api/v1/admin/source-vault/file?" + query, {
     headers: { "cf-connecting-ip": "192.0.2.10" }
   });
 }
@@ -87,7 +93,7 @@ test("per-file reader fails closed on missing path and corrupted file checksum",
   const missing = await handleB2SourceFile({
     request: request("ANDROID/not-found.md"), env: env(), session: SESSION, ...dependencies()
   });
-  assert.equal(missing.status, 503);
+  assert.equal(missing.status, 404);
   const corruptZip = makeZip("ANDROID/README.md", "changed");
   const corrupted = new Uint8Array(corruptZip);
   // Mutate the stored file payload without changing the central CRC.
@@ -99,6 +105,28 @@ test("per-file reader fails closed on missing path and corrupted file checksum",
   });
   assert.equal(response.status, 422);
   assert.deepEqual(await response.json(), { error: "source_file_integrity_failed" });
+});
+test("serves the selected revision with approved immutable patch overlays", async () => {
+  const zip = makeZip("ANDROID/README.md", "base content");
+  const archiveSha = await digest(zip);
+  const DB = { prepare(sql) { return { bind() { return this; }, async first() {
+    if (sql.includes("SELECT p.project_id,p.slug")) return { project_id: "project-android", slug: "asettrack-android" };
+    return { container_object_key: "devstudio/source/base.enc",
+      container_sha256: "0".repeat(64), container_bytes: 7731064, archive_sha256: archiveSha };
+  }}; }};
+  const response = await handleB2SourceFile({
+    request: request("ANDROID/README.md", "asettrack-android", "delta-1"),
+    env: env({ DB }), session: { ...SESSION, role: "reviewer" },
+    ...dependencies(zip),
+    loadDeltaChain: async () => [{ patch: { files: [
+      { path: "ANDROID/README.md", operation: "modify", content: "approved patch content" }
+    ]}}]
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.content, "approved patch content");
+  assert.equal(body.revisionId, "delta-1");
+  assert.equal(body.appliedDeltas, 1);
 });
 test("per-file reader is rate limited", async () => {
   const response = await handleB2SourceFile({

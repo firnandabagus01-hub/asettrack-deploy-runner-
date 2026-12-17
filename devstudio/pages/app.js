@@ -67,7 +67,8 @@ function renderBuildRequestForm(panel){
   const refreshRevisions=()=>{
     revision.replaceChildren();
     const rows=workspaceState.revisions.get(project.value)||[];
-    const verifiedRows=rows.filter(item=>item.verified===true);\n    const sourceOnlyRows=rows.filter(item=>item.source_validated===true&&item.verified!==true);\n    note.textContent=sourceOnlyRows.length?"Source B2 sudah tervalidasi, tetapi Build tetap terkunci sampai runner verifier menghasilkan attestation build.":"Build hanya tersedia untuk revisi dengan attestation runner verifier.";
+    const verifiedRows=rows.filter(item=>item.verified===true);
+    const sourceOnlyRows=rows.filter(item=>item.source_validated===true&&item.verified!==true);\n    note.textContent=sourceOnlyRows.length?"Source B2 sudah tervalidasi, tetapi Build tetap terkunci sampai runner verifier menghasilkan attestation build.":"Build hanya tersedia untuk revisi dengan attestation runner verifier.";
     for(const item of rows){
       const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12)+(item.verified===true?" · BUILD VERIFIED":item.source_validated===true?" · B2 SOURCE VALIDATED · BUILD LOCKED":" · BELUM DIVERIFIKASI"));
       option.value=item.revision_id;

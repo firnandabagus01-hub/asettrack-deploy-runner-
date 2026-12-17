@@ -519,6 +519,23 @@ function renderWorkspaceData(){
     {title:"Restore verification · LOCAL PASS",detail:"Restore test lokal sebelumnya lulus: Android 125 file dan Website 178 file. Source B2 tetap menjadi sumber utama; local folders hanya backup."},
     ...restoreRows
   ],"Belum ada permintaan restore. Revisi terverifikasi akan tampil sebagai restore point.");
+  if(session?.role==="admin"){
+    const registerButton=element("button","button-primary","Validasi & daftarkan revisi awal dari B2");
+    const registerStatus=element("pre","live-empty","Belum dijalankan. Source utama tetap read-only; proses ini hanya menulis manifest immutable dan metadata revisi ke prefix workspace.");
+    registerButton.type="button";
+    registerButton.addEventListener("click",async()=>{
+      registerButton.disabled=true;registerButton.textContent="Memvalidasi dan mendaftarkan…";
+      registerStatus.textContent="Membaca bundle B2, memeriksa ZIP, lalu menyimpan manifest immutable untuk Android dan Website…";
+      try{
+        const result=await apiPost("/api/v1/admin/source-vault/register-revisions",{confirm:"REGISTER_B2_SOURCE_REVISIONS"});
+        registerStatus.textContent=JSON.stringify(result,null,2);
+        toast("Revisi source B2 terdaftar. Build tetap terkunci sampai runner verifier lulus.");
+        await loadWorkspaceData();
+      }catch(error){registerStatus.textContent="Registrasi gagal: "+apiFailureMessage(error)+" ("+String(error.message||"unknown")+")"}
+      finally{registerButton.disabled=false;registerButton.textContent="Ulangi registrasi source B2"}
+    });
+    backup.append(registerButton,registerStatus);
+  }
   const restoreForm=element("form","restore-request-form");
   const restoreLabel=element("label","","Minta pemulihan revisi terverifikasi");
   const revisionSelect=element("select","build-control");revisionSelect.required=true;

@@ -199,6 +199,17 @@ jobs:
                   console.log("DEVSTUDIO_BATCH_TARGETED_EXCERPTS_SUPPRESSED " + f.path);
                 }
                 if (f.path.endsWith("/AssetViewModel.kt")) {
+                  const photoFlow = lines.slice(2175, 2310).map(line =>
+                    line.replace(/(Authorization["']?\\s*,?\\s*["']?)[^,\\n]+/ig, "$1[REDACTED]")
+                  ).filter(line => !/PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\\s*[:=]/i.test(line));
+                  const photoFlowText = photoFlow.join("\\n");
+                  if (!/PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\\s*[:=]/i.test(photoFlowText)) {
+                    console.log("DEVSTUDIO_ANDROID_ASSET_SAVE_FLOW_BEGIN");
+                    console.log(photoFlowText);
+                    console.log("DEVSTUDIO_ANDROID_ASSET_SAVE_FLOW_END");
+                  } else {
+                    console.log("DEVSTUDIO_ANDROID_ASSET_SAVE_FLOW_SUPPRESSED");
+                  }
                   const photoHits = [];
                   const photoPattern = /uploadAssetPhoto|uploadPendingMaintenancePhotos|photoUri|photoUploadClient|MultipartBody|photoFile|photoCacheDir/i;
                   for (let i = 0; i < lines.length; i++) {

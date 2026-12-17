@@ -51,7 +51,7 @@ function listSafeZipPaths(bytes) {
     if (!nameLength || end > eocd) throw new Error("source_tree_zip_record_invalid");
     const name = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
     if (!name || name.length > 512 || name.startsWith("/") || name.includes("\\") ||
-        name.split("/").some(part => part === ".." || part === "." || part === ""))
+        (name.endsWith("/") ? name.slice(0, -1) : name).split("/").some(part => part === ".." || part === "." || part === ""))
       throw new Error("source_tree_path_rejected");
     paths.push(name);
     cursor = end;

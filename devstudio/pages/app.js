@@ -42,7 +42,7 @@ function renderBuildRequestForm(panel){
   if(!panel)return;
   const form=element("form","build-request");
   const heading=element("h3","","Buat permintaan build");
-  const note=element("p","live-empty","Permintaan hanya masuk antrean metadata. Runner belum dijalankan sampai private source vault dan verifikasi snapshot tersedia.");
+  const note=element("p","live-empty","Build Center hanya menerima revisi dengan attestation dari runner verifier. Validasi source B2 saja belum membuka build.");
   form.append(heading,note);
   const canRequest=["operator","admin"].includes(session?.role);
   const eligible=workspaceState.projects.filter(project=>canRequest&&["operator","admin"].includes(project.role));
@@ -67,9 +67,9 @@ function renderBuildRequestForm(panel){
   const refreshRevisions=()=>{
     revision.replaceChildren();
     const rows=workspaceState.revisions.get(project.value)||[];
-    const verifiedRows=rows.filter(item=>item.verified===true);
+    const verifiedRows=rows.filter(item=>item.verified===true);\n    const sourceOnlyRows=rows.filter(item=>item.source_validated===true&&item.verified!==true);\n    note.textContent=sourceOnlyRows.length?"Source B2 sudah tervalidasi, tetapi Build tetap terkunci sampai runner verifier menghasilkan attestation build.":"Build hanya tersedia untuk revisi dengan attestation runner verifier.";
     for(const item of rows){
-      const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12)+(item.verified===true?" · VERIFIED":" · BELUM DIVERIFIKASI"));
+      const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12)+(item.verified===true?" · BUILD VERIFIED":item.source_validated===true?" · B2 SOURCE VALIDATED · BUILD LOCKED":" · BELUM DIVERIFIKASI"));
       option.value=item.revision_id;
       option.disabled=item.verified!==true;
       revision.append(option);

@@ -65,6 +65,30 @@ test("admin DVB2 validation reads fixed B2 object and returns metadata only", as
   assert.equal(requested.expectedSha256, "c08341e11cbeadace23bc69e52919a88c9dd15cda1d1c8d3200a8cf8613fcab7");
 });
 
+test("DVB2 validation identifies safe stage when inspector initialization fails", async () => {
+  const response = await handleDvb2SourceBundleValidation({
+    request: request(), env: env(), session: SESSION,
+    inspectorFactory: async () => { throw new TypeError("synthetic network failure"); }
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    error: "source_bundle_validation_b2_inspector_initialization_failed"
+  });
+});
+
+test("DVB2 validation identifies safe stage when B2 object read fails", async () => {
+  const response = await handleDvb2SourceBundleValidation({
+    request: request(), env: env(), session: SESSION,
+    inspectorFactory: async () => ({
+      readImmutable: async () => { throw new TypeError("synthetic network failure"); }
+    })
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    error: "source_bundle_validation_b2_object_read_failed"
+  });
+});
+
 test("DVB2 validation remains disabled until the owner enables its feature flag", async () => {
   const response = await handleDvb2SourceBundleValidation({
     request: request(), env: env({ SOURCE_VAULT_DECRYPT_CHECK_ENABLED: "false" }),

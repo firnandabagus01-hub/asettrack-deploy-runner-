@@ -478,9 +478,12 @@ async function getSecurityPosture(request, session, env) {
     // Distinguish the legacy intake/storage credential from the dedicated inspector.
     // Presence is only a coarse readiness signal; the inspector independently validates
     // the B2 key's exact read-only capabilities, bucket, and prefix on every request.
-    const inspectorConfigured = env.SOURCE_VAULT_INSPECTION_ENABLED === "true" &&
+    const inspectorInputsPresent = env.SOURCE_VAULT_INSPECTION_ENABLED === "true" &&
       Boolean(env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID) &&
-      Boolean(env.B2_SOURCE_INSPECTION_APPLICATION_KEY);
+      Boolean(env.B2_SOURCE_INSPECTION_APPLICATION_KEY) &&
+      Boolean(env.B2_SOURCE_EXPECTED_BUCKET_ID) &&
+      Boolean(env.B2_SOURCE_EXPECTED_BUCKET_NAME) &&
+      typeof env.API_RATE_LIMITER?.limit === "function";
     // Never expose environment values, secret presence details, account IDs, object keys,
     // or provider diagnostics.
     return json({ checks: [
@@ -490,7 +493,7 @@ async function getSecurityPosture(request, session, env) {
       { id: "metadata_database", status: env.DB ? "configured" : "not_configured" },
       { id: "rate_limiter", status: "configured" },
       { id: "private_source_vault", status: vaultStatus === "connected" ? "connected_legacy_key" : vaultStatus },
-      { id: "source_vault_inspector", status: inspectorConfigured ? "activation_configured" : "disabled" },
+      { id: "source_vault_inspector", status: inspectorInputsPresent ? "configured_unverified" : "disabled" },
       { id: "storage_cost_controls", status: "owner_confirmation_required" },
       { id: "free_tier_confirmation", status: "owner_confirmation_required" },
       { id: "production", status: "locked" }

@@ -70,7 +70,7 @@ function renderBuildRequestForm(panel){
   if(!panel)return;
   const form=element("form","build-request");
   const heading=element("h3","","Buat permintaan build");
-  const note=element("p","live-empty","Permintaan hanya masuk antrean metadata. Runner belum dijalankan sampai private source vault dan verifikasi snapshot tersedia. Validasi source B2 saja belum membuka build.");
+  const note=element("p","live-empty","Permintaan hanya masuk antrean metadata. Runner belum dijalankan karena runner verifier belum terhubung dan belum menghasilkan attestation build. Validasi source B2 saja belum membuka build.");
   form.append(heading,note);
   const canRequest=["operator","admin"].includes(session?.role);
   const eligible=workspaceState.projects.filter(project=>canRequest&&["operator","admin"].includes(project.role));

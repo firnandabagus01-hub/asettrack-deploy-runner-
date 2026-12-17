@@ -1,12 +1,37 @@
 const AUTH_URL = "https://api.backblazeb2.com/b2api/v4/b2_authorize_account";
 const MAX_BYTES = 50 * 1024 * 1024;
 const BUCKET_ID = /^[a-f0-9]{24}$/i;
+async function readBoundedBytes(response, maximum) {
+  if (!response?.ok && response?.status !== 206) throw new Error("b2_inspector_provider_failed");
+  const declared = Number(response.headers?.get?.("content-length"));
+  if (Number.isFinite(declared) && declared > maximum) throw new Error("b2_inspector_response_too_large");
+  if (!response.body?.getReader) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maximum) throw new Error("b2_inspector_response_too_large");
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maximum) {
+        await reader.cancel();
+        throw new Error("b2_inspector_response_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock?.(); }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
 async function readJson(response) {
-  if (!response?.ok) throw new Error("b2_inspector_provider_failed");
-  const length = Number(response.headers?.get?.("content-length"));
-  if (Number.isFinite(length) && length > 1048576) throw new Error("b2_inspector_response_too_large");
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > 1048576) throw new Error("b2_inspector_response_too_large");
+  const bytes = await readBoundedBytes(response, 1024 * 1024);
   try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
   catch { throw new Error("b2_inspector_invalid_json"); }
 }
@@ -59,7 +84,7 @@ export async function createB2SourceVaultInspector({
     const response = await fetchImpl(apiBase + "/b2api/v4/b2_list_file_names", {
       method: "POST",
       headers: { authorization: token, "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ bucketId: expectedBucketId, prefix: "devstudio/source/", maxFileCount: 1000 }),
+      body: JSON.stringify({ bucketId: expectedBucketId, prefix: "devstudio/source/", maxFileCount: 11 }),
       signal: AbortSignal.timeout(timeoutMs)
     });
     return readJson(response);
@@ -73,7 +98,9 @@ export async function createB2SourceVaultInspector({
       const listing = await list();
       if (!Array.isArray(listing.files) || listing.nextFileName)
         throw new Error("b2_inspector_listing_incomplete");
-      const files = listing.files.filter(file => file?.action !== "hide");
+      if (listing.files.some(file => file?.action !== "upload" && file?.action !== "hide"))
+        throw new Error("b2_inspector_unexpected_file_action");
+      const files = listing.files.filter(file => file.action === "upload");
       if (files.length > maximumObjects) throw new Error("b2_inspector_object_count_exceeded");
       let totalBytes = 0;
       const objects = [];
@@ -101,7 +128,7 @@ export async function createB2SourceVaultInspector({
         if (response.status !== 206 || response.headers?.get?.("content-range") !== "bytes 0-3/" + size ||
             Number(response.headers?.get?.("content-length")) !== 4)
           throw new Error("b2_inspector_range_rejected");
-        const prefix = new Uint8Array(await response.arrayBuffer());
+        const prefix = await readBoundedBytes(response, 4);
         if (prefix.byteLength !== 4) throw new Error("b2_inspector_prefix_length_mismatch");
         const signatureHex = Array.from(prefix, byte => byte.toString(16).padStart(2, "0")).join("");
         const formatHint = signatureHex === "41544231" ? "ATB1_ENCRYPTED_CONTAINER"

@@ -20,7 +20,7 @@ function sensitiveOrGeneratedName(name) {
   return name.split("/").some(part => {
     const value = part.toLowerCase();
     return FORBIDDEN_DIRS.has(value) || value.startsWith(".env") ||
-      SECRET_FILES.has(value) || /\\.(?:bak|backup|old|orig)$/i.test(value);
+      SECRET_FILES.has(value) || /\.(?:bak|backup|old|orig)$/i.test(value);
   });
 }
 

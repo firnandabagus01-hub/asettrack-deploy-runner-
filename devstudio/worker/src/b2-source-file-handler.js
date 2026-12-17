@@ -231,7 +231,6 @@ export async function handleB2SourceFile({ request, env, session,
     if (bytes > MAX_FILE_BYTES) return json(413, { error: "source_file_size_limit" });
     const jsxAnalysis = /\.(?:jsx|tsx)$/i.test(requestedPath)
       ? analyzeJsxSource(overlay.content, { filePath: requestedPath }) : null;
-      ? analyzeJsxSource(overlay.content, { filePath: requestedPath }) : null;
     return json(200, { path: requestedPath, content: overlay.content, bytes,
       sourceOfTruth: "backblaze-b2", readOnly: true, revisionId: revisionId || null,
       containerSha256: baseline?.container_sha256 || EXPECTED_SHA256,

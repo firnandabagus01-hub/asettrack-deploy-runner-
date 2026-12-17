@@ -84,7 +84,7 @@ def inspect_archive(archive: zipfile.ZipFile):
         if any(part.casefold() in SECRET_NAMES or part.casefold().startswith(".env") or
                re.search(r"\\.(?:bak|backup|old|orig)$", part, re.IGNORECASE)
                for part in parts):
-            fail("archive_secret_or_backup_file_rejected")
+            fail("archive_secret_file_rejected")
         if info.flag_bits & 0x1:
             fail("archive_encrypted_entry")
         if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):

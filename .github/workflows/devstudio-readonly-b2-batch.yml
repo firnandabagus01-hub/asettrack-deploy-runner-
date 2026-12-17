@@ -183,7 +183,8 @@ jobs:
                   if (pattern.test(lines[i])) {
                     const from = Math.max(0, i - 5);
                     const to = Math.min(lines.length, i + 14);
-                    hits.push({ line: i + 1, text: lines.slice(from, to).join("\n") });
+          const safeContext = lines.slice(from, to).filter(line => !/PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\s*[:=]/i.test(line));
+          hits.push({ line: i + 1, text: safeContext.join("\n") });
                     i = to - 1;
                   }
                   if (hits.length >= 70) break;

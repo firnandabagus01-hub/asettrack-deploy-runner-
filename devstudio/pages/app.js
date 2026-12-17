@@ -168,7 +168,7 @@ async function saveWorkspacePatch(path, beforeContent, afterContent, button) {
     expectedProject.test(item.slug + " " + item.display_name) &&
     (workspaceState.revisions.get(item.slug) || []).some(revision => (revision.verified === true || revision.source_validated === true)));
   if (!project) { toast("Belum ada proyek dengan revisi terverifikasi."); return; }
-  const revision = (workspaceState.revisions.get(project.slug) || []).find(item => item.verified === true);
+  const revision = (workspaceState.revisions.get(project.slug) || []).find(item => item.verified === true || item.source_validated === true);
   if (!revision) { toast("Revisi dasar belum terverifikasi."); return; }
   button.disabled = true;
   const originalLabel = button.textContent;
@@ -322,7 +322,7 @@ function renderWorkspaceData(){
 
   const codePanel=workspacePanel("code","Editor, patch, dan review Code Studio","Source asli B2 tetap immutable. Perubahan dikirim sebagai patch baru di prefix workspace dan menunggu review independen.");
   addProjectControls(codePanel);
-  const revisionRows=filterRows(allRevisions).map(revision=>({title:revision.project_name+" · Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" · Source SHA-256: "+revision.source_sha256+" · Manifest: "+revision.manifest_sha256+" · "+dateLabel(revision.created_at)}));
+  const revisionRows=filterRows(allRevisions).map(revision=>({title:revision.project_name+" · Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"BUILD VERIFIED":revision.source_validated===true?"B2 SOURCE VALIDATED · BUILD LOCKED":"BELUM DIVERIFIKASI")+" · Source SHA-256: "+revision.source_sha256+" · Manifest: "+revision.manifest_sha256+" · "+dateLabel(revision.created_at)}));
   const changeRows=filterRows(allChanges).map(change=>({title:change.project_name+" · Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
   appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi terverifikasi atau permintaan patch untuk proyek yang dipilih.");
   const reviewQueue=element("section","review-queue");

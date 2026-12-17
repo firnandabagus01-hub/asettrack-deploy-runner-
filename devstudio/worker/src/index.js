@@ -251,8 +251,17 @@ async function handleLogout(request, config, session) {
 }
 
 async function listAuthorizedProjects(request, session, env) {
-  // The feature flag, D1 binding, and two-dimension rate limiter are all opt-in.
-  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  // Fail closed, but record only configuration presence (never values or user data).
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) {
+    console.error("[DevStudio projects diagnostic]", JSON.stringify({
+      stage: "configuration_guard",
+      apiEnabled: env.DEVSTUDIO_API_ENABLED === "true",
+      databaseBound: Boolean(env.DB),
+      rateLimiterBound: Boolean(env.API_RATE_LIMITER)
+    }));
+    return unavailable();
+  }
+  let failureStage = "rate_limit";
   try {
     const ip = request.headers.get("cf-connecting-ip");
     if (!ip || ip.length > 64) return unavailable();
@@ -265,6 +274,7 @@ async function listAuthorizedProjects(request, session, env) {
         return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
       return unavailable();
     }
+    failureStage = "database_query";
     const result = await env.DB.prepare(
       `SELECT p.project_id, p.slug, p.display_name, p.status, m.role
        FROM projects p
@@ -280,7 +290,13 @@ async function listAuthorizedProjects(request, session, env) {
       display_name: row.display_name,
       role: row.role
     })) });
-  } catch {
+  } catch (error) {
+    console.error("[DevStudio projects diagnostic]", JSON.stringify({
+      stage: failureStage,
+      errorName: typeof error?.name === "string" ? error.name.slice(0, 40) : "Error",
+      errorCode: typeof error?.message === "string" && /^[a-zA-Z0-9_:-]{1,100}$/.test(error.message)
+        ? error.message : "unclassified_error"
+    }));
     return unavailable();
   }
 }

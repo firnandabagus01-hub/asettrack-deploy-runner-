@@ -26,7 +26,9 @@ def main():
         assert auth["simple"]["limit"] == 10
         assert auth["simple"]["period"] == 60
     production = tomllib.loads(CONFIGS[0].read_text(encoding="utf-8"))
-    assert production.get("vars", {}).get("DEVSTUDIO_API_ENABLED", "false") != "true"
+    assert production.get("vars", {}).get("DEVSTUDIO_API_ENABLED") == "true"
+    example = tomllib.loads(CONFIGS[1].read_text(encoding="utf-8"))
+    assert example.get("vars", {}).get("DEVSTUDIO_API_ENABLED", "false") != "true"
     d1 = production.get("d1_databases", [])
     assert len(d1) == 1 and d1[0]["binding"] == "DB"
     assert d1[0]["database_name"] == "palapa-devstudio-meta"
@@ -40,7 +42,7 @@ def main():
     assert 'key: "build-request:uid:"' in worker
     assert 'key: "build-request:ip:"' in worker
     print("PASS: API and dedicated authentication rate-limit bindings are configured consistently")
-    print("PASS: API feature flag remains disabled until explicit activation")
+    print("PASS: production API feature flag is explicitly enabled; example remains fail-closed")
     print("PASS: user and IP rate-limit keys are wired in the Worker")
     print("DEVSTUDIO_RATE_LIMITER_CONFIG=PASS")
 

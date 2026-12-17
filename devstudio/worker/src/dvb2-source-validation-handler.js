@@ -114,10 +114,19 @@ export async function handleDvb2SourceBundleValidation({
       stored.bytes.fill(0);
     }
   } catch (error) {
-    // Never return provider details, passphrase-related data, or source content.
-    const reason = typeof error?.message === "string" &&
+    // Internal diagnostic only: never log passphrase, credentials, object bytes, or source content.
+    const errorCode = typeof error?.message === "string" &&
       /^(?:dvb2|b2_inspector)_[a-z0-9_]+$/.test(error.message)
-      ? error.message : "source_bundle_validation_" + failureStage + "_failed";
+      ? error.message : "unclassified_error";
+    console.error("[DevStudio source validation diagnostic]", JSON.stringify({
+      stage: failureStage,
+      errorName: typeof error?.name === "string" ? error.name.slice(0, 40) : "Error",
+      errorCode,
+      rayId: request.headers.get("cf-ray") || null
+    }));
+    // Preserve the existing safe client response contract.
+    const reason = errorCode !== "unclassified_error"
+      ? errorCode : "source_bundle_validation_" + failureStage + "_failed";
     return json(reason === "dvb2_authentication_failed" ? 422 : 503, { error: reason });
   }
 }

@@ -4,6 +4,52 @@ import { webcrypto } from "node:crypto";
 import { createB2PrivateSourceVault } from "../src/b2-private-source-vault.js";
 
 globalThis.crypto ??= webcrypto;
+if (typeof crypto.DigestStream !== "function") {
+  Object.defineProperty(crypto, "DigestStream", {
+    configurable: true,
+    value: class extends WritableStream {
+      constructor() {
+        let resolveDigest;
+        const digest = new Promise(resolve => { resolveDigest = resolve; });
+        const chunks = [];
+        super({
+          write(chunk) { chunks.push(new Uint8Array(chunk)); },
+          async close() {
+            const length = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+            const all = new Uint8Array(length);
+            let offset = 0;
+            for (const chunk of chunks) { all.set(chunk, offset); offset += chunk.byteLength; }
+            resolveDigest(await crypto.subtle.digest("SHA-256", all));
+          }
+        });
+        this.digest = digest;
+      }
+    }
+  });
+}
+if (typeof crypto.DigestStream !== "function") {
+  Object.defineProperty(crypto, "DigestStream", {
+    configurable: true,
+    value: class extends WritableStream {
+      constructor() {
+        let resolveDigest;
+        const digest = new Promise(resolve => { resolveDigest = resolve; });
+        const chunks = [];
+        super({
+          write(chunk) { chunks.push(new Uint8Array(chunk)); },
+          async close() {
+            const length = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+            const all = new Uint8Array(length);
+            let offset = 0;
+            for (const chunk of chunks) { all.set(chunk, offset); offset += chunk.byteLength; }
+            resolveDigest(await crypto.subtle.digest("SHA-256", all));
+          }
+        });
+        this.digest = digest;
+      }
+    }
+  });
+}
 const bytes = value => new TextEncoder().encode(value);
 async function digest(value) {
   const hash = await crypto.subtle.digest("SHA-256", value);
@@ -198,3 +244,16 @@ test("B2 private artifact vault accepts the Android APK media type with exact re
   assert.equal(result.readbackVerified, true);
   assert.equal(result.storedBytes, provider.archive.byteLength);
 });
+
+test("B2 source prefix inspection hashes through DigestStream and returns no object bytes", async () => {
+  const provider = fakeProvider();
+  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
+  const result = await vault.inspectPrefix({ maximumObjects: 10, maximumTotalBytes: 1024 });
+  assert.equal(result.objectCount, 1);
+  assert.equal(result.totalBytes, provider.archive.byteLength);
+  assert.equal(result.objects[0].sha256, await digest(provider.archive));
+  assert.equal(result.objects[0].signatureHex, Array.from(provider.archive.subarray(0, 4), b => b.toString(16).padStart(2, "0")).join(""));
+  assert.equal("bytes" in result.objects[0], false);
+  assert.equal(provider.calls.filter(call => call.url.startsWith("https://f004.backblazeb2.com/b2api/v4/b2_download_file_by_id")).length, 1);
+});
+

@@ -236,9 +236,16 @@ export async function handleB2SourceFile({ request, env, session,
       containerSha256: baseline?.container_sha256 || EXPECTED_SHA256,
       appliedDeltas: deltaChain.length, jsxAnalysis });
   } catch (error) {
-    const code = typeof error?.message === "string" &&
+    const recognizedCode = typeof error?.message === "string" &&
       /^(?:source_file|source_delta|b2_workspace|b2_inspector|dvb2)_[a-z0-9_]+$/.test(error.message)
-      ? error.message : "source_file_read_failed_" + diagnosticStage;
+      ? error.message : null;
+    // During the immutable B2 read, expose only a coarse transport class.
+    // Never log provider response bodies, headers, URLs, or exception messages.
+    const readFailureClass = error?.name === "AbortError" || error?.name === "TimeoutError"
+      ? "timeout" : error?.name === "TypeError" ? "transport" : "unexpected";
+    const code = recognizedCode || (diagnosticStage === "b2_object_read"
+      ? "b2_inspector_read_" + readFailureClass
+      : "source_file_read_failed_" + diagnosticStage);
     console.error("[DevStudio source file diagnostic]", JSON.stringify({ errorCode: code }));
     if (code === "source_file_integrity_failed") return json(422, { error: code });
     if (code === "source_file_not_text") return json(415, { error: code });

@@ -14,6 +14,7 @@ import { handleSourceVaultInspection } from "./source-vault-inspection-handler.j
 import { handleDvb2SourceBundleValidation } from "./dvb2-source-validation-handler.js";
 import { handleB2SourceTree } from "./b2-source-tree-handler.js";
 import { handleB2SourceFile } from "./b2-source-file-handler.js";
+import { handleB2SourceRevisionRegistration } from "./b2-source-revision-registration-handler.js";
 import { handleB2WorkspaceProbe } from "./b2-workspace-probe-handler.js";
 import { handleRestoreRequest } from "./restore-request-handler.js";
 import { handleCodeChangeRequest } from "./code-change-handler.js";
@@ -730,6 +731,8 @@ export default {
       return handleSourceVaultInspection({ request, env, session });
     if (url.pathname === "/api/v1/admin/source-vault/validate-bundle")
       return handleDvb2SourceBundleValidation({ request, env, session });
+    if (url.pathname === "/api/v1/admin/source-vault/register-revisions")
+      return handleB2SourceRevisionRegistration({ request, env, session });
     if (url.pathname === "/api/v1/admin/source-vault/tree")
       return handleB2SourceTree({ request, env, session });
     if (url.pathname === "/api/v1/admin/source-vault/file")

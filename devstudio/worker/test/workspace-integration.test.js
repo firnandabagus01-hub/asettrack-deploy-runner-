@@ -62,6 +62,12 @@ test("Security Center renders only authenticated coarse readiness labels",()=>{
   assert.match(app,/Status live belum tersedia/);
 });
 
+test("Backup & Restore exposes the current encrypted B2 snapshot without overwriting the stale Dropbox copy",()=>{
+  assert.ok(app.includes("/api/v1/admin/source-vault/download"));
+  assert.ok(app.includes("CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc"));
+  assert.ok(app.includes("Dropbox STALE"));
+  assert.ok(app.includes("7.731.064 byte"));
+});
 test("approved patches create immutable B2 delta revisions and remain build-locked",()=>{
   assert.ok(app.includes("/apply"));
   assert.ok(app.includes("Terapkan sebagai revisi baru"));

@@ -1,0 +1,110 @@
+import { createB2SourceVaultInspector } from "./b2-source-vault-inspector.js";
+import { decryptDvb2SourceBundle } from "./dvb2-source-decrypt.js";
+import { inspectSourceZip } from "./source-zip-safety.js";
+
+const PATH = "/api/v1/admin/source-vault/validate-bundle";
+const OBJECT_NAME = "devstudio/source/CURRENT-source-bundle.enc";
+const EXPECTED_SHA256 = "c08341e11cbeadace23bc69e52919a88c9dd15cda1d1c8d3200a8cf8613fcab7";
+const MAX_CONTAINER_BYTES = 50 * 1024 * 1024;
+const MAX_PLAINTEXT_BYTES = 250 * 1024 * 1024;
+
+function json(status, payload) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer"
+    }
+  });
+}
+
+/**
+ * Admin-only, read-only validation of the one existing encrypted B2 source bundle.
+ * Plaintext and passphrase remain in Worker memory; response contains metadata only.
+ */
+export async function handleDvb2SourceBundleValidation({
+  request, env, session, inspectorFactory = createB2SourceVaultInspector,
+  decrypt = decryptDvb2SourceBundle, inspectZip = inspectSourceZip
+}) {
+  if (!request || !env || !session) return json(503, { error: "service_unavailable" });
+  if (request.method !== "POST") return json(405, { error: "method_not_allowed", allow: "POST" });
+  const url = new URL(request.url);
+  if (url.pathname !== PATH || url.search || url.hash) return json(404, { error: "not_found" });
+  if (session.role !== "admin") return json(403, { error: "forbidden" });
+  if (request.headers.get("origin") !== env.APP_ORIGIN ||
+      request.headers.get("x-csrf-token") !== session.csrf)
+    return json(403, { error: "forbidden" });
+
+  if (env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED !== "true" ||
+      typeof env.B2_SOURCE_BUNDLE_PASSPHRASE !== "string" ||
+      env.B2_SOURCE_BUNDLE_PASSPHRASE.length < 1 ||
+      !env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID ||
+      !env.B2_SOURCE_INSPECTION_APPLICATION_KEY ||
+      !env.B2_SOURCE_EXPECTED_BUCKET_ID || !env.B2_SOURCE_EXPECTED_BUCKET_NAME ||
+      typeof env.API_RATE_LIMITER?.limit !== "function")
+    return json(503, { error: "service_unavailable" });
+
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!ip || ip.length > 64) return json(503, { error: "service_unavailable" });
+  try {
+    const [uidLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "source-vault-validate:uid:" + session.uid }),
+      env.API_RATE_LIMITER.limit({ key: "source-vault-validate:ip:" + ip })
+    ]);
+    if (uidLimit?.success === false || ipLimit?.success === false)
+      return json(429, { error: "rate_limited" });
+    if (!uidLimit?.success || !ipLimit?.success) return json(503, { error: "service_unavailable" });
+
+    const inspector = await inspectorFactory({
+      applicationKeyId: env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID,
+      applicationKey: env.B2_SOURCE_INSPECTION_APPLICATION_KEY,
+      expectedBucketId: env.B2_SOURCE_EXPECTED_BUCKET_ID,
+      expectedBucketName: env.B2_SOURCE_EXPECTED_BUCKET_NAME
+    });
+    const stored = await inspector.readImmutable({
+      objectName: OBJECT_NAME, expectedSha256: EXPECTED_SHA256,
+      maximumBytes: MAX_CONTAINER_BYTES
+    });
+    if (!stored.readbackVerified || stored.sha256 !== EXPECTED_SHA256 ||
+        stored.storedBytes !== 11479816)
+      return json(503, { error: "source_bundle_identity_rejected" });
+
+    let plaintext = null;
+    try {
+      plaintext = await decrypt({
+        containerBytes: stored.bytes,
+        passphrase: env.B2_SOURCE_BUNDLE_PASSPHRASE,
+        maximumContainerBytes: MAX_CONTAINER_BYTES,
+        maximumPlaintextBytes: MAX_PLAINTEXT_BYTES
+      });
+      const archive = inspectZip(plaintext);
+      if (!archive?.ok) return json(422, {
+        error: "source_archive_rejected", reason: archive?.reason || "archive_validation_failed"
+      });
+      return json(200, {
+        validated: true,
+        readOnly: true,
+        sourceOfTruth: "backblaze-b2",
+        objectName: OBJECT_NAME,
+        storedBytes: stored.storedBytes,
+        containerSha256: EXPECTED_SHA256,
+        decrypted: true,
+        archiveFormat: "ZIP",
+        archiveEntries: archive.value.entryCount,
+        uncompressedBytes: archive.value.uncompressedBytes,
+        sourceBytesReturned: false,
+        buildEligible: false
+      });
+    } finally {
+      plaintext?.fill(0);
+      stored.bytes.fill(0);
+    }
+  } catch (error) {
+    // Never return provider details, passphrase-related data, or source content.
+    const reason = typeof error?.message === "string" &&
+      /^dvb2_[a-z0-9_]+$/.test(error.message) ? error.message : "source_bundle_validation_failed";
+    return json(reason === "dvb2_authentication_failed" ? 422 : 503, { error: reason });
+  }
+}

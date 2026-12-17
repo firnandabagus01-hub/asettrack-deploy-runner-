@@ -20,6 +20,7 @@ import { handleB2WorkspaceProbe } from "./b2-workspace-probe-handler.js";
 import { handleRestoreRequest } from "./restore-request-handler.js";
 import { handleApprovedPatchApply } from "./approved-patch-apply-handler.js";
 import { handleCodeChangeRequest } from "./code-change-handler.js";
+import { handleReadonlyMcpRequest } from "./readonly-mcp-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
@@ -705,6 +706,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/health")
       return json({ service: "palapa-devstudio-api", status: "locked" });
     if (!config || url.origin !== config.origin || !env.ASSETS) return unavailable();
+    if (url.pathname === "/mcp") return handleReadonlyMcpRequest({ request, env });
     if (request.method === "GET" && url.pathname === "/login") return handleLogin(request, env, config);
     if (request.method === "POST" && url.pathname === "/session") {
       try { return await createSession(request, config); } catch { return unavailable(); }

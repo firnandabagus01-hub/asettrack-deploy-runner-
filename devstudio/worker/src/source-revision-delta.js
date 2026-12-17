@@ -21,7 +21,7 @@ export async function loadSourceRevisionDeltaChain({ db, env, projectId, project
   let current = revisionId;
   let vault = suppliedVault;
   let totalBytes = 0;
-  for (let depth = 0; depth < MAX_DELTAS; depth++) {
+  for (let depth = 0; depth <= MAX_DELTAS; depth++) {
     if (seen.has(current)) throw new Error("source_delta_cycle_rejected");
     seen.add(current);
     const row = await db.prepare(
@@ -30,6 +30,7 @@ export async function loadSourceRevisionDeltaChain({ db, env, projectId, project
       "WHERE d.project_id=? AND d.revision_id=? AND p.slug=? LIMIT 1"
     ).bind(projectId, current, projectSlug).first();
     if (!row) return chain.reverse();
+    if (depth === MAX_DELTAS) throw new Error("source_delta_chain_depth_limit");
     if (!vault) {
       if (!env.B2_WORKSPACE_KEY_ID || !env.B2_WORKSPACE_APPLICATION_KEY ||
           !env.B2_SOURCE_EXPECTED_BUCKET_ID || !env.B2_SOURCE_EXPECTED_BUCKET_NAME)
@@ -66,7 +67,7 @@ export async function loadSourceRevisionDeltaChain({ db, env, projectId, project
     } finally { stored.bytes.fill(0); }
     current = row.base_revision_id;
   }
-  throw new Error("source_delta_chain_depth_limit");
+  return chain.reverse();
 }
 
 export function applySourceDeltaToFile(baseContent, path, patches) {

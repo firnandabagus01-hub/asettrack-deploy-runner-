@@ -98,11 +98,6 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
   const rate = await rateLimit(request, env, action);
   if (rate === "limited") return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
   if (rate !== true) return unavailable();
-  const email = String(env.DEVSTUDIO_OWNER_EMAIL || "").trim();
-  if (!/^[^\s@]{1,128}@[^\s@]{1,190}\.[A-Za-z]{2,}$/.test(email)) {
-    authServiceDiagnostic("owner_email_secret_missing_or_invalid");
-    return unavailable();
-  }
   if (!config.apiKey) {
     authServiceDiagnostic("firebase_api_key_missing");
     return unavailable();
@@ -110,7 +105,16 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
   const parsed = await readBody(request);
   if (parsed.response) return parsed.response;
   const body = parsed.body;
-  if (body.username !== "palapa") return unauthorized();
+  const isOwner = body.username === "palapa";
+  const email = isOwner
+    ? String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase()
+    : typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+  if (!/^[^\s@]{1,128}@[^\s@]{1,190}\.[A-Za-z]{2,}$/.test(email)) {
+    authServiceDiagnostic(isOwner ? "owner_email_secret_missing_or_invalid" : "login_identity_invalid");
+    return unavailable();
+  }
+  // Only the owner may use owner-specific account-management operations.
+  if ((action === "password-reset" || action === "change-email") && !isOwner) return unauthorized();
 
   if (action === "password-reset") {
     if (Object.keys(body).some(key => key !== "username")) return json({ error: "invalid_request" }, 400);
@@ -138,9 +142,9 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
     });
     return unavailable();
   }
-  if (typeof firebaseUser.email === "string" &&
-      firebaseUser.email.trim().toLowerCase() !== email.toLowerCase()) {
-    authServiceDiagnostic("firebase_owner_identity_email_mismatch");
+  if (typeof firebaseUser.email !== "string" ||
+      firebaseUser.email.trim().toLowerCase() !== email) {
+    authServiceDiagnostic("firebase_login_identity_email_mismatch");
     return unauthorized();
   }
 

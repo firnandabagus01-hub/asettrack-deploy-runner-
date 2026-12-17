@@ -18,13 +18,13 @@ function sourceProjectForPath(path){
 function sourceRevisionQueryForPath(path){
   const project=sourceProjectForPath(path);
   if(!project)return "";
-  const revision=(workspaceState.revisions.get(project.slug)||[]).find(item=>item.verified===true||item.source_validated===true);
+  const revision=(workspaceState.revisions.get(project.slug)||[]).find(item=>item.source_validated===true);
   if(!revision)return "";
   return "&project_slug="+encodeURIComponent(project.slug)+"&revision_id="+encodeURIComponent(revision.revision_id);
 }
 function sourceRevisionQueryForProject(project){
   if(!project)return "";
-  const revision=(workspaceState.revisions.get(project.slug)||[]).find(item=>item.verified===true||item.source_validated===true);
+  const revision=(workspaceState.revisions.get(project.slug)||[]).find(item=>item.source_validated===true);
   return revision?"?project_slug="+encodeURIComponent(project.slug)+"&revision_id="+encodeURIComponent(revision.revision_id):"";
 }
 function simpleLineDiff(before,after){

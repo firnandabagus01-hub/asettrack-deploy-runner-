@@ -22,7 +22,15 @@ async function cryptoOperation(label, operation) {
     return await operation();
   } catch (cause) {
     const error = new Error(`dvb2_crypto_${label}_failed`);
-    error.name = typeof cause?.name === "string" ? cause.name : "CryptoError";
+    error.name = typeof cause?.name === "string" ? cause.name.slice(0, 40) : "CryptoError";
+    // Preserve only a bounded, normalized error token. Never retain arbitrary exception
+    // messages, stack traces, inputs, key material, or source bytes.
+    const causeMessage = typeof cause?.message === "string" ? cause.message : "";
+    error.causeCode = causeMessage
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 96) || "no_message";
     throw error;
   }
 }

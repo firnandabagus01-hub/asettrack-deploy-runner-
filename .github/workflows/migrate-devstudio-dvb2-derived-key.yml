@@ -78,8 +78,9 @@ jobs:
             const allowed = auth.apiInfo?.storageApi?.allowed;
             if (!Array.isArray(allowed?.capabilities) || !allowed.capabilities.includes("listFiles") ||
                 !allowed.capabilities.includes("readFiles") ||
-                !allowed.buckets?.some(b => b.id === bucketId && b.name === bucketName) ||
-                (allowed.namePrefix && !objectName.startsWith(allowed.namePrefix))) fail();
+                !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
+                allowed.buckets[0]?.id !== bucketId || allowed.buckets[0]?.name !== bucketName ||
+                allowed.namePrefix !== "devstudio/source/") fail();
             const listResponse = await fetch(auth.apiInfo.storageApi.apiUrl + "/b2api/v4/b2_list_file_names", {
               method: "POST", headers: { authorization: auth.authorizationToken, "content-type": "application/json" },
               body: JSON.stringify({ bucketId, prefix: objectName, startFileName: objectName, maxFileCount: 10 })

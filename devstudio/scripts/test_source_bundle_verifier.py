@@ -215,15 +215,15 @@ class SourceBundleVerifierTests(unittest.TestCase):
             archive.writestr("WEBSITE/02_WORKING/package-lock.json", json.dumps({
                 "name": "asettrack", "lockfileVersion": 3, "packages": {"": {}}
             }))
-            archive.writestr("WEBSITE/02_WORKING/src/App.jsx", "\\n".join(COLUMNS))
+            archive.writestr("WEBSITE/02_WORKING/src/App.jsx", "\n".join(COLUMNS))
             archive.writestr("ANDROID/04_PRODUCTION_WORK/settings.gradle.kts", 'rootProject.name = "AsetTrack"')
             archive.writestr("ANDROID/04_PRODUCTION_WORK/app/build.gradle.kts",
                 'android { defaultConfig { applicationId = "com.palapa.toserba.group" } }')
-            archive.writestr("ANDROID/04_PRODUCTION_WORK/gradlew", "#!/bin/sh\\nexit 0\\n")
+            archive.writestr("ANDROID/04_PRODUCTION_WORK/gradlew", "#!/bin/sh\nexit 0\n")
             archive.writestr("ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.jar", b"synthetic")
             archive.writestr("ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.properties",
-                "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\\n" +
-                "distributionSha256Sum=" + "a" * 64 + "\\n")
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n" +
+                "distributionSha256Sum=" + "a" * 64 + "\n")
 
         website_workspace = self.root / "website-workspace"
         source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="website")

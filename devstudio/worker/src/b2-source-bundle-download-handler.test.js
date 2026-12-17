@@ -5,7 +5,6 @@ import { handleB2SourceBundleDownload } from "./b2-source-bundle-download-handle
 
 globalThis.crypto ??= webcrypto;
 const bytes = new Uint8Array([1, 2, 3, 4, 5]);
-const sha = "74f81fe167d99b4cb41d6d0ccda82278caee9f3e2f7e9d7f7a4f2c2e6c8a1b5f";
 async function actualSha(value) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", value)),
     b => b.toString(16).padStart(2, "0")).join("");

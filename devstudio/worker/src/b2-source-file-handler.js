@@ -219,6 +219,8 @@ export async function handleB2SourceFile({ request, env, session,
       /^(?:source_file|source_delta|b2_workspace|dvb2)_[a-z0-9_]+$/.test(error.message)
       ? error.message : "source_file_read_failed";
     console.error("[DevStudio source file diagnostic]", JSON.stringify({ errorCode: code }));
+    if (code === "source_file_integrity_failed") return json(422, { error: code });
+    if (code === "source_file_not_text") return json(415, { error: code });
     return json(503, { error: code });
   } finally {
     plaintext?.fill(0);

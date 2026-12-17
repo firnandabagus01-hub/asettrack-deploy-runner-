@@ -161,7 +161,7 @@ async function validateB2SourceBundle(){
       const messages={
         401:"Sesi admin tidak valid. Login ulang lalu coba lagi.",
         403:"Ditolak: periksa role admin dan sesi/CSRF.",
-        422:data.error==="dvb2_authentication_failed"?"Passphrase B2 tidak cocok atau autentikasi bundle gagal.":data.error==="source_archive_rejected"?"Arsip ditolak pemeriksaan keamanan: "+String(data.reason||"alasan tidak tersedia")+(data.rejectedComponent?" (komponen: "+String(data.rejectedComponent).slice(0,120)+")":" [nama komponen belum tersedia]"):"Validasi gagal: "+String(data.error||"422"),
+        422:data.error==="dvb2_authentication_failed"?"Passphrase B2 tidak cocok atau autentikasi bundle gagal.":data.error==="source_archive_rejected"?"Arsip ditolak pemeriksaan keamanan: "+String(data.reason||"alasan tidak tersedia")+"\\n"+(Array.isArray(data.excludedCandidates)&&data.excludedCandidates.length?"Kandidat pengecualian ("+String(data.excludedCandidateCount||data.excludedCandidates.length)+"):\\n"+data.excludedCandidates.map(item=>"- "+String(item.path||"?")+" ["+String(item.category||"review_required")+"]").join("\\n")+(data.excludedCandidatesTruncated?"\\n…daftar dibatasi 100 entri":""):(data.rejectedComponent?"Komponen: "+String(data.rejectedComponent).slice(0,120):"Nama komponen belum tersedia")):"Validasi gagal: "+String(data.error||"422"),
         429:"Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
         503:"Validasi gagal ("+String(data.error||"service_unavailable")+"). Source tidak diubah."
       };

@@ -141,6 +141,26 @@ test("ZIP inspection rejects corrupt central directories and truncated/non-ZIP a
   assert.equal(inspectSourceZip(valid).reason, "archive_central_directory_invalid");
 });
 
+
+test("ZIP intake rejects secret files, local machine config, generated state, and backup debris", () => {
+  const rejected = [
+    ".env.local",
+    "website/.env.production",
+    "android/local.properties",
+    "website/.npmrc",
+    "website/.wrangler/state.json",
+    "website/_backups/snapshot.zip",
+    "website/backups/old.zip",
+    "website/src/App.jsx.bak",
+    "website/config.old"
+  ];
+  for (const name of rejected) {
+    const result = inspectSourceZip(makeZip([{ name, data: "synthetic-only" }]));
+    assert.equal(result.ok, false, name);
+    assert.equal(result.reason, "archive_sensitive_or_generated_content", name);
+  }
+});
+
 test("source intake rejects oversized and malformed request headers", async () => {
   const { headers } = await fixture();
   const wrongType = new Headers(headers); wrongType.set("content-type", "application/octet-stream");

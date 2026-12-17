@@ -46,6 +46,10 @@ export async function loadSourceRevisionDeltaChain({ db, env, projectId, project
       objectName: row.patch_object_key, expectedSha256: row.patch_sha256,
       maximumBytes: MAX_PATCH_BYTES
     });
+    if (stored.readbackVerified !== true || stored.sha256 !== row.patch_sha256) {
+      stored.bytes?.fill(0);
+      throw new Error("source_delta_patch_readback_failed");
+    }
     totalBytes += stored.bytes.byteLength;
     if (totalBytes > MAX_TOTAL_PATCH_BYTES) {
       stored.bytes.fill(0);

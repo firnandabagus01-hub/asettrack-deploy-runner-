@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS source_revision_deltas (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   FOREIGN KEY(project_id, revision_id) REFERENCES revisions(project_id, revision_id),
   FOREIGN KEY(project_id, base_revision_id) REFERENCES revisions(project_id, revision_id),
-  UNIQUE(project_id, revision_id)
+  UNIQUE(project_id, revision_id),
+  UNIQUE(project_id, base_revision_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_source_revision_deltas_base

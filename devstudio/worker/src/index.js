@@ -470,7 +470,7 @@ async function createProjectJob(request, session, env, config, slug) {
     const audited = Number(results?.[1]?.meta?.changes ?? 0);
     if (inserted !== 1 || audited !== 1) return json({ error: "project_revision_not_found" }, 404);
     return json({ job: { job_id: jobId, revision_id: body.revision_id, target: body.target,
-      environment: body.environment, status: "queued" }, dispatch: "disabled_pending_private_source_vault" }, 202);
+      environment: body.environment, status: "queued" }, dispatch: "disabled_pending_runner_verifier" }, 202);
   } catch {
     return unavailable();
   }

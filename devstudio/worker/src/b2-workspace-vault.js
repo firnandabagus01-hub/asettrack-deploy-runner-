@@ -138,7 +138,7 @@ export async function createB2WorkspaceVault({
         throw new Error("b2_workspace_upload_url_invalid");
       const uploadUrl = new URL(upload.uploadUrl);
       if (uploadUrl.protocol !== "https:" ||
-          !/^pod-[0-9]+(?:-[0-9]+)?\.backblazeb2\.com$/i.test(uploadUrl.hostname) ||
+          !/^pod-[0-9]+(?:-[0-9]+-[0-9]+)?\.backblaze(?:b2)?\.com$/i.test(uploadUrl.hostname) ||
           uploadUrl.username || uploadUrl.password || uploadUrl.search || uploadUrl.hash)
         throw new Error("b2_workspace_upload_url_rejected");
 

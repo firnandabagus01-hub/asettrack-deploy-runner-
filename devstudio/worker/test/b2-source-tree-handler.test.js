@@ -87,7 +87,7 @@ test("B2 source tree overlays approved delta revisions for the selected project"
       container_sha256: "0".repeat(64), container_bytes: 7731064, archive_sha256: archiveSha };
   }}; }};
   const response = await handleB2SourceTree({
-    request("asettrack-android", "delta-1"), env({ DB }), session: SESSION,
+    request: request("asettrack-android", "delta-1"), env: env({ DB }), session: SESSION,
     inspectorFactory: async () => ({ readImmutable: async args => ({
       objectName: args.objectName, storedBytes: 7731064,
       sha256: args.expectedSha256, readbackVerified: true, bytes: new Uint8Array(CONTAINER)

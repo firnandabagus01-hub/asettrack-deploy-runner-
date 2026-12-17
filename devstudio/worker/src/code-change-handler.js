@@ -184,9 +184,9 @@ async function handleReview({ request, env, session, slug, changeId }) {
 export async function handleCodeChangeRequest({ request, env, session,
   vaultFactory = createB2WorkspaceVault }) {
   const url = new URL(request.url);
-  const match = url.pathname.match(/^\/api\/v1\/projects\/([a-z0-9][a-z0-9-]{0,62})\/code-changes(?:\/([a-zA-Z0-9_-]{8,100})\/(review|submit))?$/);
+  const match = url.pathname.match(/^\/api\/v1\/projects\/([a-z0-9][a-z0-9-]{0,62})\/code-changes(?:\/([a-zA-Z0-9_-]{8,100})\/(review|submit|patch))?$/);
   if (!match || url.search || url.hash) return json(404, { error: "not_found" });
-  if (request.method !== "POST") return json(405, { error: "method_not_allowed", allow: "POST" });
+  if (match[2] && match[3] === "patch" && request.method === "GET") return handleReadPatch({ request, env, session, slug: match[1], changeId: match[2], vaultFactory });\n  if (request.method !== "POST") return json(405, { error: "method_not_allowed", allow: "GET, POST" });
   if (!session) return json(401, { error: "unauthorized" });
   if (match[2] && match[3] === "review") return handleReview({ request, env, session, slug: match[1], changeId: match[2] });
   if (match[2] && match[3] === "submit") return handleSubmitForReview({ request, env, session, slug: match[1], changeId: match[2] });

@@ -15,6 +15,7 @@ import { handleDvb2SourceBundleValidation } from "./dvb2-source-validation-handl
 import { handleB2SourceTree } from "./b2-source-tree-handler.js";
 import { handleB2SourceFile } from "./b2-source-file-handler.js";
 import { handleB2WorkspaceProbe } from "./b2-workspace-probe-handler.js";
+import { handleRestoreRequest } from "./restore-request-handler.js";
 import { handleCodeChangeRequest } from "./code-change-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
@@ -751,6 +752,8 @@ export default {
     }
     if ((request.method === "POST" || (request.method === "GET" && url.pathname.endsWith("/patch"))) && url.pathname.startsWith("/api/v1/projects/") && url.pathname.includes("/code-changes"))
       return handleCodeChangeRequest({ request, env, session });
+    if (url.pathname.startsWith("/api/v1/projects/") && url.pathname.includes("/restore-requests"))
+      return handleRestoreRequest({ request, env, session });
     const codeChangesMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/code-changes$/);
     if (codeChangesMatch) {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });

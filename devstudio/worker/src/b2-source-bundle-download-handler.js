@@ -1,4 +1,5 @@
 import { createB2SourceVaultInspector } from "./b2-source-vault-inspector.js";
+import { sha256Hex } from "./source-intake-contract.js";
 
 const OBJECT_NAME = "devstudio/source/CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
 const EXPECTED_SHA256 = "0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772";
@@ -13,7 +14,9 @@ function json(status, payload) {
   }});
 }
 export async function handleB2SourceBundleDownload({ request, env, session,
-  inspectorFactory = createB2SourceVaultInspector }) {
+  inspectorFactory = createB2SourceVaultInspector,
+  snapshot = { objectName: OBJECT_NAME, expectedSha256: EXPECTED_SHA256,
+    expectedBytes: EXPECTED_BYTES, filename: FILENAME } }) {
   if (!request || !env || !session) return json(503, { error: "service_unavailable" });
   const url = new URL(request.url);
   if (request.method !== "GET") return json(405, { error: "method_not_allowed", allow: "GET" });
@@ -41,20 +44,21 @@ export async function handleB2SourceBundleDownload({ request, env, session,
       expectedBucketName: env.B2_SOURCE_EXPECTED_BUCKET_NAME
     });
     stored = await inspector.readImmutable({
-      objectName: OBJECT_NAME, expectedSha256: EXPECTED_SHA256, maximumBytes: MAX_BYTES
+      objectName: snapshot.objectName, expectedSha256: snapshot.expectedSha256, maximumBytes: MAX_BYTES
     });
-    if (stored.readbackVerified !== true || stored.sha256 !== EXPECTED_SHA256 ||
-        stored.storedBytes !== EXPECTED_BYTES || stored.bytes.byteLength !== EXPECTED_BYTES)
+    if (stored.readbackVerified !== true || stored.sha256 !== snapshot.expectedSha256 ||
+        stored.storedBytes !== snapshot.expectedBytes || stored.bytes.byteLength !== snapshot.expectedBytes ||
+        await sha256Hex(stored.bytes) !== snapshot.expectedSha256)
       return json(503, { error: "source_bundle_download_integrity_failed" });
     const body = new Uint8Array(stored.bytes);
     const headers = {
       "content-type": "application/octet-stream",
-      "content-disposition": 'attachment; filename="' + FILENAME + '"',
+      "content-disposition": 'attachment; filename="' + snapshot.filename + '"',
       "content-length": String(body.byteLength),
       "cache-control": "private, no-store, max-age=0",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
-      "x-checksum-sha256": EXPECTED_SHA256
+      "x-checksum-sha256": snapshot.expectedSha256
     };
     stored.bytes.fill(0);
     stored = null;

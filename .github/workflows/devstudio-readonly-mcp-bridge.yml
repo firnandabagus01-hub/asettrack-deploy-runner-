@@ -151,6 +151,27 @@ jobs:
               ? { archiveEntries: payload.archiveEntries, paths: payload.paths }
               : { path: payload.path, bytes: payload.bytes, content: payload.content, ...(payload.jsxAnalysis ? { jsxAnalysis: payload.jsxAnalysis } : {}) })
           };
+          // Emit only bounded structural JSX metadata; never emit source text here.
+          if (operation === "read_file" && payload.jsxAnalysis && typeof payload.jsxAnalysis === "object") {
+            const analysis = payload.jsxAnalysis;
+            console.log("DEVSTUDIO_READONLY_MCP_JSX_ANALYSIS " + JSON.stringify({
+              path: payload.path,
+              language: analysis.language,
+              bytes: analysis.bytes,
+              lineCount: analysis.lineCount,
+              componentDeclarations: analysis.componentDeclarations,
+              imports: analysis.imports,
+              exports: analysis.exports,
+              hooks: analysis.hooks,
+              jsxTags: analysis.jsxTags,
+              tagOccurrences: analysis.tagOccurrences,
+              openingTagOccurrences: analysis.openingTagOccurrences,
+              closingTagOccurrences: analysis.closingTagOccurrences,
+              selfClosingTagOccurrences: analysis.selfClosingTagOccurrences,
+              note: analysis.note
+            }));
+          }
+
           // Compress validated JSON before writing it to Actions logs.
           const serialized = JSON.stringify(output);
           const raw = Buffer.from(serialized, "utf8");

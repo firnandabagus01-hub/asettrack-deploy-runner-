@@ -2,11 +2,27 @@ const MAX_ENTRIES = 5000;
 const MAX_UNCOMPRESSED_BYTES = 250 * 1024 * 1024;
 const MAX_ENTRY_BYTES = 50 * 1024 * 1024;
 const MAX_COMPRESSION_RATIO = 100;
+const FORBIDDEN_DIRS = new Set([
+  ".git", ".wrangler", "_backups", "backups", "backup",
+  "node_modules", ".gradle", "build", "dist", "coverage"
+]);
+const SECRET_FILES = new Set([
+  "local.properties", ".npmrc", "credentials.json",
+  "keystore.properties", "service-account.json", "firebase-adminsdk.json"
+]);
 const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
 const LOCAL_SIGNATURE = 0x04034b50;
 
 const reject = reason => ({ ok: false, reason: "archive_" + reason });
+
+function sensitiveOrGeneratedName(name) {
+  return name.split("/").some(part => {
+    const value = part.toLowerCase();
+    return FORBIDDEN_DIRS.has(value) || value.startsWith(".env") ||
+      SECRET_FILES.has(value) || /\.(?:bak|backup|old|orig)$/i.test(value);
+  });
+}
 
 function safeName(raw) {
   if (!raw || raw.includes("\\") || raw.startsWith("/") || /^[A-Za-z]:/.test(raw) ||
@@ -83,6 +99,7 @@ export function inspectSourceZip(bytes) {
     try { name = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength)); }
     catch { return reject("filename_encoding_invalid"); }
     if (!safeName(name)) return reject("unsafe_path");
+    if (sensitiveOrGeneratedName(name)) return reject("sensitive_or_generated_content");
     const key = name.normalize("NFC").toLocaleLowerCase("en-US");
     if (names.has(key)) return reject("duplicate_path");
     names.add(key);

@@ -291,6 +291,50 @@ function renderWorkspaceData(){
   const revisionRows=filterRows(allRevisions).map(revision=>({title:revision.project_name+" · Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" · Source SHA-256: "+revision.source_sha256+" · Manifest: "+revision.manifest_sha256+" · "+dateLabel(revision.created_at)}));
   const changeRows=filterRows(allChanges).map(change=>({title:change.project_name+" · Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
   appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi atau permintaan perubahan yang terdaftar. Source B2 sudah tervalidasi; file tree read-only tersedia, sedangkan editor isi file dan patch menunggu jalur baca per-file.");
+  const reviewQueue=element("section","review-queue");
+  reviewQueue.append(element("h3","","Antrean review patch"));
+  const pendingChanges=filterRows(allChanges).filter(change=>change.status==="submitted");
+  if(!pendingChanges.length)reviewQueue.append(element("p","live-empty","Tidak ada patch yang menunggu review."));
+  for(const change of pendingChanges){
+    const card=element("article","live-row");
+    card.append(element("b","","Perubahan "+change.change_id+" · "+change.project_name));
+    card.append(element("span","","Revisi dasar: "+change.base_revision_id+" · Pemohon: "+change.requested_by));
+    const inspect=element("button","button-secondary","Buka patch dan diff metadata");inspect.type="button";
+    const detail=element("div","review-detail");
+    inspect.addEventListener("click",async()=>{
+      inspect.disabled=true;inspect.textContent="Memuat patch…";detail.replaceChildren();
+      try{
+        const result=await apiGet("/api/v1/projects/"+encodeURIComponent(change.project_slug)+"/code-changes/"+encodeURIComponent(change.change_id)+"/patch");
+        for(const file of result.patch.files||[]){
+          const manifest=(result.files||[]).find(item=>item.file_path===file.path)||{};
+          const fileCard=element("article","review-file");
+          fileCard.append(element("b","",file.operation.toUpperCase()+" · "+file.path));
+          fileCard.append(element("small","", "Sebelum SHA-256: "+(manifest.before_sha256||"—")+" · Sesudah SHA-256: "+(manifest.after_sha256||"—")));
+          const content=element("pre","",file.content===null?"[File akan dihapus]":String(file.content||""));
+          fileCard.append(content);detail.append(fileCard);
+        }
+        if(change.requested_by!==session?.uid && ["admin","reviewer"].includes(session?.role)){
+          const reason=element("textarea","build-control");reason.rows=3;reason.maxLength=1000;reason.placeholder="Alasan keputusan review (wajib)…";
+          const actions=element("div","live-controls");
+          for(const [decision,label] of [["approved","Setujui patch"],["rejected","Tolak patch"]]){
+            const button=element("button",decision==="approved"?"button-primary":"button-secondary",label);button.type="button";
+            button.addEventListener("click",async()=>{
+              if(reason.value.trim().length<3){toast("Isi alasan review minimal 3 karakter.");return}
+              button.disabled=true;
+              try{await apiPost("/api/v1/projects/"+encodeURIComponent(change.project_slug)+"/code-changes/"+encodeURIComponent(change.change_id)+"/review",{decision,reason:reason.value.trim()});toast("Keputusan review tercatat.");await loadWorkspaceData()}
+              catch(error){toast("Review gagal: "+apiFailureMessage(error));button.disabled=false}
+            });
+            actions.append(button);
+          }
+          detail.append(reason,actions);
+        }else detail.append(element("p","live-empty","Keputusan hanya dapat diberikan reviewer independen; pemohon tidak dapat menyetujui patch sendiri."));
+      }catch(error){detail.append(element("p","live-empty","Patch belum dapat dibaca: "+apiFailureMessage(error)))}
+      finally{inspect.disabled=false;inspect.textContent="Muat ulang patch"}
+    });
+    card.append(inspect,detail);reviewQueue.append(card);
+  }
+  codePanel.append(reviewQueue);
+
   if(session?.role==="admin"){
     const sourceTree=element("section","source-tree");
     const treeButton=element("button","button-secondary","Muat struktur source dari B2");

@@ -133,11 +133,6 @@ async function handleSubmit({ request, env, session, slug, vaultFactory = create
       ...manifest.map(file => env.DB.prepare(
         "INSERT INTO code_change_files (change_id,file_path,operation,before_sha256,after_sha256) VALUES (?,?,?,?,?)"
       ).bind(changeId, file.path, file.operation, file.before_sha256, file.after_sha256)),
-      env.DB.prepare(
-        "INSERT INTO audit_events (event_id,project_id,actor_id,action,resource_type,resource_id,details_json) " +
-        "VALUES (?,?,?,'code.change.created','code_change',?,?)"
-      ).bind(crypto.randomUUID(), project.project_id, session.uid, changeId,
-        JSON.stringify({ base_revision_id: body.base_revision_id, patch_sha256: patchSha, diff_sha256: diffSha, file_count: manifest.length }))
     ];
     await env.DB.batch(statements);
     return json(201, { change: { change_id: changeId, base_revision_id: body.base_revision_id,

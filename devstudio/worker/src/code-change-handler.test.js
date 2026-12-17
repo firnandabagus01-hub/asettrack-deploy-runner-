@@ -18,9 +18,11 @@ function environment() {
         async first() {
           if (this.sql.includes("SELECT p.project_id")) return { project_id: "project-1", role: "admin" };
           if (this.sql.includes("SELECT r.revision_id")) return { revision_id: "rev-1" };
+          if (this.sql.includes("SELECT c.patch_object_key")) return { patch_object_key: "devstudio/workspace/patches/change.json", patch_sha256: "b".repeat(64), base_revision_id: "rev-1", status: "submitted", requested_by: "other-user" };
           return null;
         },
-        async run() { return { meta: { changes: 1 } }; }
+        async run() { return { meta: { changes: 1 } }; },
+        async all() { return { results: [{ file_path: "WEBSITE/02_WORKING/src/app.js", operation: "modify", before_sha256: "a".repeat(64), after_sha256: "c".repeat(64) }] }; }
       };
     },
     async batch(items) { statements.push(...items); return items.map(() => ({ meta: { changes: 1 } })); }
@@ -80,4 +82,23 @@ test("rejects unsafe source paths before writing to B2", async () => {
   });
   assert.equal(response.status, 400);
   assert.equal(writes, 0);
+});
+
+test("reads a SHA-verified patch for an authorized project member", async () => {
+  const env = environment();
+  const patch = { format: "palapa-code-patch-v1", change_id: "change_12345678",
+    project_slug: "asettrack-website", base_revision_id: "rev-1",
+    files: [{ path: "WEBSITE/02_WORKING/src/app.js", operation: "modify", content: "new source" }] };
+  const response = await handleCodeChangeRequest({
+    request: request("/api/v1/projects/asettrack-website/code-changes/change_12345678/patch", undefined, "GET"),
+    env, session,
+    vaultFactory: async () => ({ readImmutable: async input => {
+      assert.equal(input.objectName, "devstudio/workspace/patches/change.json");
+      return { bytes: new TextEncoder().encode(JSON.stringify(patch)), readbackVerified: true };
+    }})
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.patch.files[0].content, "new source");
+  assert.equal(body.files[0].before_sha256, "a".repeat(64));
 });

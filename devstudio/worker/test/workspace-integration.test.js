@@ -65,7 +65,7 @@ test("Security Center renders only authenticated coarse readiness labels",()=>{
 test("B2 source registrations enable Code Studio edits without making builds eligible",()=>{
   assert.ok(app.includes("/api/v1/admin/source-vault/register-revisions"));
   assert.match(app,/source_validated/);
-  assert.match(app,/build_eligible:false/);
+  assert.match(app,/Build tetap terkunci/);
   assert.match(app,/B2 SOURCE VALIDATED · BUILD LOCKED/);
   assert.ok(app.includes("/restore-requests"));
 });

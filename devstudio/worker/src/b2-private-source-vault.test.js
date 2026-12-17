@@ -159,3 +159,35 @@ test("reuses existing immutable B2 object using contentLength without uploading"
   assert.equal(result.readbackVerified, true);
   assert.equal(result.reusedExisting, true);
 });
+
+test("inspects existing prefix objects read-only and reports hash plus container signature", async () => {
+  const objectName = "devstudio/source/existing/encrypted-source.bin";
+  const bytes = new Uint8Array([0x41, 0x54, 0x42, 0x31, 1, 2, 3, 4]);
+  const vault = await createB2PrivateSourceVault({
+    applicationKeyId: "test-key-id",
+    applicationKey: "test-key",
+    expectedBucketId: bucketId,
+    expectedBucketName: bucketName,
+    fetchImpl: b2ReadFetch({ objectName, bytes })
+  });
+  const result = await vault.inspectPrefix({ maximumObjects: 2, maximumTotalBytes: 1024 });
+  assert.equal(result.objectCount, 1);
+  assert.equal(result.totalBytes, bytes.byteLength);
+  assert.equal(result.objects[0].objectName, objectName);
+  assert.equal(result.objects[0].sha256, sha256(bytes));
+  assert.equal(result.objects[0].formatHint, "ATB1_ENCRYPTED_CONTAINER");
+  assert.equal(result.objects[0].decrypted, false);
+  assert.equal("bytes" in result.objects[0], false);
+});
+
+test("rejects source inspection limits outside strict bounds", async () => {
+  const vault = await createB2PrivateSourceVault({
+    applicationKeyId: "test-key-id",
+    applicationKey: "test-key",
+    expectedBucketId: bucketId,
+    expectedBucketName: bucketName,
+    fetchImpl: async () => authResponse()
+  });
+  await assert.rejects(vault.inspectPrefix({ maximumObjects: 11 }), /b2_source_inspection_limits_rejected/);
+});
+

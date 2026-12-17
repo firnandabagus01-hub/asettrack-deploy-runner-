@@ -19,11 +19,12 @@ const reject = reason => ({ ok: false, reason: "archive_" + reason });
 function sensitiveOrGeneratedName(name) {
   for (const part of name.split("/")) {
     const value = part.toLowerCase();
-    if (FORBIDDEN_DIRS.has(value) || value.startsWith(".env") ||
-        SECRET_FILES.has(value) || /\.(?:bak|backup|old|orig)$/i.test(value)) {
-      // Return only the offending path component, never file contents.
-      return part.slice(0, 120);
-    }
+    if (FORBIDDEN_DIRS.has(value))
+      return { component: part.slice(0, 120), category: "generated_or_dependency_directory" };
+    if (value.startsWith(".env") || SECRET_FILES.has(value))
+      return { component: part.slice(0, 120), category: "secret_or_machine_local_configuration" };
+    if (/\.(?:bak|backup|old|orig)$/i.test(value))
+      return { component: part.slice(0, 120), category: "backup_or_temporary_file" };
   }
   return null;
 }
@@ -76,7 +77,7 @@ export function inspectSourceZip(bytes) {
   const names = new Set();
   const ranges = [];
   let cursor = centralOffset;
-  let totalUncompressed = 0;
+  let totalUncompressed = 0;\n  const excludedCandidates = [];\n  let excludedCandidateCount = 0;
 
   for (let index = 0; index < totalEntries; index++) {
     if (cursor + 46 > eocd || view.getUint32(cursor, true) !== CENTRAL_SIGNATURE)
@@ -103,11 +104,15 @@ export function inspectSourceZip(bytes) {
     try { name = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength)); }
     catch { return reject("filename_encoding_invalid"); }
     if (!safeName(name)) return reject("unsafe_path");
-    const rejectedComponent = sensitiveOrGeneratedName(name);
-    if (rejectedComponent) return {
-      ...reject("sensitive_or_generated_content"),
-      rejectedComponent
-    };
+    const finding = sensitiveOrGeneratedName(name);
+    if (finding) {
+      excludedCandidateCount++;
+      if (excludedCandidates.length < 100) excludedCandidates.push(Object.freeze({
+        path: name.slice(0, 512),
+        component: finding.component,
+        category: finding.category
+      }));
+    }
     const key = name.normalize("NFC").toLocaleLowerCase("en-US");
     if (names.has(key)) return reject("duplicate_path");
     names.add(key);
@@ -150,6 +155,13 @@ export function inspectSourceZip(bytes) {
   for (let i = 1; i < ranges.length; i++) {
     if (ranges[i][0] < ranges[i - 1][1]) return reject("overlapping_entries");
   }
+  if (excludedCandidateCount > 0) return {
+    ...reject("sensitive_or_generated_content"),
+    rejectedComponent: excludedCandidates[0].component,
+    excludedCandidates: Object.freeze(excludedCandidates),
+    excludedCandidateCount,
+    excludedCandidatesTruncated: excludedCandidateCount > excludedCandidates.length
+  };
   return { ok: true, value: Object.freeze({
     entryCount: totalEntries, uncompressedBytes: totalUncompressed
   }) };

@@ -12,14 +12,14 @@ function validPath(path) {
     (path.startsWith("ANDROID/04_PRODUCTION_WORK/") || path.startsWith("WEBSITE/02_WORKING/")) &&
     PATH_EXT.test(path) && !DENIED.test(path);
 }
-export async function loadSourceRevisionDeltaChain({ db, env, projectId, projectSlug, revisionId,
+export async function loadSourceRevisionDeltaChain({ db, env, projectId, projectSlug, revisionId, vault: suppliedVault = null,
   vaultFactory = createB2WorkspaceVault }) {
   if (!db || !env || !projectId || !projectSlug || !revisionId)
     throw new Error("source_delta_context_invalid");
   const chain = [];
   const seen = new Set();
   let current = revisionId;
-  let vault = null;
+  let vault = suppliedVault;
   let totalBytes = 0;
   for (let depth = 0; depth < MAX_DELTAS; depth++) {
     if (seen.has(current)) throw new Error("source_delta_cycle_rejected");

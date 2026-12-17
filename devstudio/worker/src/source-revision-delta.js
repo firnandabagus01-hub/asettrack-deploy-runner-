@@ -62,10 +62,13 @@ export async function loadSourceRevisionDeltaChain({ db, env, projectId, project
           patch.project_slug !== projectSlug || !Array.isArray(patch.files) ||
           patch.files.length !== row.file_count || patch.files.length > 50)
         throw new Error("source_delta_identity_rejected");
+      const patchPaths = new Set();
       for (const file of patch.files) {
-        if (!file || !validPath(file.path) || !["create", "modify", "delete"].includes(file.operation) ||
+        if (!file || !validPath(file.path) || patchPaths.has(file.path) ||
+            !["create", "modify", "delete"].includes(file.operation) ||
             (file.operation === "delete" ? file.content !== null : typeof file.content !== "string"))
           throw new Error("source_delta_file_rejected");
+        patchPaths.add(file.path);
       }
       chain.push({ revisionId: current, baseRevisionId: row.base_revision_id, patch });
     } finally { stored.bytes.fill(0); }

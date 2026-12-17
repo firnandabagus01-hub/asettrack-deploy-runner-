@@ -78,9 +78,10 @@ export async function createB2SourceVaultInspector({
   const capabilities = allowed?.capabilities;
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
-      !Array.isArray(capabilities) || capabilities.length !== 3 ||
+      !Array.isArray(capabilities) ||
       !capabilities.includes("listFiles") || !capabilities.includes("readFiles") ||
-      !capabilities.includes("writeFiles") || capabilities.includes("deleteFiles") ||
+      capabilities.some(capability => !["listFiles", "readFiles", "writeFiles"].includes(capability)) ||
+      capabilities.includes("deleteFiles") ||
       !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId || allowed.buckets[0]?.name !== expectedBucketName ||
       allowed.namePrefix !== "devstudio/source/")

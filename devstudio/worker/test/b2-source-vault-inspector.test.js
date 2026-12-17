@@ -59,12 +59,24 @@ test("scoped inspector fully reads and hashes immutable B2 objects using only li
   assert.equal(reads[1].headers.range, undefined);
 });
 
+test("scoped inspector accepts least-privilege read-only keys and optional writeFiles without delete", async () => {
+  for (const capabilities of [
+    ["listFiles", "readFiles"],
+    ["listFiles", "readFiles", "writeFiles"]
+  ]) {
+    const p = provider(capabilities);
+    const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
+    assert.deepEqual(inspector.capabilities, ["listFiles", "readFiles"]);
+  }
+});
+
 test("scoped inspector rejects delete capability and any unexpected capability set", async () => {
   for (const capabilities of [
     ["listFiles", "readFiles", "deleteFiles"],
     ["listFiles", "readFiles", "writeFiles", "deleteFiles"],
-    ["listFiles", "readFiles"],
-    ["listFiles", "readFiles", "writeFiles", "writeBuckets"]
+    ["listFiles", "readFiles", "writeFiles", "writeBuckets"],
+    ["readFiles", "writeFiles"],
+    ["listFiles"]
   ]) {
     const p = provider(capabilities);
     await assert.rejects(() => createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl }),

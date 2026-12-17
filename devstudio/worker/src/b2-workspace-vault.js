@@ -94,6 +94,15 @@ export async function createB2WorkspaceVault({
   return Object.freeze({
     capabilities: Object.freeze(expectedCaps),
     prefix: PREFIX,
+    async probe() {
+      const listing = await apiJson("b2_list_file_names", {
+        bucketId: expectedBucketId, prefix: PREFIX, maxFileCount: 1
+      });
+      if (!Array.isArray(listing.files) || listing.files.some(file =>
+          typeof file?.fileName !== "string" || !file.fileName.startsWith(PREFIX)))
+        throw new Error("b2_workspace_probe_response_rejected");
+      return Object.freeze({ connected: true, prefixScoped: true });
+    },
     async putImmutable({ changeId, bytes, expectedSha256 }) {
       const id = safeId(changeId);
       if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 ||

@@ -7,6 +7,7 @@ const bucketId = "0123456789abcdef01234567";
 const archive = new TextEncoder().encode("DVB2 synthetic test object");
 const sha1 = bytes => createHash("sha1").update(bytes).digest("hex");
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+
 function provider(capabilities = ["listFiles", "readFiles", "writeFiles"], payload = archive) {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
@@ -22,8 +23,8 @@ function provider(capabilities = ["listFiles", "readFiles", "writeFiles"], paylo
       return Response.json({ files: [{ fileId: "file-id", fileName: "devstudio/source/current.enc",
         contentLength: payload.byteLength, action: "upload" }] });
     if (String(url).startsWith("https://f004.backblazeb2.com/b2api/v4/b2_download_file_by_id")) {
-      const headers = { "content-length": String(archive.byteLength),
-        "x-bz-content-sha1": "a".repeat(40), "x-bz-file-id": "file-id" };
+      const headers = { "content-length": String(payload.byteLength),
+        "x-bz-content-sha1": sha1(payload), "x-bz-file-id": "file-id" };
       if (init.method === "HEAD") return new Response(null, { status: 200, headers });
       return new Response(payload, { status: 200, headers });
     }
@@ -34,23 +35,28 @@ function provider(capabilities = ["listFiles", "readFiles", "writeFiles"], paylo
 const config = { applicationKeyId: "id", applicationKey: "secret",
   expectedBucketId: bucketId, expectedBucketName: "private-source-vault" };
 
-test("scoped inspector fully reads and hashes the immutable object using only list/read APIs", async () => {
-  const p = provider(["listFiles", "readFiles", "writeFiles"]);
+test("scoped inspector fully reads and hashes immutable B2 objects using only list/read APIs", async () => {
+  const p = provider();
   const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
   assert.deepEqual(inspector.capabilities, ["listFiles", "readFiles"]);
   assert.equal("putImmutable" in inspector, false);
   assert.equal("delete" in inspector, false);
   const result = await inspector.inspectPrefix({ maximumObjects: 10, maximumTotalBytes: 1024 });
+  const object = result.objects[0];
   assert.equal(result.objectCount, 1);
-  assert.equal(result.objects[0].signatureHex, "41544231");
-  assert.equal(result.objects[0].formatHint, "ATB1_ENCRYPTED_CONTAINER");
-  assert.equal(result.objects[0].prefixBytesRead, 4);
-  assert.equal(result.objects[0].fullContentHashed, false);
+  assert.equal(object.signatureHex, "44564232");
+  assert.equal(object.formatHint, "DVB2_CONTAINER_NEEDS_FORMAT_SPEC");
+  assert.equal(object.prefixBytesRead, 4);
+  assert.equal(object.fullContentHashed, true);
+  assert.equal(object.sha256, sha256(archive));
+  assert.equal(object.providerSha1, sha1(archive));
+  assert.equal(object.providerSha1Verified, true);
+  assert.equal(object.decrypted, false);
   assert.equal(p.calls.some(call => call.method === "POST" &&
     call.url.includes("b2_get_upload_url")), false);
   const reads = p.calls.filter(call => call.url.includes("b2_download_file_by_id"));
   assert.deepEqual(reads.map(call => call.method), ["HEAD", "GET"]);
-  assert.equal(reads[1].headers.range, "bytes=0-3");
+  assert.equal(reads[1].headers.range, undefined);
 });
 
 test("scoped inspector rejects delete capability and any unexpected capability set", async () => {
@@ -66,18 +72,17 @@ test("scoped inspector rejects delete capability and any unexpected capability s
   }
 });
 
-test("scoped inspector rejects unscoped bucket and invalid limits", async () => {
-  const p = provider(["listFiles", "readFiles", "writeFiles"]);
+test("scoped inspector rejects invalid limits", async () => {
+  const p = provider();
   const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
   await assert.rejects(() => inspector.inspectPrefix({ maximumObjects: 11 }),
     /b2_inspector_limits_rejected/);
 });
 
 test("scoped inspector rejects provider SHA-1 mismatch after full bounded read", async () => {
-  const p = provider(["listFiles", "readFiles", "writeFiles"]);
-  const originalFetch = p.fetchImpl;
+  const p = provider();
   const fetchImpl = async (url, init = {}) => {
-    const response = await originalFetch(url, init);
+    const response = await p.fetchImpl(url, init);
     if (String(url).startsWith("https://f004.backblazeb2.com/") && init.method === "HEAD") {
       const headers = new Headers(response.headers);
       headers.set("x-bz-content-sha1", "b".repeat(40));

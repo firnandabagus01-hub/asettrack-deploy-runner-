@@ -197,6 +197,17 @@ jobs:
                 } else {
                   console.log("DEVSTUDIO_BATCH_TARGETED_EXCERPTS_SUPPRESSED " + f.path);
                 }
+                if (f.path.endsWith("/App.jsx")) {
+                  const queueRange = lines.slice(790, 985).join("\n");
+                  const rangeSensitive = /PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\s*[:=]/i.test(queueRange);
+                  if (!rangeSensitive) {
+                    console.log("DEVSTUDIO_QUEUE_PROCESSOR_RANGE_BEGIN");
+                    console.log(queueRange);
+                    console.log("DEVSTUDIO_QUEUE_PROCESSOR_RANGE_END");
+                  } else {
+                    console.log("DEVSTUDIO_QUEUE_PROCESSOR_RANGE_SUPPRESSED");
+                  }
+                }
               }
             }
           }

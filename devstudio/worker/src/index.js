@@ -25,7 +25,7 @@ const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const VALID_ROLES = new Set(["viewer", "operator", "reviewer", "production_approver", "admin"]);
+const VALID_ROLES = new Set(["viewer", "operator", "reviewer", "production_approver", "admin", "tester_readonly"]);
 let jwksCache = null;
 let jwksExpiresAt = 0;
 

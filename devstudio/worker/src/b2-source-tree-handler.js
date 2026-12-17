@@ -62,7 +62,7 @@ function listSafeZipPaths(bytes) {
   return paths;
 }
 
-/** Admin-only path metadata view, including approved immutable patch overlays. */
+/** Admin and dedicated read-only tester path metadata view. */
 export async function handleB2SourceTree({ request, env, session,
   inspectorFactory = createB2SourceVaultInspector, decrypt = decryptDvb2SourceBundle,
   inspectZip = inspectSourceZip, loadDeltaChain = loadSourceRevisionDeltaChain }) {
@@ -74,7 +74,9 @@ export async function handleB2SourceTree({ request, env, session,
       [...url.searchParams.keys()].some(key => !allowedKeys.includes(key)) ||
       url.searchParams.getAll("project_slug").length > 1 ||
       url.searchParams.getAll("revision_id").length > 1) return json(404, { error: "not_found" });
-  if (session.role !== "admin") return json(403, { error: "forbidden" });
+  if (!["admin", "tester_readonly"].includes(session.role)) return json(403, { error: "forbidden" });
+  if (session.role === "tester_readonly" && (url.searchParams.has("project_slug") || url.searchParams.has("revision_id")))
+    return json(403, { error: "forbidden" });
   const projectSlug = url.searchParams.get("project_slug");
   const revisionId = url.searchParams.get("revision_id");
   if (Boolean(projectSlug) !== Boolean(revisionId) ||

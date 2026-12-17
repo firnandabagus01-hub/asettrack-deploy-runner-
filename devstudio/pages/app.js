@@ -163,7 +163,7 @@ async function validateB2SourceBundle(){
         403:"Ditolak: periksa role admin dan sesi/CSRF.",
         422:data.error==="dvb2_authentication_failed"?"Passphrase B2 tidak cocok atau autentikasi bundle gagal.":data.error==="source_archive_rejected"?"Arsip ditolak pemeriksaan keamanan: "+String(data.reason||"alasan tidak tersedia"):"Validasi gagal: "+String(data.error||"422"),
         429:"Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
-        503:"Validasi terkunci atau konfigurasi/akses B2 belum lengkap. Source tidak diubah."
+        503:"Validasi gagal ("+String(data.error||"service_unavailable")+"). Source tidak diubah."
       };
       throw Error(messages[response.status]||("Validasi gagal: "+String(data.error||response.status)));
     }

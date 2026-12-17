@@ -71,7 +71,7 @@ test("DVB2 validation remains disabled until the owner enables its feature flag"
     session: SESSION
   });
   assert.equal(response.status, 503);
-  assert.deepEqual(await response.json(), { error: "service_unavailable" });
+  assert.deepEqual(await response.json(), { error: "source_validation_feature_disabled" });
 });
 
 test("DVB2 validation rejects non-admin and invalid source archives", async () => {

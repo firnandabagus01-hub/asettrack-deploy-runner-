@@ -37,25 +37,33 @@ export async function handleDvb2SourceBundleValidation({
       request.headers.get("x-csrf-token") !== session.csrf)
     return json(403, { error: "forbidden" });
 
-  if (env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED !== "true" ||
-      typeof env.B2_SOURCE_BUNDLE_PASSPHRASE !== "string" ||
-      env.B2_SOURCE_BUNDLE_PASSPHRASE.length < 1 ||
-      !env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID ||
-      !env.B2_SOURCE_INSPECTION_APPLICATION_KEY ||
-      !env.B2_SOURCE_EXPECTED_BUCKET_ID || !env.B2_SOURCE_EXPECTED_BUCKET_NAME ||
-      typeof env.API_RATE_LIMITER?.limit !== "function")
-    return json(503, { error: "service_unavailable" });
+  if (env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED !== "true")
+    return json(503, { error: "source_validation_feature_disabled" });
+  if (typeof env.B2_SOURCE_BUNDLE_PASSPHRASE !== "string" || !env.B2_SOURCE_BUNDLE_PASSPHRASE.length)
+    return json(503, { error: "source_passphrase_secret_missing" });
+  if (!env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID || !env.B2_SOURCE_INSPECTION_APPLICATION_KEY)
+    return json(503, { error: "b2_inspection_credentials_missing" });
+  if (!env.B2_SOURCE_EXPECTED_BUCKET_ID || !env.B2_SOURCE_EXPECTED_BUCKET_NAME)
+    return json(503, { error: "b2_bucket_identity_missing" });
+  if (typeof env.API_RATE_LIMITER?.limit !== "function")
+    return json(503, { error: "source_validation_rate_limiter_unavailable" });
 
   const ip = request.headers.get("cf-connecting-ip");
-  if (!ip || ip.length > 64) return json(503, { error: "service_unavailable" });
+  if (!ip || ip.length > 64) return json(503, { error: "source_validation_client_ip_unavailable" });
   try {
-    const [uidLimit, ipLimit] = await Promise.all([
-      env.API_RATE_LIMITER.limit({ key: "source-vault-validate:uid:" + session.uid }),
-      env.API_RATE_LIMITER.limit({ key: "source-vault-validate:ip:" + ip })
-    ]);
+    let uidLimit, ipLimit;
+    try {
+      [uidLimit, ipLimit] = await Promise.all([
+        env.API_RATE_LIMITER.limit({ key: "source-vault-validate:uid:" + session.uid }),
+        env.API_RATE_LIMITER.limit({ key: "source-vault-validate:ip:" + ip })
+      ]);
+    } catch {
+      return json(503, { error: "source_validation_rate_limiter_failed" });
+    }
     if (uidLimit?.success === false || ipLimit?.success === false)
       return json(429, { error: "rate_limited" });
-    if (!uidLimit?.success || !ipLimit?.success) return json(503, { error: "service_unavailable" });
+    if (!uidLimit?.success || !ipLimit?.success)
+      return json(503, { error: "source_validation_rate_limiter_unavailable" });
 
     const inspector = await inspectorFactory({
       applicationKeyId: env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID,
@@ -104,7 +112,8 @@ export async function handleDvb2SourceBundleValidation({
   } catch (error) {
     // Never return provider details, passphrase-related data, or source content.
     const reason = typeof error?.message === "string" &&
-      /^dvb2_[a-z0-9_]+$/.test(error.message) ? error.message : "source_bundle_validation_failed";
+      /^(?:dvb2|b2_inspector)_[a-z0-9_]+$/.test(error.message)
+      ? error.message : "source_bundle_validation_provider_unavailable";
     return json(reason === "dvb2_authentication_failed" ? 422 : 503, { error: reason });
   }
 }

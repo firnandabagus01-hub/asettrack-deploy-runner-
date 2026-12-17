@@ -42,10 +42,7 @@ jobs:
 
           const token = process.env.MCP_TOKEN || "";
           const endpoint = process.env.MCP_ENDPOINT;
-          const requestDir = "requests";
-          const manifests = fs.readdirSync(requestDir)
-            .filter(name => /^[a-z0-9_-]{1,48}\\.json$/.test(name))
-            .map(name => requestDir + "/" + name);
+          const manifests = ["requests/inspect-website-data-flow-final.json"];
           if (token.length < 32 || token.length > 512) throw new Error("missing_or_invalid_readonly_token");
           if (manifests.length !== 1) throw new Error("exactly_one_request_manifest_required");
           const request = JSON.parse(fs.readFileSync(manifests[0], "utf8"));
@@ -148,5 +145,14 @@ jobs:
             console.log("DEVSTUDIO_BATCH_FILE " + JSON.stringify({
               path: f.path, bytes: f.bytes, jsxAnalysis: f.jsxAnalysis || null
             }));
+            const preview = f.content.slice(0, 64000);
+            const looksSensitive = /PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\s*[:=]/i.test(preview);
+            if (!looksSensitive) {
+              console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_BEGIN " + f.path);
+              console.log(preview);
+              console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_END " + f.path);
+            } else {
+              console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_SUPPRESSED " + f.path);
+            }
           }
           NODE

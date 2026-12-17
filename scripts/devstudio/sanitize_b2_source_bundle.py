@@ -71,7 +71,7 @@ def encrypt(data,p,salt):
  # A fresh random IV is generated for every sanitized ciphertext; the original object is never rewritten.
  if not isinstance(salt,bytes) or len(salt)!=16:die("Invalid source KDF salt.")
  iv=secrets.token_bytes(16);k=derive(p,salt);q=padding.PKCS7(128).padder();pd=q.update(data)+q.finalize()
- e=Cipher(algorithms.AES(k[:32]),modes.CBC(iv),backend=default_backend()).encryptor();body=MAGIC+s+iv+e.update(pd)+e.finalize()
+ e=Cipher(algorithms.AES(k[:32]),modes.CBC(iv),backend=default_backend()).encryptor();body=MAGIC+salt+iv+e.update(pd)+e.finalize()
  return body+hmac.new(k[32:],body,hashlib.sha256).digest()
 def main():
  p=os.environ.get("B2_SOURCE_BUNDLE_PASSPHRASE","")

@@ -34,8 +34,10 @@ function makeZip(name = "ANDROID/README.md") {
   zip.set(local, 0); zip.set(central, local.length); zip.set(end, local.length + central.length);
   return zip;
 }
-function request() {
-  return new Request("https://devstudio.example/api/v1/admin/source-vault/tree", {
+function request(projectSlug = null, revisionId = null) {
+  const query = projectSlug && revisionId
+    ? "?project_slug=" + encodeURIComponent(projectSlug) + "&revision_id=" + encodeURIComponent(revisionId) : "";
+  return new Request("https://devstudio.example/api/v1/admin/source-vault/tree" + query, {
     headers: { "cf-connecting-ip": "192.0.2.10" }
   });
 }
@@ -71,6 +73,28 @@ test("admin B2 source tree returns only safe path metadata", async () => {
   assert.equal(Object.hasOwn(body, "contents"), false);
 });
 
+test("B2 source tree overlays approved delta revisions for the selected project", async () => {
+  const DB = { prepare(sql) { return { bind() { return this; }, async first() {
+    return { project_id: "project-android", slug: "asettrack-android" };
+  }}; }};
+  const response = await handleB2SourceTree({
+    request("asettrack-android", "delta-1"), env({ DB }), session: SESSION,
+    inspectorFactory: async () => ({ readImmutable: async args => ({
+      objectName: args.objectName, storedBytes: 7731064,
+      sha256: args.expectedSha256, readbackVerified: true, bytes: new Uint8Array(CONTAINER)
+    }) }),
+    decrypt: async () => makeZip(),
+    inspectZip: () => ({ ok: true, value: { entryCount: 1, uncompressedBytes: 0 } }),
+    loadDeltaChain: async () => [{ patch: { files: [
+      { path: "ANDROID/New.kt", operation: "create", content: "new file" }
+    ]}}]
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.ok(body.paths.includes("ANDROID/New.kt"));
+  assert.equal(body.revisionId, "delta-1");
+  assert.equal(body.appliedDeltas, 1);
+});
 test("B2 source tree is admin-only and rate-limited", async () => {
   const denied = await handleB2SourceTree({
     request: request(), env: env(), session: { ...SESSION, role: "operator" }

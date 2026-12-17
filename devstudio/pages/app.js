@@ -27,6 +27,17 @@ function sourceRevisionQueryForProject(project){
   const revision=(workspaceState.revisions.get(project.slug)||[]).find(item=>item.verified===true||item.source_validated===true);
   return revision?"?project_slug="+encodeURIComponent(project.slug)+"&revision_id="+encodeURIComponent(revision.revision_id):"";
 }
+function simpleLineDiff(before,after){
+  const oldLines=String(before??"").split("\n"),newLines=String(after??"").split("\n");
+  let prefix=0;while(prefix<oldLines.length&&prefix<newLines.length&&oldLines[prefix]===newLines[prefix])prefix++;
+  let suffix=0;while(suffix<oldLines.length-prefix&&suffix<newLines.length-prefix&&oldLines[oldLines.length-1-suffix]===newLines[newLines.length-1-suffix])suffix++;
+  return [
+    ...oldLines.slice(0,prefix).map(line=>"  "+line),
+    ...oldLines.slice(prefix,oldLines.length-suffix).map(line=>"- "+line),
+    ...newLines.slice(prefix,newLines.length-suffix).map(line=>"+ "+line),
+    ...oldLines.slice(oldLines.length-suffix).map(line=>"  "+line)
+  ].join("\n");
+}
 function workspacePanel(view,title,description){
   const section=document.querySelector('[data-view="'+view+'"]');if(!section)return null;
   let panel=section.querySelector('[data-live-panel]');
@@ -363,8 +374,21 @@ function renderWorkspaceData(){
           const fileCard=element("article","review-file");
           fileCard.append(element("b","",file.operation.toUpperCase()+" · "+file.path));
           fileCard.append(element("small","", "Sebelum SHA-256: "+(manifest.before_sha256||"—")+" · Sesudah SHA-256: "+(manifest.after_sha256||"—")));
-          const content=element("pre","",file.content===null?"[File akan dihapus]":String(file.content||""));
-          fileCard.append(content);detail.append(fileCard);
+          if(session?.role==="admin"){
+            let beforeContent="";
+            if(file.operation!=="create"){
+              try{
+                const base=await apiGet("/api/v1/admin/source-vault/file?path="+encodeURIComponent(file.path)+
+                  "&project_slug="+encodeURIComponent(change.project_slug)+"&revision_id="+encodeURIComponent(change.base_revision_id));
+                beforeContent=base.content;
+              }catch(error){beforeContent="[Konten dasar tidak dapat dibaca: "+apiFailureMessage(error)+"]"}
+            }
+            fileCard.append(element("small","","Diff (baris unchanged / dihapus / ditambahkan)"));
+            fileCard.append(element("pre","",simpleLineDiff(beforeContent,file.content===null?"":String(file.content||""))));
+          }else{
+            fileCard.append(element("pre","",file.content===null?"[File akan dihapus]":String(file.content||"")));
+          }
+          detail.append(fileCard);
         }
         if(change.requested_by!==session?.uid && ["admin","reviewer"].includes(session?.role)){
           const reason=element("textarea","build-control");reason.rows=3;reason.maxLength=1000;reason.placeholder="Alasan keputusan review (wajib)…";

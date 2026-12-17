@@ -7,7 +7,7 @@ async function readBytes(response, maximum) {
   if (!response?.ok) throw new Error("b2_workspace_provider_failed");
   const contentLength = response.headers?.get?.("content-length");
   if (contentLength !== null && contentLength !== undefined) {
-    if (!/^\\d+$/.test(contentLength) || Number(contentLength) > maximum)
+    if (!/^\d+$/.test(contentLength) || Number(contentLength) > maximum)
       throw new Error("b2_workspace_response_too_large");
   }
   if (!response.body?.getReader) throw new Error("b2_workspace_response_body_missing");

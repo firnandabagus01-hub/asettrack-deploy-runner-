@@ -148,7 +148,9 @@ async function loadSecurityStatus(){
 
 async function saveWorkspacePatch(path, beforeContent, afterContent, button) {
   if (afterContent === beforeContent) { toast("Tidak ada perubahan pada file."); return; }
+  const expectedProject = path.startsWith("ANDROID/") ? /android|mobile|group/i : /web|website/i;
   const project = workspaceState.loadedProjects.find(item =>
+    expectedProject.test(item.slug + " " + item.display_name) &&
     (workspaceState.revisions.get(item.slug) || []).some(revision => revision.verified === true));
   if (!project) { toast("Belum ada proyek dengan revisi terverifikasi."); return; }
   const revision = (workspaceState.revisions.get(project.slug) || []).find(item => item.verified === true);
@@ -364,11 +366,11 @@ function renderWorkspaceData(){
                   });
                   const result=await response.json().catch(()=>({}));
                   if(!response.ok)throw Error(result.error||"source_file_read_failed");
-                  const editor=element("textarea","build-control");editor.value=result.content;editor.readOnly=true;
+                  const editor=element("textarea","build-control");editor.value=result.content;editor.readOnly=false;
                   editor.setAttribute("aria-label","Isi file read-only "+file.path);editor.style.minHeight="24rem";editor.style.width="100%";editor.style.fontFamily="monospace";
                   const close=element("button","button-secondary","Tutup editor");close.type="button";
                   close.addEventListener("click",()=>{editor.remove();close.remove()});
-                  row.append(close,editor);
+                  row.append(close,editor);addPatchControls(row,editor,file.path,result.content);
                   treeStatus.textContent="File terbuka read-only · "+file.path+" · "+result.bytes+" byte · SHA-256 bundle cocok.";
                 }catch(error){treeStatus.textContent="Isi file belum dapat dibuka ("+error.message+")."}
                 finally{open.disabled=false;open.textContent="Buka isi"}
@@ -393,7 +395,7 @@ function renderWorkspaceData(){
                 try{
                   const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(path),{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
                   const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error||"source_file_read_failed");
-                  const editor=element("textarea","build-control");editor.value=result.content;editor.readOnly=true;editor.style.minHeight="24rem";editor.style.width="100%";editor.style.fontFamily="monospace";
+                  const editor=element("textarea","build-control");editor.value=result.content;editor.readOnly=false;editor.style.minHeight="24rem";editor.style.width="100%";editor.style.fontFamily="monospace";
                   const close=element("button","button-secondary","Tutup editor");close.type="button";close.addEventListener("click",()=>{editor.remove();close.remove()});
                   row.append(close,editor);addPatchControls(row,editor,path,result.content);treeStatus.textContent="File terbuka read-only · "+path+" · SHA-256 bundle cocok.";
                 }catch(error){treeStatus.textContent="Isi file belum dapat dibuka ("+error.message+")."}

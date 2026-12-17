@@ -4,8 +4,8 @@ import { createB2WorkspaceVault } from "./b2-workspace-vault.js";
 const PREFIX = "/api/v1/projects/";
 const MAX_PATCH_BYTES = 512 * 1024;
 const MAX_FILES = 50;
-const EXT = /\\.(?:kt|kts|java|xml|gradle|pro|md|txt|js|jsx|ts|tsx|css|html|json|mjs|cjs|toml|yml|yaml|svg)$/i;
-const DENIED = /(?:^|\\/)(?:\\.git|\\.wrangler|node_modules|backups?|_BACKUP[^/]*|_DROPBOX_UPLOAD)(?:\\/|$)|(?:^|\\/)(?:\\.env[^/]*|local\\.properties|google-services\\.json|credentials\\.json|service-account\\.json|firebase-adminsdk\\.json|keystore\\.properties|gradle\\.properties|[^/]+\\.(?:bak|backup|old|orig)(?:\\.[^/]*)?)$/i;
+const EXT = /\.(?:kt|kts|java|xml|gradle|pro|md|txt|js|jsx|ts|tsx|css|html|json|mjs|cjs|toml|yml|yaml|svg)$/i;
+const DENIED = /(?:^|\/)(?:\.git|\.wrangler|node_modules|backups?|_BACKUP[^/]*|_DROPBOX_UPLOAD)(?:\/|$)|(?:^|\/)(?:\.env[^/]*|local\.properties|google-services\.json|credentials\.json|service-account\.json|firebase-adminsdk\.json|keystore\.properties|gradle\.properties|[^/]+\.(?:bak|backup|old|orig)(?:\.[^/]*)?)$/i;
 const HEX = /^[a-f0-9]{64}$/;
 const encoder = new TextEncoder();
 
@@ -22,7 +22,7 @@ async function sha256(value) {
 }
 function validPath(path) {
   return typeof path === "string" && path.length <= 512 && !path.startsWith("/") &&
-    !path.includes("\\\\") && !path.split("/").some(p => !p || p === "." || p === "..") &&
+    !path.includes("\\") && !path.split("/").some(p => !p || p === "." || p === "..") &&
     (path.startsWith("ANDROID/04_PRODUCTION_WORK/") || path.startsWith("WEBSITE/02_WORKING/")) &&
     EXT.test(path) && !DENIED.test(path);
 }
@@ -94,7 +94,7 @@ async function handleSubmit({ request, env, session, slug, vaultFactory = create
     if (file.operation !== "create" && !HEX.test(file.before_sha256 || "")) return json(400, { error: "invalid_before_digest" });
     let content = null, after = null;
     if (file.operation !== "delete") {
-      if (typeof file.content !== "string" || file.content.includes("\\u0000")) return json(400, { error: "invalid_file_content" });
+      if (typeof file.content !== "string" || file.content.includes("\u0000")) return json(400, { error: "invalid_file_content" });
       const bytes = encoder.encode(file.content);
       total += bytes.byteLength;
       if (total > MAX_PATCH_BYTES) return json(413, { error: "patch_too_large" });
@@ -184,7 +184,7 @@ async function handleReview({ request, env, session, slug, changeId }) {
 export async function handleCodeChangeRequest({ request, env, session,
   vaultFactory = createB2WorkspaceVault }) {
   const url = new URL(request.url);
-  const match = url.pathname.match(/^\\/api\\/v1\\/projects\\/([a-z0-9][a-z0-9-]{0,62})\\/code-changes(?:\\/([a-zA-Z0-9_-]{8,100})\\/review)?$/);
+  const match = url.pathname.match(/^\/api\/v1\/projects\/([a-z0-9][a-z0-9-]{0,62})\/code-changes(?:\/([a-zA-Z0-9_-]{8,100})\/review)?$/);
   if (!match || url.search || url.hash) return json(404, { error: "not_found" });
   if (request.method !== "POST") return json(405, { error: "method_not_allowed", allow: "POST" });
   if (!session) return json(401, { error: "unauthorized" });

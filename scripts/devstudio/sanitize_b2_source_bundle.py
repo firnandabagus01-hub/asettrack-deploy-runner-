@@ -66,8 +66,11 @@ def clean_zip(data):
  except zipfile.BadZipFile:die("Decrypted content is not a valid ZIP.")
  if not kept or not removed:die("Unexpected sanitized result; refusing upload.")
  return out.getvalue(),kept,removed
-def encrypt(data,p):
- s=secrets.token_bytes(16);iv=secrets.token_bytes(16);k=derive(p,s);q=padding.PKCS7(128).padder();pd=q.update(data)+q.finalize()
+def encrypt(data,p,salt):
+ # Preserve the original DVB2 salt so the already-provisioned Worker derived key remains valid.
+ # A fresh random IV is generated for every sanitized ciphertext; the original object is never rewritten.
+ if not isinstance(salt,bytes) or len(salt)!=16:die("Invalid source KDF salt.")
+ iv=secrets.token_bytes(16);k=derive(p,salt);q=padding.PKCS7(128).padder();pd=q.update(data)+q.finalize()
  e=Cipher(algorithms.AES(k[:32]),modes.CBC(iv),backend=default_backend()).encryptor();body=MAGIC+s+iv+e.update(pd)+e.finalize()
  return body+hmac.new(k[32:],body,hashlib.sha256).digest()
 def main():
@@ -79,7 +82,7 @@ def main():
  if len(fs)!=1 or int(fs[0].get("contentLength",-1))!=SIZE:die("Pinned original object not found exactly once.")
  raw=dl(a,fs[0]["fileId"])
  if len(raw)!=SIZE or hashlib.sha256(raw).hexdigest()!=SHA:die("Original size/SHA256 mismatch.")
- clean,kept,removed=clean_zip(decrypt(raw,p)); enc=encrypt(clean,p)
+ clean,kept,removed=clean_zip(decrypt(raw,p)); enc=encrypt(clean,p,raw[8:24])
  name=PREFIX+"CURRENT-source-bundle-sanitized-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+os.environ["GITHUB_RUN_ID"]+".enc"
  up=post(api+"/b2api/v4/b2_get_upload_url",{"bucketId":BID},{"Authorization":a["authorizationToken"]})
  hdr={"Authorization":up["authorizationToken"],"X-Bz-File-Name":urllib.parse.quote(name,safe="/"),"Content-Type":"application/octet-stream","X-Bz-Content-Sha1":hashlib.sha1(enc).hexdigest(),"Content-Length":str(len(enc))}
@@ -91,7 +94,7 @@ def main():
  plain=decrypt(back,p)
  with zipfile.ZipFile(io.BytesIO(plain)) as z:
   if z.testzip() or z.namelist()!=kept:die("Read-back ZIP integrity/manifest mismatch.")
- report={"sourceObject":SRC,"sourceSha256":SHA,"newObject":name,"newObjectBytes":len(back),"newObjectSha256":hashlib.sha256(back).hexdigest(),"includedFiles":len(kept),"excludedFiles":len(removed),"excluded":removed,"readBack":"PASS","HMAC":"PASS","ZIP":"PASS","originalObjectModified":False}
+ report={"sourceObject":SRC,"sourceSha256":SHA,"newObject":name,"newObjectBytes":len(back),"newObjectSha256":hashlib.sha256(back).hexdigest(),"includedFiles":len(kept),"excludedFiles":len(removed),"excluded":removed,"readBack":"PASS","HMAC":"PASS","ZIP":"PASS","originalObjectModified":False,"kdfSaltPreserved":True,"freshIvGenerated":True}
  with open("sanitization-report.json","w",encoding="utf-8") as f:json.dump(report,f,ensure_ascii=False,indent=2)
  print(json.dumps({k:v for k,v in report.items() if k!="excluded"},indent=2))
 if __name__=="__main__":main()

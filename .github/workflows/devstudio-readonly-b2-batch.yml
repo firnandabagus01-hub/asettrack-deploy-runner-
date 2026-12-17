@@ -145,5 +145,14 @@ jobs:
             console.log("DEVSTUDIO_BATCH_FILE " + JSON.stringify({
               path: f.path, bytes: f.bytes, jsxAnalysis: f.jsxAnalysis || null
             }));
+            const preview = f.content.slice(0, 12000);
+            const looksSensitive = /PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\s*[:=]/i.test(preview);
+            if (!looksSensitive) {
+              console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_BEGIN " + f.path);
+              console.log(preview);
+              console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_END " + f.path);
+            } else {
+              console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_SUPPRESSED " + f.path);
+            }
           }
           NODE

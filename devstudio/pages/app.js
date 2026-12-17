@@ -399,11 +399,14 @@ function renderWorkspaceData(){
       treeStatus.textContent="Worker membaca arsip tervalidasi. Isi file tidak dikirim.";
       treeList.replaceChildren();
       try{
-        const response=await fetch("/api/v1/admin/source-vault/tree",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
+        const selectedProject=workspaceState.loadedProjects.find(project=>project.slug===workspaceState.selectedProject)||null;
+        const treeUrl="/api/v1/admin/source-vault/tree"+sourceRevisionQueryForProject(selectedProject);
+        const response=await fetch(treeUrl,{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
         const data=await response.json().catch(()=>({}));
         if(!response.ok)throw Object.assign(Error(data.error||"source_tree_read_failed"),{status:response.status});
-        treeStatus.textContent="Terhubung · "+data.archiveEntries+" entri · read-only · SHA-256 cocok.";
-        const paths=Array.isArray(data.paths)?data.paths:[];
+        treeStatus.textContent="Terhubung · "+data.archiveEntries+" entri · read-only · "+(data.appliedDeltas||0)+" patch diterapkan · SHA-256 cocok.";
+        let paths=Array.isArray(data.paths)?data.paths:[];
+        if(selectedProject)paths=paths.filter(path=>selectedProject.slug.toLowerCase().includes("android")||selectedProject.slug.toLowerCase().includes("group")?String(path).startsWith("ANDROID/04_PRODUCTION_WORK/"):String(path).startsWith("WEBSITE/02_WORKING/"));
         const root={folders:new Map(),files:[]};
         for(const fullPath of paths){
           const parts=String(fullPath).split("/");
@@ -458,7 +461,7 @@ function renderWorkspaceData(){
               open.addEventListener("click",async()=>{
                 open.disabled=true;open.textContent="Membaca…";
                 try{
-                  const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(file.path),{
+                  const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(file.path)+sourceRevisionQueryForPath(file.path),{
                     credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}
                   });
                   const result=await response.json().catch(()=>({}));
@@ -490,7 +493,7 @@ function renderWorkspaceData(){
               open.addEventListener("click",async()=>{
                 open.disabled=true;
                 try{
-                  const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(path),{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
+                  const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(path)+sourceRevisionQueryForPath(path),{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
                   const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error||"source_file_read_failed");
                   const editor=element("textarea","build-control");editor.value=result.content;editor.readOnly=false;editor.style.minHeight="24rem";editor.style.width="100%";editor.style.fontFamily="monospace";
                   const close=element("button","button-secondary","Tutup editor");close.type="button";close.addEventListener("click",()=>{editor.remove();close.remove()});

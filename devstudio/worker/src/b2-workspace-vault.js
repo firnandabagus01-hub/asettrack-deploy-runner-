@@ -105,7 +105,7 @@ export async function createB2WorkspaceVault({
     },
     async readImmutable({ objectName, expectedSha256, maximumBytes = MAX_BYTES }) {
       if (typeof objectName !== "string" || !objectName.startsWith(PREFIX) ||
-          objectName.length > 512 || objectName.includes("\\\\") ||
+          objectName.length > 512 || objectName.includes("\\") ||
           objectName.split("/").some(part => !part || part === "." || part === "..") ||
           !SHA256.test(expectedSha256 || "") ||
           !Number.isSafeInteger(maximumBytes) || maximumBytes < 1 || maximumBytes > MAX_BYTES)

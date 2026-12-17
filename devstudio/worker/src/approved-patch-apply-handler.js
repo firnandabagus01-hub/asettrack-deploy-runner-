@@ -122,7 +122,8 @@ export async function handleApprovedPatchApply({
     const fileRows = await env.DB.prepare(
       "SELECT file_path,operation,before_sha256,after_sha256 FROM code_change_files WHERE change_id=? ORDER BY file_path"
     ).bind(change.change_id).all();
-    if (!Array.isArray(fileRows?.results) || fileRows.results.length !== patch.files.length)
+    if (!Array.isArray(fileRows?.results) || fileRows.results.length !== patch.files.length ||
+        new Set(patch.files.map(file => file?.path)).size !== patch.files.length)
       return json(422, { error: "approved_patch_manifest_mismatch" });
 
     const inspector = await inspectorFactory({

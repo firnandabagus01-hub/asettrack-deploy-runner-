@@ -749,7 +749,7 @@ export default {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
       return listProjectReleaseCandidates(request, session, env, releaseCandidatesMatch[1]);
     }
-    if (request.method === "POST" && url.pathname.startsWith("/api/v1/projects/") && url.pathname.includes("/code-changes"))
+    if ((request.method === "POST" || (request.method === "GET" && url.pathname.endsWith("/patch"))) && url.pathname.startsWith("/api/v1/projects/") && url.pathname.includes("/code-changes"))
       return handleCodeChangeRequest({ request, env, session });
     const codeChangesMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/code-changes$/);
     if (codeChangesMatch) {

@@ -113,7 +113,7 @@ export async function extractSourceTextFile(bytes, requestedPath) {
     if (extracted.byteLength !== entry.uncompressed || crc32(extracted) !== entry.crc)
       throw new Error("source_file_integrity_failed");
     const content = new TextDecoder("utf-8", { fatal: true }).decode(extracted);
-    if (content.includes("\\u0000")) throw new Error("source_file_not_text");
+    if (content.includes("\u0000")) throw new Error("source_file_not_text");
     return { content, bytes: extracted.byteLength };
   } finally { extracted.fill(0); }
 }

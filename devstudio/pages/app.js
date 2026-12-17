@@ -506,7 +506,7 @@ function renderWorkspaceData(){
   const stagingPanel=workspacePanel("staging","Gerbang Staging","Status berikut adalah batas operasional, bukan klaim staging sudah berjalan.");
   appendRows(stagingPanel,[{title:"Website",detail:"Manual/default-off; menunggu private artifact vault, OIDC, dan synthetic acceptance."},{title:"Android Group",detail:"Offline-only; menunggu dependency capsule dan digest-pinned sandbox image."},{title:"Production",detail:"Terkunci dan tidak dipanggil oleh staging."}],"");
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
-  const backup=workspacePanel("backup","Backup, restore points, dan permintaan pemulihan","Tidak ada operasi upload atau restore yang dijalankan dari dashboard. B2 adalah source utama; permintaan pemulihan hanya melalui persetujuan sampai restore runner terintegrasi.");
+  const backup=workspacePanel("backup","Backup, restore points, dan permintaan pemulihan","Tidak ada operasi upload atau restore yang dijalankan dari dashboard. B2 adalah source utama dan tetap hanya-baca; permintaan pemulihan hanya melalui persetujuan sampai restore runner terintegrasi.");
   addProjectControls(backup);
   const allRestores=loaded.flatMap(project=>(workspaceState.restoreRequests.get(project.slug)||[]).map(item=>({...item,project_slug:project.slug,project_name:projectLabel(project)})));
   const restoreRows=filterRows(allRestores).map(item=>({

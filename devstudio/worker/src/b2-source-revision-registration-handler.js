@@ -259,7 +259,7 @@ export async function handleB2SourceRevisionRegistration({
     });
   } catch (error) {
     const errorCode = typeof error?.message === "string" &&
-      /^b2_workspace_[a-z0-9_]+$/.test(error.message) ? error.message :
+      /^(?:b2_workspace|dvb2|source_revision)_[a-z0-9_]+$/.test(error.message) ? error.message :
       typeof error?.message === "string" && /^source_revision_[a-z0-9_]+$/.test(error.message)
         ? error.message : "source_revision_registration_failed";
     console.error("[DevStudio B2 source registration]", JSON.stringify({ errorCode }));

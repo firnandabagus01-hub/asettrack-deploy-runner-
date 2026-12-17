@@ -87,8 +87,25 @@ function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], p
       return Response.json({ fileId: "4_zSyntheticFileId",
         fileName: requestedObjectName, contentLength: archive.byteLength });
     }
-    if (String(url).startsWith(downloadUrl + "/b2api/v4/b2_download_file_by_id?fileId="))
-      return new Response(corruptReadback ? bytes("altered") : archive);
+    if (String(url).startsWith(downloadUrl + "/b2api/v4/b2_download_file_by_id?fileId=")) {
+      const responseBytes = corruptReadback ? bytes("altered") : archive;
+      const headers = {
+        "content-length": String(responseBytes.byteLength),
+        "x-bz-content-sha1": await (async () => {
+          const hash = await crypto.subtle.digest("SHA-1", responseBytes);
+          return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+        })(),
+        "x-bz-file-id": "4_zSyntheticFileId"
+      };
+      if (init.method === "HEAD") return new Response(null, { status: 200, headers });
+      if (init.headers?.range === "bytes=0-3") {
+        return new Response(responseBytes.slice(0, 4), {
+          status: 206,
+          headers: { ...headers, "content-length": "4", "content-range": `bytes 0-3/${responseBytes.byteLength}` }
+        });
+      }
+      return new Response(responseBytes);
+    }
     throw new Error("unexpected_provider_call");
   };
   return { fetchImpl, calls, archive };
@@ -245,15 +262,24 @@ test("B2 private artifact vault accepts the Android APK media type with exact re
   assert.equal(result.storedBytes, provider.archive.byteLength);
 });
 
-test("B2 source prefix inspection hashes through DigestStream and returns no object bytes", async () => {
+test("B2 source prefix inspection validates provider metadata and reads only four prefix bytes", async () => {
   const provider = fakeProvider();
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });
   const result = await vault.inspectPrefix({ maximumObjects: 10, maximumTotalBytes: 1024 });
   assert.equal(result.objectCount, 1);
   assert.equal(result.totalBytes, provider.archive.byteLength);
-  assert.equal(result.objects[0].sha256, await digest(provider.archive));
+  assert.equal(result.objects[0].providerSha1, await (async () => {
+    const hash = await crypto.subtle.digest("SHA-1", provider.archive);
+    return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+  })());
+  assert.equal(result.objects[0].providerChecksumStatus, "reported_by_backblaze");
+  assert.equal(result.objects[0].prefixBytesRead, 4);
+  assert.equal(result.objects[0].fullContentHashed, false);
   assert.equal(result.objects[0].signatureHex, Array.from(provider.archive.subarray(0, 4), b => b.toString(16).padStart(2, "0")).join(""));
+  assert.equal("sha256" in result.objects[0], false);
   assert.equal("bytes" in result.objects[0], false);
-  assert.equal(provider.calls.filter(call => call.url.startsWith("https://f004.backblazeb2.com/b2api/v4/b2_download_file_by_id")).length, 1);
+  const downloadCalls = provider.calls.filter(call => call.url.startsWith("https://f004.backblazeb2.com/b2api/v4/b2_download_file_by_id"));
+  assert.deepEqual(downloadCalls.map(call => call.method), ["HEAD", "GET"]);
+  assert.equal(downloadCalls[1].headers.range, "bytes=0-3");
 });
 

@@ -14,6 +14,7 @@ import { handleSourceVaultInspection } from "./source-vault-inspection-handler.j
 import { handleDvb2SourceBundleValidation } from "./dvb2-source-validation-handler.js";
 import { handleB2SourceTree } from "./b2-source-tree-handler.js";
 import { handleB2SourceFile } from "./b2-source-file-handler.js";
+import { handleB2WorkspaceProbe } from "./b2-workspace-probe-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
@@ -731,6 +732,8 @@ export default {
       return handleB2SourceTree({ request, env, session });
     if (url.pathname === "/api/v1/admin/source-vault/file")
       return handleB2SourceFile({ request, env, session });
+    if (url.pathname === "/api/v1/admin/workspace-vault/probe")
+      return handleB2WorkspaceProbe({ request, env, session });
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });

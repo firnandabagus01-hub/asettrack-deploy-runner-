@@ -1,0 +1,160 @@
+const AUTH_URL = "https://api.backblazeb2.com/b2api/v4/b2_authorize_account";
+const PREFIX = "devstudio/workspace/";
+const MAX_BYTES = 512 * 1024;
+const SHA256 = /^[a-f0-9]{64}$/;
+
+async function readBytes(response, maximum) {
+  if (!response?.ok) throw new Error("b2_workspace_provider_failed");
+  const declared = Number(response.headers?.get?.("content-length"));
+  if (Number.isFinite(declared) && declared > maximum) throw new Error("b2_workspace_response_too_large");
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > maximum) throw new Error("b2_workspace_response_too_large");
+  return bytes;
+}
+async function readJson(response) {
+  const bytes = await readBytes(response, 1024 * 1024);
+  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  catch { throw new Error("b2_workspace_invalid_json"); }
+}
+async function digest(bytes) {
+  const value = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(value), b => b.toString(16).padStart(2, "0")).join("");
+}
+function apiOrigin(value, pattern) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error("b2_workspace_api_url_invalid"); }
+  if (url.protocol !== "https:" || !pattern.test(url.hostname) || url.port ||
+      url.username || url.password || url.pathname !== "/" || url.search || url.hash)
+    throw new Error("b2_workspace_api_url_rejected");
+  return url.origin;
+}
+function safeId(value) {
+  if (typeof value !== "string" || !/^[a-zA-Z0-9_-]{8,100}$/.test(value))
+    throw new Error("b2_workspace_change_id_invalid");
+  return value;
+}
+
+/**
+ * Least-privilege B2 workspace writer. Requires exactly one bucket and the
+ * devstudio/workspace/ prefix, with exactly list/read/write capabilities.
+ * Exposes immutable create + read-back only; no overwrite, hide, or delete API.
+ */
+export async function createB2WorkspaceVault({
+  applicationKeyId, applicationKey, expectedBucketId, expectedBucketName,
+  fetchImpl = fetch, timeoutMs = 15000
+}) {
+  if (typeof applicationKeyId !== "string" || !applicationKeyId ||
+      typeof applicationKey !== "string" || !applicationKey ||
+      !/^[a-f0-9]{24}$/i.test(expectedBucketId || "") ||
+      typeof expectedBucketName !== "string" ||
+      !/^[A-Za-z0-9._-]{3,100}$/.test(expectedBucketName) ||
+      typeof fetchImpl !== "function" || !Number.isSafeInteger(timeoutMs) ||
+      timeoutMs < 1000 || timeoutMs > 30000)
+    throw new TypeError("b2_workspace_configuration_invalid");
+
+  const authResponse = await fetchImpl(AUTH_URL, {
+    method: "GET",
+    headers: {
+      authorization: "Basic " + btoa(applicationKeyId + ":" + applicationKey),
+      accept: "application/json"
+    },
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const auth = await readJson(authResponse);
+  const storage = auth?.apiInfo?.storageApi;
+  const allowed = storage?.allowed;
+  const caps = allowed?.capabilities;
+  const expectedCaps = ["listFiles", "readFiles", "writeFiles"];
+  if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
+      typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
+      !Array.isArray(caps) ||
+      caps.length !== expectedCaps.length ||
+      expectedCaps.some(cap => !caps.includes(cap)) ||
+      caps.includes("deleteFiles") ||
+      !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
+      allowed.buckets[0]?.id !== expectedBucketId ||
+      allowed.buckets[0]?.name !== expectedBucketName ||
+      allowed.namePrefix !== PREFIX)
+    throw new Error("b2_workspace_key_scope_or_capabilities_rejected");
+
+  const apiBase = apiOrigin(storage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
+  const downloadBase = apiOrigin(storage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
+  const token = auth.authorizationToken;
+
+  async function apiJson(endpoint, body) {
+    const response = await fetchImpl(apiBase + "/b2api/v4/" + endpoint, {
+      method: "POST",
+      headers: { authorization: token, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    return readJson(response);
+  }
+
+  return Object.freeze({
+    capabilities: Object.freeze(expectedCaps),
+    prefix: PREFIX,
+    async probe() {
+      const listing = await apiJson("b2_list_file_names", {
+        bucketId: expectedBucketId, prefix: PREFIX, maxFileCount: 1
+      });
+      if (!Array.isArray(listing.files) || listing.files.some(file =>
+          typeof file?.fileName !== "string" || !file.fileName.startsWith(PREFIX)))
+        throw new Error("b2_workspace_probe_response_rejected");
+      return Object.freeze({ connected: true, prefixScoped: true });
+    },
+    async putImmutable({ changeId, bytes, expectedSha256 }) {
+      const id = safeId(changeId);
+      if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 ||
+          bytes.byteLength > MAX_BYTES || !SHA256.test(expectedSha256 || "") ||
+          await digest(bytes) !== expectedSha256)
+        throw new Error("b2_workspace_payload_digest_or_size_rejected");
+
+      // UUID makes the object name unique; existing objects are never overwritten.
+      const objectName = PREFIX + "patches/" + id + "-" + crypto.randomUUID() + ".json";
+      const upload = await apiJson("b2_get_upload_url", { bucketId: expectedBucketId });
+      if (typeof upload.uploadUrl !== "string" || typeof upload.authorizationToken !== "string")
+        throw new Error("b2_workspace_upload_url_invalid");
+      const uploadUrl = new URL(upload.uploadUrl);
+      if (uploadUrl.protocol !== "https:" ||
+          !/^pod-[0-9]+(?:-[0-9]+)?\.backblazeb2\.com$/i.test(uploadUrl.hostname) ||
+          uploadUrl.username || uploadUrl.password || uploadUrl.search || uploadUrl.hash)
+        throw new Error("b2_workspace_upload_url_rejected");
+
+      const sha1Bytes = await crypto.subtle.digest("SHA-1", bytes);
+      const sha1 = Array.from(new Uint8Array(sha1Bytes), b => b.toString(16).padStart(2, "0")).join("");
+      const uploaded = await fetchImpl(uploadUrl.toString(), {
+        method: "POST",
+        headers: {
+          authorization: upload.authorizationToken,
+          "x-bz-file-name": encodeURIComponent(objectName),
+          "content-type": "application/json",
+          "x-bz-content-sha1": sha1,
+          "x-bz-info-src-sha256": expectedSha256
+        },
+        body: bytes,
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      const receipt = await readJson(uploaded);
+      if (typeof receipt.fileId !== "string" || !receipt.fileId ||
+          receipt.fileName !== objectName || receipt.contentLength !== bytes.byteLength)
+        throw new Error("b2_workspace_upload_receipt_mismatch");
+
+      const readbackUrl = new URL(downloadBase + "/b2api/v4/b2_download_file_by_id");
+      readbackUrl.searchParams.set("fileId", receipt.fileId);
+      const readback = await fetchImpl(readbackUrl.toString(), {
+        method: "GET", headers: { authorization: token },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      const readbackBytes = await readBytes(readback, MAX_BYTES);
+      const actualSha256 = await digest(readbackBytes);
+      if (readbackBytes.byteLength !== bytes.byteLength || actualSha256 !== expectedSha256)
+        throw new Error("b2_workspace_readback_sha256_mismatch");
+      readbackBytes.fill(0);
+      return Object.freeze({
+        objectName, fileId: receipt.fileId, storedBytes: bytes.byteLength,
+        sha256: expectedSha256, readbackVerified: true, immutable: true
+      });
+    }
+  });
+}

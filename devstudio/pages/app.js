@@ -247,7 +247,7 @@ function renderWorkspaceData(){
   addProjectControls(codePanel);
   const revisionRows=filterRows(allRevisions).map(revision=>({title:revision.project_name+" · Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" · Source SHA-256: "+revision.source_sha256+" · Manifest: "+revision.manifest_sha256+" · "+dateLabel(revision.created_at)}));
   const changeRows=filterRows(allChanges).map(change=>({title:change.project_name+" · Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
-  appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi atau permintaan perubahan yang terdaftar. Source vault belum terhubung; editor dan penyimpanan patch tetap terkunci.");
+  appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi atau permintaan perubahan yang terdaftar. Source B2 sudah tervalidasi; file tree read-only tersedia, sedangkan editor isi file dan patch menunggu jalur baca per-file.");
   if(session?.role==="admin"){
     const sourceTree=element("section","source-tree");
     const treeButton=element("button","button-secondary","Muat struktur source dari B2");

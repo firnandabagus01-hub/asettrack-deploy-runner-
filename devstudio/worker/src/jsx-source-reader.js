@@ -42,6 +42,7 @@ export function analyzeJsxSource(content, { filePath = "" } = {}) {
 
   const lineCount = content.length ? content.split(/\r\n|\r|\n/).length : 0;
   const openingTags = tags.filter(tag => !tag.startsWith("/"));
+  const closingTags = tags.filter(tag => tag.startsWith("/"));
 
   return Object.freeze({
     language: /\.tsx$/i.test(filePath) ? "tsx" : "jsx",

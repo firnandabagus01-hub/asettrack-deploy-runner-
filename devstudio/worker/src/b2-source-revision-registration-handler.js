@@ -36,8 +36,12 @@ function targetRequirements(entries) {
     androidBase + "gradle/wrapper/gradle-wrapper.jar",
     androidBase + "gradlew"
   ];
-  const androidKts = android.map(path => path.endsWith("app/build.gradle")
-    ? path + ".kts" : path);
+  const androidKts = [
+    androidBase + "app/build.gradle.kts",
+    androidBase + "gradle/wrapper/gradle-wrapper.properties",
+    androidBase + "gradle/wrapper/gradle-wrapper.jar",
+    androidBase + "gradlew"
+  ];
   const androidSettings = [androidBase + "settings.gradle", androidBase + "settings.gradle.kts"];
   const websiteOk = hasPaths(entries, website);
   const androidOk = hasPaths(entries, androidSettings) &&

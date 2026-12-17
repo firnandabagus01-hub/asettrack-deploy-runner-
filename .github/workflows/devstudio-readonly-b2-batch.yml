@@ -175,10 +175,10 @@ jobs:
               console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_END " + f.path);
             } else {
               console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_SUPPRESSED " + f.path);
-              if (f.path.endsWith("/App.jsx") || f.path.endsWith("/photoStorage.js") || f.path.endsWith("/assetReservation.js") || f.path.endsWith("/workers/storage/worker.js") || f.path.endsWith("/tests/e2e/asset-offline.spec.js")) {
+              if (f.path.endsWith("/App.jsx") || f.path.endsWith("/photoStorage.js") || f.path.endsWith("/assetReservation.js") || f.path.endsWith("/workers/storage/worker.js") || f.path.endsWith("/tests/e2e/asset-offline.spec.js") || f.path.endsWith("/AsetTrackSyncWorker.kt") || f.path.endsWith("/AssetViewModel.kt") || f.path.endsWith("/AssetDaos.kt") || f.path.endsWith("/AssetRepository.kt")) {
                 const lines = f.content.split(/\r?\n/);
                 const hits = [];
-                const pattern = /AssetQueue|readAssetQueue|saveAssetQueueBatch|removeAssetQueueItem|flush.*queue|queue.*flush|sync.*asset|asset.*sync|online|offline|navigator\.onLine|uploadEvidence|fetchEvidence|WORKER|fetch\(|reserveAndroidAssetCode|runTransaction|transaction|collection\(db|doc\(db|upload|download|Authorization|CORS|bucket|B2|objectKey|verify|authenticate|offline|queue|retry|IndexedDB|sync/i;
+                const pattern = /AssetQueue|readAssetQueue|saveAssetQueueBatch|removeAssetQueueItem|flush.*queue|queue.*flush|sync.*asset|asset.*sync|online|offline|navigator\.onLine|uploadEvidence|fetchEvidence|WORKER|fetch\(|reserveAndroidAssetCode|runTransaction|transaction|collection\(db|doc\(db|upload|download|Authorization|CORS|bucket|B2|objectKey|verify|authenticate|offline|queue|retry|IndexedDB|sync|photo|image|uri|pending|WorkManager|doWork|Result\\.|Data\\.|Firebase|Maintenance|Repository|Dao|OkHttp|Retrofit|Worker/i;
                 for (let i = 0; i < lines.length; i++) {
                   if (pattern.test(lines[i])) {
                     const from = Math.max(0, i - 5);

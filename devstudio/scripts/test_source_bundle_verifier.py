@@ -209,5 +209,39 @@ class SourceBundleVerifierTests(unittest.TestCase):
             self.verify()
 
 
+    def test_combined_b2_bundle_extracts_only_selected_target_subtree(self):
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr("WEBSITE/02_WORKING/package.json", json.dumps({"scripts": {"build": "vite build"}}))
+            archive.writestr("WEBSITE/02_WORKING/package-lock.json", json.dumps({
+                "name": "asettrack", "lockfileVersion": 3, "packages": {"": {}}
+            }))
+            archive.writestr("WEBSITE/02_WORKING/src/App.jsx", "\\n".join(COLUMNS))
+            archive.writestr("ANDROID/04_PRODUCTION_WORK/settings.gradle.kts", 'rootProject.name = "AsetTrack"')
+            archive.writestr("ANDROID/04_PRODUCTION_WORK/app/build.gradle.kts",
+                'android { defaultConfig { applicationId = "com.palapa.toserba.group" } }')
+            archive.writestr("ANDROID/04_PRODUCTION_WORK/gradlew", "#!/bin/sh\\nexit 0\\n")
+            archive.writestr("ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.jar", b"synthetic")
+            archive.writestr("ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.properties",
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\\n" +
+                "distributionSha256Sum=" + "a" * 64 + "\\n")
+
+        website_workspace = self.root / "website-workspace"
+        source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="website")
+        website_report = VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha, website_workspace)
+        self.assertTrue(website_report["ok"])
+        self.assertTrue((website_workspace / "src" / "App.jsx").is_file())
+        self.assertFalse((website_workspace / "settings.gradle.kts").exists())
+        self.assertEqual(website_report["entry_count"], 3)
+
+        android_workspace = self.root / "android-workspace"
+        source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="android-group")
+        android_report = VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha, android_workspace)
+        self.assertTrue(android_report["ok"])
+        self.assertTrue((android_workspace / "settings.gradle.kts").is_file())
+        self.assertFalse((android_workspace / "package.json").exists())
+        self.assertEqual(android_report["entry_count"], 5)
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { handleSourceVaultInspection } from "../src/source-vault-inspection-handler.js";
 
 const bucketId = "0123456789abcdef01234567";
-const bytes = new Uint8Array([0x41, 0x54, 0x42, 0x31]);
+const bytes = new Uint8Array([0x44, 0x56, 0x42, 0x32]);
+const sha1 = createHash("sha1").update(bytes).digest("hex");
+const sha256 = createHash("sha256").update(bytes).digest("hex");
 function providerFetch() {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
@@ -20,12 +23,10 @@ function providerFetch() {
         fileName: "devstudio/source/archive.enc", contentLength: 4,
         uploadTimestamp: 1760000000000, action: "upload" }] });
     if (String(url).startsWith("https://f004.backblazeb2.com/b2api/v4/b2_download_file_by_id")) {
-      const common = { "content-length": "4", "x-bz-content-sha1": "a".repeat(40),
+      const common = { "content-length": String(bytes.byteLength), "x-bz-content-sha1": sha1,
         "x-bz-file-id": "test-file-id" };
       if (init.method === "HEAD") return new Response(null, { status: 200, headers: common });
-      return new Response(bytes, { status: 206, headers: {
-        ...common, "content-range": "bytes 0-3/4"
-      } });
+      return new Response(bytes, { status: 200, headers: common });
     }
     throw new Error("unexpected_provider_request");
   };
@@ -105,7 +106,10 @@ test("inspection handler returns bounded metadata only and never uses D1", async
     assert.equal(body.prefixScoped, true);
     assert.equal(body.objectCount, 1);
     assert.equal(body.objects[0].prefixBytesRead, 4);
-    assert.equal(body.objects[0].fullContentHashed, false);
+    assert.equal(body.objects[0].fullContentHashed, true);
+    assert.equal(body.objects[0].signatureHex, "44564232");
+    assert.equal(body.objects[0].sha256, sha256);
+    assert.equal(body.objects[0].providerSha1Verified, true);
     assert.equal(body.objects[0].decrypted, false);
     assert.equal("fileId" in body.objects[0], false);
     assert.equal(s.provider.calls.length, 4);

@@ -11,7 +11,7 @@ function providerFetch() {
     if (String(url) === "https://api.backblazeb2.com/b2api/v4/b2_authorize_account")
       return Response.json({ authorizationToken: "test-token", apiInfo: { storageApi: {
         apiUrl: "https://api004.backblazeb2.com", downloadUrl: "https://f004.backblazeb2.com",
-        allowed: { capabilities: ["listFiles", "readFiles"],
+        allowed: { capabilities: ["listFiles", "readFiles", "writeFiles"],
           buckets: [{ id: bucketId, name: "private-source-vault" }],
           namePrefix: "devstudio/source/" }
       } } });

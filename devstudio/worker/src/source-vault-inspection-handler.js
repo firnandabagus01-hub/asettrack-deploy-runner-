@@ -16,7 +16,7 @@ function json(status, payload) {
   });
 }
 
-/** Admin-only, bounded inspection using a dedicated list/read-only B2 key. */
+/** Admin-only, bounded inspection using a bucket/prefix-scoped B2 key; inspector operations are list/read only. */
 export async function handleSourceVaultInspection({ request, env, session }) {
   if (!request || !env || !session) return json(503, { error: "service_unavailable" });
   if (request.method !== "GET")
@@ -26,7 +26,7 @@ export async function handleSourceVaultInspection({ request, env, session }) {
     return json(404, { error: "not_found" });
   if (session.role !== "admin") return json(403, { error: "forbidden" });
 
-  // Separate credentials ensure inspection cannot inherit upload/delete permissions.
+  // Separate credentials and exact bucket/prefix checks isolate inspection; the inspector exposes no write/delete operations.
   if (env.SOURCE_VAULT_INSPECTION_ENABLED !== "true" ||
       !env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID ||
       !env.B2_SOURCE_INSPECTION_APPLICATION_KEY ||

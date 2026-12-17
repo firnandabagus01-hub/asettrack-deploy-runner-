@@ -34,8 +34,8 @@ function provider(capabilities = ["listFiles", "readFiles"], rangeBytes = archiv
 const config = { applicationKeyId: "id", applicationKey: "secret",
   expectedBucketId: bucketId, expectedBucketName: "private-source-vault" };
 
-test("dedicated inspector accepts only listFiles/readFiles and reads four bytes", async () => {
-  const p = provider();
+test("scoped inspector uses list/read only and reads four bytes with the supplied write-scoped key", async () => {
+  const p = provider(["listFiles", "readFiles", "writeFiles"]);
   const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
   assert.deepEqual(inspector.capabilities, ["listFiles", "readFiles"]);
   assert.equal("putImmutable" in inspector, false);
@@ -53,27 +53,28 @@ test("dedicated inspector accepts only listFiles/readFiles and reads four bytes"
   assert.equal(reads[1].headers.range, "bytes=0-3");
 });
 
-test("dedicated inspector rejects write or delete capabilities", async () => {
+test("scoped inspector rejects delete capability and any unexpected capability set", async () => {
   for (const capabilities of [
-    ["listFiles", "readFiles", "writeFiles"],
     ["listFiles", "readFiles", "deleteFiles"],
-    ["listFiles", "readFiles", "writeFiles", "deleteFiles"]
+    ["listFiles", "readFiles", "writeFiles", "deleteFiles"],
+    ["listFiles", "readFiles"],
+    ["listFiles", "readFiles", "writeFiles", "writeBuckets"]
   ]) {
     const p = provider(capabilities);
     await assert.rejects(() => createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl }),
-      /b2_inspector_key_must_be_strictly_read_only/);
+      /b2_inspector_key_scope_or_capabilities_rejected/);
   }
 });
 
-test("dedicated inspector rejects unscoped bucket and invalid limits", async () => {
-  const p = provider();
+test("scoped inspector rejects unscoped bucket and invalid limits", async () => {
+  const p = provider(["listFiles", "readFiles", "writeFiles"]);
   const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
   await assert.rejects(() => inspector.inspectPrefix({ maximumObjects: 11 }),
     /b2_inspector_limits_rejected/);
 });
 
-test("dedicated inspector cancels a range response that exceeds four bytes", async () => {
-  const p = provider(["listFiles", "readFiles"], new Uint8Array([65, 84, 66, 49, 99]));
+test("scoped inspector cancels a range response that exceeds four bytes", async () => {
+  const p = provider(["listFiles", "readFiles", "writeFiles"], new Uint8Array([65, 84, 66, 49, 99]));
   const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
   await assert.rejects(() => inspector.inspectPrefix({ maximumObjects: 10, maximumTotalBytes: 1024 }),
     /b2_inspector_response_too_large/);

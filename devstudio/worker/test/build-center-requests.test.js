@@ -65,7 +65,7 @@ test("Build Center creates a queued job only for a member, fixed target and non-
   assert.equal(result.job.revision_id, body.revision_id);
   assert.equal(result.job.target, "website");
   assert.equal(result.job.environment, "staging");
-  assert.equal(result.dispatch, "disabled_pending_private_source_vault");
+  assert.equal(result.dispatch, "disabled_pending_runner_verifier");
   assert.match(calls[0].sql, /INNER JOIN project_memberships/);
   assert.match(calls[0].sql, /INNER JOIN revisions/);
   assert.match(calls[0].sql, /INNER JOIN revision_verifications v/);

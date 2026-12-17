@@ -23,6 +23,10 @@ function hasPaths(entries, required) {
   const names = new Set(entries.map(value => String(value).toLowerCase()));
   return required.every(path => names.has(path.toLowerCase()));
 }
+function hasAnyPath(entries, candidates) {
+  const names = new Set(entries.map(value => String(value).toLowerCase()));
+  return candidates.some(path => names.has(path.toLowerCase()));
+}
 function targetRequirements(entries) {
   const website = [
     "WEBSITE/02_WORKING/package.json",
@@ -44,7 +48,7 @@ function targetRequirements(entries) {
   ];
   const androidSettings = [androidBase + "settings.gradle", androidBase + "settings.gradle.kts"];
   const websiteOk = hasPaths(entries, website);
-  const androidOk = hasPaths(entries, androidSettings) &&
+  const androidOk = hasAnyPath(entries, androidSettings) &&
     (hasPaths(entries, android) || hasPaths(entries, androidKts));
   return { websiteOk, androidOk };
 }

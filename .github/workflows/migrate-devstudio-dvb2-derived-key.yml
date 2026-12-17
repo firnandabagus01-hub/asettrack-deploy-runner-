@@ -1,0 +1,107 @@
+name: One-time DVB2 derived-key migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_key_migration:
+        description: Type MIGRATE_DVB2_KEY to authorize one-time key provisioning
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: palapa-devstudio-dvb2-key-migration
+  cancel-in-progress: false
+
+jobs:
+  provision-derived-key:
+    name: Derive original DVB2 key and provision Worker secret
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.ref == 'refs/heads/main' && inputs.confirm_key_migration == 'MIGRATE_DVB2_KEY'
+    defaults:
+      run:
+        working-directory: devstudio/worker
+    steps:
+      - name: Checkout immutable main revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Validate required secrets are present
+        shell: bash
+        env:
+          PASSPHRASE: ${{ secrets.B2_SOURCE_BUNDLE_PASSPHRASE }}
+          B2_KEY_ID: ${{ secrets.B2_SOURCE_MIGRATION_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_SOURCE_MIGRATION_APPLICATION_KEY }}
+          CF_API_TOKEN: ${{ secrets.DEVSTUDIO_CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$PASSPHRASE" || { echo "::error::Missing B2_SOURCE_BUNDLE_PASSPHRASE repository secret."; exit 1; }
+          test -n "$B2_KEY_ID" || { echo "::error::Missing B2_SOURCE_MIGRATION_KEY_ID repository secret."; exit 1; }
+          test -n "$B2_APP_KEY" || { echo "::error::Missing B2_SOURCE_MIGRATION_APPLICATION_KEY repository secret."; exit 1; }
+          test -n "$CF_API_TOKEN" || { echo "::error::Missing DEVSTUDIO_CLOUDFLARE_API_TOKEN repository secret."; exit 1; }
+          test -n "$CF_ACCOUNT_ID" || { echo "::error::Missing DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID repository secret."; exit 1; }
+
+      - name: Derive and provision key without exposing it
+        shell: bash
+        env:
+          PASSPHRASE: ${{ secrets.B2_SOURCE_BUNDLE_PASSPHRASE }}
+          B2_KEY_ID: ${{ secrets.B2_SOURCE_MIGRATION_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_SOURCE_MIGRATION_APPLICATION_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DEVSTUDIO_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.DEVSTUDIO_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          set +x
+          node --input-type=module - <<'NODE' | npx --yes wrangler@4.173.1 secret put B2_SOURCE_BUNDLE_DERIVED_KEY_B64 --config wrangler.toml
+          import { createHash, pbkdf2Sync } from "node:crypto";
+          const fail = () => { process.stderr.write("Migration failed closed; no secret material was printed.\\n"); process.exit(1); };
+          const bucketId = "14e9650daea37a5dad2a021d";
+          const bucketName = "palapa-devstudio-vault";
+          const objectName = "devstudio/source/CURRENT-source-bundle.enc";
+          const expectedSha256 = "c08341e11cbeadace23bc69e52919a88c9dd15cda1d1c8d3200a8cf8613fcab7";
+          try {
+            const basic = Buffer.from(process.env.B2_KEY_ID + ":" + process.env.B2_APP_KEY).toString("base64");
+            const authResponse = await fetch("https://api.backblazeb2.com/b2api/v4/b2_authorize_account", { headers: { authorization: "Basic " + basic } });
+            if (!authResponse.ok) fail();
+            const auth = await authResponse.json();
+            const allowed = auth.apiInfo?.storageApi?.allowed;
+            if (!Array.isArray(allowed?.capabilities) || !allowed.capabilities.includes("listFiles") ||
+                !allowed.capabilities.includes("readFiles") ||
+                !allowed.buckets?.some(b => b.id === bucketId && b.name === bucketName) ||
+                (allowed.namePrefix && !objectName.startsWith(allowed.namePrefix))) fail();
+            const listResponse = await fetch(auth.apiInfo.storageApi.apiUrl + "/b2api/v4/b2_list_file_names", {
+              method: "POST", headers: { authorization: auth.authorizationToken, "content-type": "application/json" },
+              body: JSON.stringify({ bucketId, prefix: objectName, startFileName: objectName, maxFileCount: 10 })
+            });
+            if (!listResponse.ok) fail();
+            const listing = await listResponse.json();
+            const matches = (listing.files || []).filter(f => f.fileName === objectName && f.action !== "hide");
+            if (matches.length !== 1 || !matches[0].fileId || Number(matches[0].contentLength) !== 11479816) fail();
+            const url = new URL(auth.apiInfo.storageApi.downloadUrl + "/b2api/v4/b2_download_file_by_id");
+            url.searchParams.set("fileId", matches[0].fileId);
+            const response = await fetch(url, { headers: { authorization: auth.authorizationToken } });
+            if (!response.ok) fail();
+            const bundle = Buffer.from(await response.arrayBuffer());
+            if (bundle.length !== 11479816 || createHash("sha256").update(bundle).digest("hex") !== expectedSha256 ||
+                bundle.subarray(0, 8).toString("ascii") !== "DVB2ENC1") fail();
+            const derived = pbkdf2Sync(process.env.PASSPHRASE, bundle.subarray(8, 24), 300000, 64, "sha1");
+            bundle.fill(0);
+            process.stdout.write(derived.toString("base64"));
+            derived.fill(0);
+          } catch { fail(); }
+          NODE
+
+      - name: Confirm key secret provisioned
+        shell: bash
+        run: echo "Cloudflare Wrangler accepted the derived-key secret. The value was not emitted or stored as an artifact."

@@ -188,6 +188,7 @@ export async function handleCodeChangeRequest({ request, env, session,
   if (!match || url.search || url.hash) return json(404, { error: "not_found" });
   if (request.method !== "POST") return json(405, { error: "method_not_allowed", allow: "POST" });
   if (!session) return json(401, { error: "unauthorized" });
-  if (match[2] && match[3] === "review") return handleReview({ request, env, session, slug: match[1], changeId: match[2] });\n  if (match[2] && match[3] === "submit") return handleSubmitForReview({ request, env, session, slug: match[1], changeId: match[2] });
+  if (match[2] && match[3] === "review") return handleReview({ request, env, session, slug: match[1], changeId: match[2] });
+  if (match[2] && match[3] === "submit") return handleSubmitForReview({ request, env, session, slug: match[1], changeId: match[2] });
   return handleSubmit({ request, env, session, slug: match[1], vaultFactory });
 }

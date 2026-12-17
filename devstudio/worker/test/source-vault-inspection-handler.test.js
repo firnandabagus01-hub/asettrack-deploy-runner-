@@ -108,7 +108,10 @@ test("inspection handler returns bounded metadata only and never uses D1", async
     assert.equal(body.prefixScoped, true);
     assert.equal(body.objectCount, 1);
     assert.equal(body.objects[0].prefixBytesRead, 4);
-    assert.equal(body.objects[0].fullContentHashed, true);\n    assert.equal(body.objects[0].signatureHex, "44564232");\n    assert.equal(body.objects[0].sha256, sha256);\n    assert.equal(body.objects[0].providerSha1Verified, true);
+    assert.equal(body.objects[0].fullContentHashed, true);
+    assert.equal(body.objects[0].signatureHex, "44564232");
+    assert.equal(body.objects[0].sha256, sha256);
+    assert.equal(body.objects[0].providerSha1Verified, true);
     assert.equal(body.objects[0].decrypted, false);
     assert.equal("fileId" in body.objects[0], false);
     assert.equal(s.provider.calls.length, 4);

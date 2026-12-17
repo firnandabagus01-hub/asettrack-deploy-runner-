@@ -12,6 +12,7 @@ import { handleD1ReadonlyAudit } from "./d1-readonly-audit.js";
 import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
 import { handleSourceVaultInspection } from "./source-vault-inspection-handler.js";
 import { handleDvb2SourceBundleValidation } from "./dvb2-source-validation-handler.js";
+import { handleB2SourceTree } from "./b2-source-tree-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;

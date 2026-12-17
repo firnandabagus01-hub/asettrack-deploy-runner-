@@ -609,9 +609,11 @@ async function listProjectCodeChanges(request, session, env, slug) {
     // Metadata only: never return patch contents, object keys, reviewer comments, or file paths.
     const result = await env.DB.prepare(
       "SELECT c.change_id, c.base_revision_id, c.patch_sha256, c.diff_sha256, " +
-      "c.status, c.requested_by, c.reviewed_by, c.created_at, c.submitted_at, c.reviewed_at " +
+      "c.status, c.requested_by, c.reviewed_by, c.created_at, c.submitted_at, c.reviewed_at, " +
+      "d.revision_id AS applied_revision_id " +
       "FROM projects p INNER JOIN project_memberships m ON m.project_id = p.project_id " +
       "INNER JOIN code_change_requests c ON c.project_id = p.project_id " +
+      "LEFT JOIN source_revision_deltas d ON d.change_id = c.change_id " +
       "WHERE p.slug = ? AND m.user_id = ? AND p.status = 'active' " +
       "ORDER BY c.created_at DESC, c.change_id DESC LIMIT 50"
     ).bind(slug, session.uid).all();
@@ -621,7 +623,8 @@ async function listProjectCodeChanges(request, session, env, slug) {
       patch_sha256: row.patch_sha256, diff_sha256: row.diff_sha256, status: row.status,
       requested_by: row.requested_by, reviewed_by: row.reviewed_by || null,
       created_at: row.created_at, submitted_at: row.submitted_at || null,
-      reviewed_at: row.reviewed_at || null
+      reviewed_at: row.reviewed_at || null,
+      applied_revision_id: row.applied_revision_id || null
     })) });
   } catch { return unavailable(); }
 }

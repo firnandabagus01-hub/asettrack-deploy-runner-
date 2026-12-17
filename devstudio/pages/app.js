@@ -139,6 +139,21 @@ async function loadSecurityStatus(){
     const result=await apiGet("/api/v1/security/status");
     const rows=(result.checks||[]).map(item=>({title:item.id,detail:item.status}));
     appendRows(panel,rows,"Status keamanan belum tersedia.");
+    if(session?.role==="admin"){
+      const probe=element("button","button-secondary","Uji koneksi B2 Workspace (read-only)");
+      const output=element("pre","live-empty","Belum diuji. Probe hanya membaca daftar nama file pada prefix workspace; tidak mengunggah atau mengubah source.");
+      probe.type="button";
+      probe.addEventListener("click",async()=>{
+        probe.disabled=true;probe.textContent="Memeriksa B2…";output.textContent="Memvalidasi scope key dan koneksi B2…";
+        try{
+          const result=await apiPost("/api/v1/admin/workspace-vault/probe",{});
+          output.textContent=JSON.stringify(result,null,2);
+          toast("Koneksi B2 Workspace terverifikasi read-only.");
+        }catch(error){output.textContent="Probe gagal: "+apiFailureMessage(error)+" ("+String(error.message||"unknown")+")"}
+        finally{probe.disabled=false;probe.textContent="Uji ulang koneksi B2 Workspace"}
+      });
+      panel.append(probe,output);
+    }
     panel.dataset.state="ready";
   }catch(error){
     appendRows(panel,[{title:"Status live belum tersedia",detail:apiFailureMessage(error)}],"");

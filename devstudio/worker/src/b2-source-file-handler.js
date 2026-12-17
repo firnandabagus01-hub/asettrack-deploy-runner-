@@ -2,6 +2,7 @@ import { createB2SourceVaultInspector } from "./b2-source-vault-inspector.js";
 import { decryptDvb2SourceBundle } from "./dvb2-source-decrypt.js";
 import { inspectSourceZip } from "./source-zip-safety.js";
 import { sha256Hex } from "./source-intake-contract.js";
+import { analyzeJsxSource } from "./jsx-source-reader.js";
 import { loadSourceRevisionDeltaChain, applySourceDeltaToFile } from "./source-revision-delta.js";
 
 const PATH = "/api/v1/admin/source-vault/file";
@@ -228,10 +229,12 @@ export async function handleB2SourceFile({ request, env, session,
     if (!overlay.exists) return json(404, { error: "source_file_not_found" });
     const bytes = new TextEncoder().encode(overlay.content).byteLength;
     if (bytes > MAX_FILE_BYTES) return json(413, { error: "source_file_size_limit" });
+    const jsxAnalysis = /\\.(?:jsx|tsx)$/i.test(requestedPath)
+      ? analyzeJsxSource(overlay.content, { filePath: requestedPath }) : null;
     return json(200, { path: requestedPath, content: overlay.content, bytes,
       sourceOfTruth: "backblaze-b2", readOnly: true, revisionId: revisionId || null,
       containerSha256: baseline?.container_sha256 || EXPECTED_SHA256,
-      appliedDeltas: deltaChain.length });
+      appliedDeltas: deltaChain.length, jsxAnalysis });
   } catch (error) {
     const code = typeof error?.message === "string" &&
       /^(?:source_file|source_delta|b2_workspace|b2_inspector|dvb2)_[a-z0-9_]+$/.test(error.message)

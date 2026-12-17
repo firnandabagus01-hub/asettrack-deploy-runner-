@@ -1,9 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { recordVaultInventoryToD1 } from "../src/vault-inventory-d1-writer.js";
+import { recordVaultInventoryToD1 as recordVaultInventoryToD1Impl } from "../src/vault-inventory-d1-writer.js";
 
 globalThis.crypto ??= webcrypto;
+
+// Keep lease fixtures deterministic as wall-clock time advances.
+const TEST_NOW_MS = Date.parse("2026-12-17T12:00:00.000Z");
+const recordVaultInventoryToD1 = args =>
+  recordVaultInventoryToD1Impl({ nowMs: TEST_NOW_MS, ...args });
 
 async function digest(objects) {
   const canonical = objects.map(({ ref, bytes }) => ({ ref, bytes }))

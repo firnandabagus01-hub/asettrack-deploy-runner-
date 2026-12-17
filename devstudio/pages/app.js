@@ -429,7 +429,7 @@ function renderWorkspaceData(){
         applyButton.disabled=true;applyButton.textContent="Memvalidasi dan menerapkan…";
         try{
           const result=await apiPost("/api/v1/projects/"+encodeURIComponent(change.project_slug)+"/code-changes/"+encodeURIComponent(change.change_id)+"/apply",{});
-          toast("Patch diterapkan sebagai revisi "+result.revision.revision_id+". Build tetap terkunci.");
+          toast("Patch diterapkan sebagai revisi "+(result.revision?.revision_id||result.revision_id)+". Build tetap terkunci.");
           await loadWorkspaceData();
         }catch(error){toast("Penerapan patch gagal: "+apiFailureMessage(error));applyButton.disabled=false;applyButton.textContent="Coba terapkan kembali"}
       });

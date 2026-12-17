@@ -99,8 +99,8 @@ def main():
             archive_sha256,archive_bytes,archive_entries,manifest_object_key,manifest_sha256,
             validation_level,registered_by)
            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        ("source-r2", "p2", "r2", "devstudio/source/bundle.enc", "c" * 64, 1024,
-         "a" * 64, 2048, 205, "devstudio/workspace/manifests/r2.json", "b" * 64,
+        ("source-r2", "p2", "r2", "p2/source", "c" * 64, 1024,
+         "a" * 64, 2048, 205, "p2/manifest", "b" * 64,
          "archive_safety_required_paths", "admin-1"),
     )
     rejected(

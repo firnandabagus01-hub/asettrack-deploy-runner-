@@ -211,9 +211,10 @@ export async function createB2PrivateSourceVault({
           maximumTotalBytes > MAX_ARCHIVE_BYTES)
         throw new Error("b2_source_inspection_limits_rejected");
       const listing = await apiJson("b2_list_file_names", {
-        bucketId: expectedBucketId, prefix: requiredNamePrefix, maxFileCount: maximumObjects + 1
+        bucketId: expectedBucketId, prefix: requiredNamePrefix, maxFileCount: 1000
       });
-      if (!Array.isArray(listing.files)) throw new Error("b2_source_inspection_listing_invalid");
+      if (!Array.isArray(listing.files) || listing.nextFileName)
+        throw new Error("b2_source_inspection_listing_incomplete");
       const files = listing.files.filter(file => file?.action !== "hide");
       if (files.length > maximumObjects) throw new Error("b2_source_inspection_object_count_exceeded");
       let totalBytes = 0;

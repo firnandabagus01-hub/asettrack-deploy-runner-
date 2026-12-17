@@ -116,7 +116,7 @@ test("serves the selected revision with approved immutable patch overlays", asyn
   }}; }};
   const response = await handleB2SourceFile({
     request: request("ANDROID/README.md", "asettrack-android", "delta-1"),
-    env: env({ DB }), session: SESSION,
+    env: env({ DB }), session: { ...SESSION, role: "reviewer" },
     ...dependencies(zip),
     loadDeltaChain: async () => [{ patch: { files: [
       { path: "ANDROID/README.md", operation: "modify", content: "approved patch content" }

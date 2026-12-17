@@ -1,9 +1,6 @@
 {
   "operation": "read_files",
   "paths": [
-    "WEBSITE/02_WORKING/src/photoStorage.js",
-    "WEBSITE/02_WORKING/src/assetReservation.js",
-    "WEBSITE/02_WORKING/src/assetLogic.js"
+    "WEBSITE/02_WORKING/src/photoStorage.js"
   ]
 }
-

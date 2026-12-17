@@ -118,11 +118,12 @@ jobs:
             exit 1
           fi
 
-          # Readiness-only probe: invalid username is rejected before Firebase lookup.
-          # It proves the limiter and owner-email secret are present without using credentials.
+          # Readiness-only probe: use a syntactically valid, reserved test identity so
+          # the handler reaches Firebase authentication and rejects the fake credentials
+          # with 401. A malformed username intentionally returns 503 before Firebase.
           auth_probe_status="$(curl --silent --show-error --output "$tmp/auth-probe.json" --write-out '%{http_code}' \
             -X POST "$base/auth/login" -H "Origin: $base" -H 'Content-Type: application/json' \
-            --data '{"username":"__devstudio_readiness_probe__","password":"not-a-real-credential"}' || true)"
+            --data '{"username":"devstudio-readiness-probe@example.com","password":"not-a-real-credential"}' || true)"
           if [ "$auth_probe_status" != "401" ]; then
             echo "::error::Owner login readiness probe returned HTTP $auth_probe_status (expected 401). Check AUTH_RATE_LIMITER binding and DEVSTUDIO_OWNER_EMAIL secret; values are not printed."
             exit 1

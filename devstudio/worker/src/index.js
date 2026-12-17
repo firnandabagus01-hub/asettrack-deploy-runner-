@@ -726,6 +726,8 @@ export default {
       return handleSourceVaultInspection({ request, env, session });
     if (url.pathname === "/api/v1/admin/source-vault/validate-bundle")
       return handleDvb2SourceBundleValidation({ request, env, session });
+    if (url.pathname === "/api/v1/admin/source-vault/tree")
+      return handleB2SourceTree({ request, env, session });
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });

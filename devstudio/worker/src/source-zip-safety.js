@@ -75,6 +75,7 @@ export function inspectSourceZip(bytes) {
 
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const names = new Set();
+  const entryNames = [];
   const ranges = [];
   let cursor = centralOffset;
   let totalUncompressed = 0;
@@ -106,6 +107,7 @@ export function inspectSourceZip(bytes) {
     try { name = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength)); }
     catch { return reject("filename_encoding_invalid"); }
     if (!safeName(name)) return reject("unsafe_path");
+    entryNames.push(name);
     const finding = sensitiveOrGeneratedName(name);
     if (finding) {
       excludedCandidateCount++;
@@ -165,6 +167,7 @@ export function inspectSourceZip(bytes) {
     excludedCandidatesTruncated: excludedCandidateCount > excludedCandidates.length
   };
   return { ok: true, value: Object.freeze({
-    entryCount: totalEntries, uncompressedBytes: totalUncompressed
+    entryCount: totalEntries, uncompressedBytes: totalUncompressed,
+    entries: Object.freeze(entryNames)
   }) };
 }

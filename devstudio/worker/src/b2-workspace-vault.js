@@ -144,15 +144,17 @@ export async function createB2WorkspaceVault({
       }
       return Object.freeze({ bytes, sha256: actualSha256, readbackVerified: true });
     },
-    async putImmutable({ changeId, bytes, expectedSha256 }) {
+    async putImmutable({ changeId, bytes, expectedSha256, purpose = "patch" }) {
       const id = safeId(changeId);
+      const folder = purpose === "manifest" ? "manifests" : purpose === "patch" ? "patches" : null;
+      if (!folder) throw new Error("b2_workspace_object_purpose_rejected");
       if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 ||
           bytes.byteLength > MAX_BYTES || !SHA256.test(expectedSha256 || "") ||
           await digest(bytes) !== expectedSha256)
         throw new Error("b2_workspace_payload_digest_or_size_rejected");
 
       // UUID makes the object name unique; existing objects are never overwritten.
-      const objectName = PREFIX + "patches/" + id + "-" + crypto.randomUUID() + ".json";
+      const objectName = PREFIX + folder + "/" + id + "-" + crypto.randomUUID() + ".json";
       const upload = await apiJson("b2_get_upload_url", { bucketId: expectedBucketId });
       if (typeof upload.uploadUrl !== "string" || typeof upload.authorizationToken !== "string")
         throw new Error("b2_workspace_upload_url_invalid");

@@ -208,6 +208,30 @@ def validate_android_group(root: Path) -> None:
         fail("android_legacy_package_reference_found")
 
 
+def members_for_target(members, target: str):
+    """Extract only the target subtree from the sanitized combined B2 source archive."""
+    prefix = ("WEBSITE", "02_WORKING") if target == "website" else ("ANDROID", "04_PRODUCTION_WORK")
+    known_roots = any(parts and parts[0].casefold() in {"website", "android"} for _, parts in members)
+    if not known_roots:
+        # Retain compatibility with already target-specific legacy source archives.
+        return members
+    selected = []
+    folded_prefix = tuple(part.casefold() for part in prefix)
+    for info, parts in members:
+        folded_parts = tuple(part.casefold() for part in parts)
+        if folded_parts[:len(folded_prefix)] != folded_prefix:
+            continue
+        relative = parts[len(prefix):]
+        if not relative:
+            if info.is_dir():
+                continue
+            fail("archive_target_root_file_rejected")
+        selected.append((info, relative))
+    if not selected:
+        fail("archive_target_source_missing")
+    return selected
+
+
 def verify_bundle(archive_path: Path, manifest_path: Path, expected_source: str,
                   expected_manifest: str, workspace: Path | None = None) -> dict:
     if not archive_path.is_file() or not manifest_path.is_file():
@@ -246,6 +270,7 @@ def verify_bundle(archive_path: Path, manifest_path: Path, expected_source: str,
         members = inspect_archive(archive)
         if archive.testzip() is not None:
             fail("archive_crc_validation_failed")
+        target_members = members_for_target(members, manifest["target"])
         temporary = None
         destination = workspace
         if destination is None:
@@ -254,7 +279,7 @@ def verify_bundle(archive_path: Path, manifest_path: Path, expected_source: str,
         else:
             destination.parent.mkdir(parents=True, exist_ok=True)
         try:
-            safe_extract(archive, members, destination)
+            safe_extract(archive, target_members, destination)
             if manifest["target"] == "website":
                 validate_website(destination)
             else:
@@ -271,8 +296,8 @@ def verify_bundle(archive_path: Path, manifest_path: Path, expected_source: str,
         "archive_size": archive_size,
         "source_sha256": source_sha,
         "manifest_sha256": manifest_sha,
-        "entry_count": len(members),
-        "expanded_bytes": sum(info.file_size for info, _ in members),
+        "entry_count": len(target_members),
+        "expanded_bytes": sum(info.file_size for info, _ in target_members),
         "expanded_bytes_limit": MAX_EXPANDED_BYTES,
         "verifier_version": "1.0.0",
         "report_status": "passed",

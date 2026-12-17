@@ -62,4 +62,11 @@ test("Security Center renders only authenticated coarse readiness labels",()=>{
   assert.match(app,/Status live belum tersedia/);
 });
 
+test("B2 source registrations enable Code Studio edits without making builds eligible",()=>{
+  assert.ok(app.includes("/api/v1/admin/source-vault/register-revisions"));
+  assert.match(app,/source_validated/);
+  assert.match(app,/Build tetap terkunci/);
+  assert.match(app,/B2 SOURCE VALIDATED · BUILD LOCKED/);
+  assert.ok(app.includes("/restore-requests"));
+});
 test("Code Studio renders membership-scoped patch content as text and keeps patch metadata bounded",()=>{assert.match(app,/codeChanges:new Map\(\)/);assert.ok(app.includes("/code-changes"));assert.ok(app.includes("/patch"));assert.match(app,/change\.patch_sha256/);assert.match(app,/change\.diff_sha256/);assert.match(app,/element\("pre","",file\.content/);assert.match(app,/node\.textContent=String\(text\)/);assert.doesNotMatch(app,/\.innerHTML\s*=/);assert.doesNotMatch(app,/change\.patch_content|change\.object_key/)});

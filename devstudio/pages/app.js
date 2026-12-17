@@ -42,7 +42,7 @@ function renderBuildRequestForm(panel){
   if(!panel)return;
   const form=element("form","build-request");
   const heading=element("h3","","Buat permintaan build");
-  const note=element("p","live-empty","Permintaan hanya masuk antrean metadata. Runner belum dijalankan sampai private source vault dan verifikasi snapshot tersedia.");
+  const note=element("p","live-empty","Permintaan hanya masuk antrean metadata. Runner belum dijalankan sampai private source vault dan verifikasi snapshot tersedia. Validasi source B2 saja belum membuka build.");
   form.append(heading,note);
   const canRequest=["operator","admin"].includes(session?.role);
   const eligible=workspaceState.projects.filter(project=>canRequest&&["operator","admin"].includes(project.role));
@@ -68,8 +68,10 @@ function renderBuildRequestForm(panel){
     revision.replaceChildren();
     const rows=workspaceState.revisions.get(project.value)||[];
     const verifiedRows=rows.filter(item=>item.verified===true);
+    const sourceOnlyRows=rows.filter(item=>item.source_validated===true&&item.verified!==true);
+    note.textContent=sourceOnlyRows.length?"Source B2 sudah tervalidasi, tetapi Build tetap terkunci sampai runner verifier menghasilkan attestation build.":"Build hanya tersedia untuk revisi dengan attestation runner verifier.";
     for(const item of rows){
-      const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12)+(item.verified===true?" · VERIFIED":" · BELUM DIVERIFIKASI"));
+      const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12)+(item.verified===true?" · BUILD VERIFIED":item.source_validated===true?" · B2 SOURCE VALIDATED · BUILD LOCKED":" · BELUM DIVERIFIKASI"));
       option.value=item.revision_id;
       option.disabled=item.verified!==true;
       revision.append(option);
@@ -166,9 +168,9 @@ async function saveWorkspacePatch(path, beforeContent, afterContent, button) {
   const expectedProject = path.startsWith("ANDROID/") ? /android|mobile|group/i : /web|website/i;
   const project = workspaceState.loadedProjects.find(item =>
     expectedProject.test(item.slug + " " + item.display_name) &&
-    (workspaceState.revisions.get(item.slug) || []).some(revision => revision.verified === true));
+    (workspaceState.revisions.get(item.slug) || []).some(revision => (revision.verified === true || revision.source_validated === true)));
   if (!project) { toast("Belum ada proyek dengan revisi terverifikasi."); return; }
-  const revision = (workspaceState.revisions.get(project.slug) || []).find(item => item.verified === true);
+  const revision = (workspaceState.revisions.get(project.slug) || []).find(item => item.verified === true || item.source_validated === true);
   if (!revision) { toast("Revisi dasar belum terverifikasi."); return; }
   button.disabled = true;
   const originalLabel = button.textContent;
@@ -322,7 +324,7 @@ function renderWorkspaceData(){
 
   const codePanel=workspacePanel("code","Editor, patch, dan review Code Studio","Source asli B2 tetap immutable. Perubahan dikirim sebagai patch baru di prefix workspace dan menunggu review independen.");
   addProjectControls(codePanel);
-  const revisionRows=filterRows(allRevisions).map(revision=>({title:revision.project_name+" · Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" · Source SHA-256: "+revision.source_sha256+" · Manifest: "+revision.manifest_sha256+" · "+dateLabel(revision.created_at)}));
+  const revisionRows=filterRows(allRevisions).map(revision=>({title:revision.project_name+" · Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"BUILD VERIFIED":revision.source_validated===true?"B2 SOURCE VALIDATED · BUILD LOCKED":"BELUM DIVERIFIKASI")+" · Source SHA-256: "+revision.source_sha256+" · Manifest: "+revision.manifest_sha256+" · "+dateLabel(revision.created_at)}));
   const changeRows=filterRows(allChanges).map(change=>({title:change.project_name+" · Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
   appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi terverifikasi atau permintaan patch untuk proyek yang dipilih.");
   const reviewQueue=element("section","review-queue");
@@ -519,6 +521,23 @@ function renderWorkspaceData(){
     {title:"Restore verification · LOCAL PASS",detail:"Restore test lokal sebelumnya lulus: Android 125 file dan Website 178 file. Source B2 tetap menjadi sumber utama; local folders hanya backup."},
     ...restoreRows
   ],"Belum ada permintaan restore. Revisi terverifikasi akan tampil sebagai restore point.");
+  if(session?.role==="admin"){
+    const registerButton=element("button","button-primary","Validasi & daftarkan revisi awal dari B2");
+    const registerStatus=element("pre","live-empty","Belum dijalankan. Source utama tetap read-only; proses ini hanya menulis manifest immutable dan metadata revisi ke prefix workspace.");
+    registerButton.type="button";
+    registerButton.addEventListener("click",async()=>{
+      registerButton.disabled=true;registerButton.textContent="Memvalidasi dan mendaftarkan…";
+      registerStatus.textContent="Membaca bundle B2, memeriksa ZIP, lalu menyimpan manifest immutable untuk Android dan Website…";
+      try{
+        const result=await apiPost("/api/v1/admin/source-vault/register-revisions",{confirm:"REGISTER_B2_SOURCE_REVISIONS"});
+        registerStatus.textContent=JSON.stringify(result,null,2);
+        toast("Revisi source B2 terdaftar. Build tetap terkunci sampai runner verifier lulus.");
+        await loadWorkspaceData();
+      }catch(error){registerStatus.textContent="Registrasi gagal: "+apiFailureMessage(error)+" ("+String(error.message||"unknown")+")"}
+      finally{registerButton.disabled=false;registerButton.textContent="Ulangi registrasi source B2"}
+    });
+    backup.append(registerButton,registerStatus);
+  }
   const restoreForm=element("form","restore-request-form");
   const restoreLabel=element("label","","Minta pemulihan revisi terverifikasi");
   const revisionSelect=element("select","build-control");revisionSelect.required=true;
@@ -526,7 +545,7 @@ function renderWorkspaceData(){
   const revisionLookup=new Map();
   for(const project of loaded){
     for(const revision of workspaceState.revisions.get(project.slug)||[]){
-      if(revision.verified!==true)continue;
+      if(revision.verified!==true && revision.source_validated!==true)continue;
       const key=project.slug+"|"+revision.revision_id;
       const option=element("option","",projectLabel(project)+" · "+revision.revision_id);option.value=key;revisionSelect.append(option);
       revisionLookup.set(key,{project,revision});

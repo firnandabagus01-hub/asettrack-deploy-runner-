@@ -92,6 +92,38 @@ def main():
            WHERE r.revision_id='r2'"""
     ).fetchone()[0] == 0
 
+    # B2 source-vault registration is immutable but deliberately not a build attestation.
+    db.execute(
+        """INSERT INTO source_vault_registrations
+           (registration_id,project_id,revision_id,container_object_key,container_sha256,container_bytes,
+            archive_sha256,archive_bytes,archive_entries,manifest_object_key,manifest_sha256,
+            validation_level,registered_by)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        ("source-r2", "p2", "r2", "p2/source", "c" * 64, 1024,
+         "a" * 64, 2048, 205, "p2/manifest", "b" * 64,
+         "archive_safety_required_paths", "admin-1"),
+    )
+    rejected(
+        db,
+        "UPDATE source_vault_registrations SET container_sha256=? WHERE registration_id='source-r2'",
+        ("d" * 64,),
+        "B2 source registration mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM source_vault_registrations WHERE registration_id='source-r2'",
+        label="B2 source registration deletion",
+    )
+    assert db.execute(
+        """SELECT COUNT(*) FROM revisions r JOIN source_vault_registrations s
+           ON s.project_id=r.project_id AND s.revision_id=r.revision_id
+           AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256
+           WHERE r.revision_id='r2'"""
+    ).fetchone()[0] == 1
+    assert db.execute(
+        "SELECT COUNT(*) FROM revision_verifications WHERE revision_id='r2'"
+    ).fetchone()[0] == 0
+
     # Membership role values are constrained and scoped to a project.
     db.execute(
         "INSERT INTO project_memberships(project_id,user_id,role,granted_by) VALUES(?,?,?,?)",

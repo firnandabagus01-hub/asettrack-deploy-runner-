@@ -363,6 +363,20 @@ test("owner login proxies Firebase credentials and issues only the HttpOnly DevS
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test("malformed login identity returns 401 for readiness probe without Firebase lookup", async () => {
+  const originalFetch = globalThis.fetch;
+  let providerCalled = false;
+  globalThis.fetch = async () => { providerCalled = true; throw new Error("Firebase must not be called"); };
+  try {
+    const response = await worker.fetch(ownerAuthRequest("/auth/login", {
+      username: "__devstudio_readiness_probe__", password: "not-a-real-credential"
+    }), ownerAuthBindings());
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "unauthorized" });
+    assert.equal(providerCalled, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("tester email login is authenticated by Firebase and receives only its Firestore read-only role", async () => {
   const testerEmail = "tester@example.test";
   const { token, jwk } = await signedToken({ email: testerEmail });

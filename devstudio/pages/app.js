@@ -161,7 +161,7 @@ async function validateB2SourceBundle(){
       const messages={
         401:"Sesi admin tidak valid. Login ulang lalu coba lagi.",
         403:"Ditolak: periksa role admin dan sesi/CSRF.",
-        422:data.error==="dvb2_authentication_failed"?"Passphrase B2 tidak cocok atau autentikasi bundle gagal.":data.error==="source_archive_rejected"?"Arsip ditolak pemeriksaan keamanan: "+String(data.reason||"alasan tidak tersedia")+"\\n"+(Array.isArray(data.excludedCandidates)&&data.excludedCandidates.length?"Kandidat pengecualian ("+String(data.excludedCandidateCount||data.excludedCandidates.length)+"):\\n"+data.excludedCandidates.map(item=>"- "+String(item.path||"?")+" ["+String(item.category||"review_required")+"]").join("\\n")+(data.excludedCandidatesTruncated?"\\n…daftar dibatasi 100 entri":""):(data.rejectedComponent?"Komponen: "+String(data.rejectedComponent).slice(0,120):"Nama komponen belum tersedia")):"Validasi gagal: "+String(data.error||"422"),
+        422:data.error==="dvb2_authentication_failed"?"Passphrase B2 tidak cocok atau autentikasi bundle gagal.":data.error==="source_archive_rejected"?"Arsip ditolak pemeriksaan keamanan: "+String(data.reason||"alasan tidak tersedia")+"\n"+(Array.isArray(data.excludedCandidates)&&data.excludedCandidates.length?"Kandidat pengecualian ("+String(data.excludedCandidateCount||data.excludedCandidates.length)+"):\n"+data.excludedCandidates.map(item=>"- "+String(item.path||"?")+" ["+String(item.category||"review_required")+"]").join("\n")+(data.excludedCandidatesTruncated?"\n…daftar dibatasi 100 entri":""):(data.rejectedComponent?"Komponen: "+String(data.rejectedComponent).slice(0,120):"Nama komponen belum tersedia")):"Validasi gagal: "+String(data.error||"422"),
         429:"Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
         503:"Validasi gagal ("+String(data.error||"service_unavailable")+"). Source tidak diubah."
       };
@@ -310,11 +310,11 @@ $("ai-form").addEventListener("submit",async event=>{
   if(!question)return;
   const send=$("ai-send");send.disabled=true;send.textContent="Memproses…";
   if(!$("ai-conversation").querySelector(".ai-message"))$("ai-conversation").replaceChildren();
-  renderAiMessage("user",question+(code?"\\n\\n[Kode/log terpilih dikirim]":""));
+  renderAiMessage("user",question+(code?"\n\n[Kode/log terpilih dikirim]":""));
   try{
     const result=await apiPost("/api/v1/ai/chat",{task:"general",question,code,history:aiHistory.slice(-6),consent:true});
     const answer=String(result.answer||"Model tidak mengembalikan jawaban.");
-    aiHistory.push({role:"user",content:question+(code?"\\n\\nKode/log terpilih:\\n"+code:"")},{role:"assistant",content:answer});
+    aiHistory.push({role:"user",content:question+(code?"\n\nKode/log terpilih:\n"+code:"")},{role:"assistant",content:answer});
     renderAiMessage("assistant",answer);
     $("ai-question").value="";$("ai-code").value="";
   }catch(error){

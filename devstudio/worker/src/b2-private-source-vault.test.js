@@ -2,20 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
-if (typeof globalThis.crypto?.DigestStream !== "function") {
-  Object.defineProperty(globalThis.crypto, "DigestStream", {
-    configurable: true,
-    value: class extends WritableStream {
-      constructor(algorithm) {
-        let resolveDigest;
-        const digest = new Promise(resolve => { resolveDigest = resolve; });
-        const hash = createHash(String(algorithm).toLowerCase().replace("-", ""));
-        super({ write(chunk) { hash.update(chunk); }, close() { resolveDigest(hash.digest()); } });
-        this.digest = digest;
-      }
-    }
-  });
-}
 import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
 
 const bucketId = "14e9650daea37a5dad2a021d";
@@ -116,19 +102,31 @@ function sha256(bytes) {
 }
 
 function b2ReadFetch({ objectName, bytes }) {
-  return async (input) => {
+  return async (input, init = {}) => {
     const url = String(input);
     if (url.includes("b2_authorize_account")) return authResponse();
     if (url.includes("b2_list_file_names")) {
       return new Response(JSON.stringify({
         files: [{
           fileName: objectName, fileId: "file-id-1",
-          contentLength: bytes.byteLength, action: "upload"
+          contentLength: bytes.byteLength, contentSha1: createHash("sha1").update(bytes).digest("hex"), action: "upload"
         }]
       }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.includes("b2_download_file_by_id")) {
-      return new Response(bytes, { status: 200 });
+      const headers = {
+        "content-length": String(bytes.byteLength),
+        "x-bz-content-sha1": createHash("sha1").update(bytes).digest("hex"),
+        "x-bz-file-id": "file-id-1"
+      };
+      if (init.method === "HEAD") return new Response(null, { status: 200, headers });
+      if (init.headers?.range === "bytes=0-3") {
+        return new Response(bytes.slice(0, 4), {
+          status: 206,
+          headers: { ...headers, "content-length": "4", "content-range": `bytes 0-3/${bytes.byteLength}` }
+        });
+      }
+      return new Response(bytes, { status: 200, headers });
     }
     throw new Error("unexpected_test_request");
   };
@@ -189,9 +187,13 @@ test("inspects existing prefix objects read-only and reports hash plus container
   assert.equal(result.objectCount, 1);
   assert.equal(result.totalBytes, bytes.byteLength);
   assert.equal(result.objects[0].objectName, objectName);
-  assert.equal(result.objects[0].sha256, sha256(bytes));
+  assert.equal(result.objects[0].providerSha1, createHash("sha1").update(bytes).digest("hex"));
+  assert.equal(result.objects[0].providerChecksumStatus, "reported_by_backblaze");
+  assert.equal(result.objects[0].prefixBytesRead, 4);
+  assert.equal(result.objects[0].fullContentHashed, false);
   assert.equal(result.objects[0].formatHint, "ATB1_ENCRYPTED_CONTAINER");
   assert.equal(result.objects[0].decrypted, false);
+  assert.equal("sha256" in result.objects[0], false);
   assert.equal("bytes" in result.objects[0], false);
 });
 

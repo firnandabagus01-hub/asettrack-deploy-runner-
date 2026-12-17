@@ -1,6 +1,6 @@
 {
   "operation": "read_files",
   "paths": [
-    "WEBSITE/02_WORKING/workers/storage/worker.js"
+    "WEBSITE/02_WORKING/tests/e2e/asset-offline.spec.js"
   ]
 }

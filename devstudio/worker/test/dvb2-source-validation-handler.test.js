@@ -42,7 +42,7 @@ test("admin DVB2 validation reads fixed B2 object and returns metadata only", as
       return { readImmutable: async args => {
         requested = args;
         return {
-          objectName: args.objectName, storedBytes: 11479816,
+          objectName: args.objectName, storedBytes: 7731064,
           sha256: args.expectedSha256, readbackVerified: true,
           bytes: new Uint8Array(CONTAINER)
         };
@@ -62,8 +62,8 @@ test("admin DVB2 validation reads fixed B2 object and returns metadata only", as
   assert.equal(body.archiveEntries, 178);
   assert.equal(body.sourceBytesReturned, false);
   assert.equal(Object.hasOwn(body, "archive"), false);
-  assert.equal(requested.objectName, "devstudio/source/CURRENT-source-bundle.enc");
-  assert.equal(requested.expectedSha256, "c08341e11cbeadace23bc69e52919a88c9dd15cda1d1c8d3200a8cf8613fcab7");
+  assert.equal(requested.objectName, "devstudio/source/CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc");
+  assert.equal(requested.expectedSha256, "0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772");
 });
 
 test("DVB2 validation identifies safe stage when inspector initialization fails", async () => {

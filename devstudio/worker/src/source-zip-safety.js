@@ -17,11 +17,15 @@ const LOCAL_SIGNATURE = 0x04034b50;
 const reject = reason => ({ ok: false, reason: "archive_" + reason });
 
 function sensitiveOrGeneratedName(name) {
-  return name.split("/").some(part => {
+  for (const part of name.split("/")) {
     const value = part.toLowerCase();
-    return FORBIDDEN_DIRS.has(value) || value.startsWith(".env") ||
-      SECRET_FILES.has(value) || /\.(?:bak|backup|old|orig)$/i.test(value);
-  });
+    if (FORBIDDEN_DIRS.has(value) || value.startsWith(".env") ||
+        SECRET_FILES.has(value) || /\.(?:bak|backup|old|orig)$/i.test(value)) {
+      // Return only the offending path component, never file contents.
+      return part.slice(0, 120);
+    }
+  }
+  return null;
 }
 
 function safeName(raw) {
@@ -99,7 +103,11 @@ export function inspectSourceZip(bytes) {
     try { name = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength)); }
     catch { return reject("filename_encoding_invalid"); }
     if (!safeName(name)) return reject("unsafe_path");
-    if (sensitiveOrGeneratedName(name)) return reject("sensitive_or_generated_content");
+    const rejectedComponent = sensitiveOrGeneratedName(name);
+    if (rejectedComponent) return {
+      ...reject("sensitive_or_generated_content"),
+      rejectedComponent
+    };
     const key = name.normalize("NFC").toLocaleLowerCase("en-US");
     if (names.has(key)) return reject("duplicate_path");
     names.add(key);

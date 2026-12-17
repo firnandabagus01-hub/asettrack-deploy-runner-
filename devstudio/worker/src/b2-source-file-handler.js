@@ -105,6 +105,18 @@ function locateZipEntry(bytes, wantedPath) {
   return found;
 }
 
+export async function extractSourceTextFile(bytes, requestedPath) {
+  const entry = locateZipEntry(bytes, requestedPath);
+  const extracted = entry.method === 0 ? new Uint8Array(entry.data) : await inflateRaw(entry.data, entry.uncompressed);
+  try {
+    if (extracted.byteLength !== entry.uncompressed || crc32(extracted) !== entry.crc)
+      throw new Error("source_file_integrity_failed");
+    const content = new TextDecoder("utf-8", { fatal: true }).decode(extracted);
+    if (content.includes("\\u0000")) throw new Error("source_file_not_text");
+    return { content, bytes: extracted.byteLength };
+  } finally { extracted.fill(0); }
+}
+
 /** Admin-only, bounded text extraction from the immutable, SHA-pinned B2 archive. */
 export async function handleB2SourceFile({ request, env, session,
   inspectorFactory = createB2SourceVaultInspector, decrypt = decryptDvb2SourceBundle,

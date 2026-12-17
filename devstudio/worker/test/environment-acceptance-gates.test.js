@@ -72,7 +72,7 @@ test("Development and Staging accept only verified revisions and remain queued w
     const result = await response.json();
     assert.equal(result.job.environment, environment);
     assert.equal(result.job.status, "queued");
-    assert.equal(result.dispatch, "disabled_pending_private_source_vault");
+    assert.equal(result.dispatch, "disabled_pending_runner_verifier");
     assert.match(db.statements[0].sql, /INNER JOIN revision_verifications v/);
     assert.match(db.statements[0].sql, /v.source_sha256 = r.source_sha256 AND v.manifest_sha256 = r.manifest_sha256/);
     assert.match(db.statements[1].sql, /build.requested/);

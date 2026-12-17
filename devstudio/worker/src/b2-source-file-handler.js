@@ -156,6 +156,7 @@ export async function handleB2SourceFile({ request, env, session,
   const ip = request.headers.get("cf-connecting-ip");
   if (!ip || ip.length > 64) return json(503, { error: "service_unavailable" });
   let stored = null, plaintext = null;
+  let diagnosticStage = "rate_limit";
   try {
     const [uidLimit, ipLimit] = await Promise.all([
       env.API_RATE_LIMITER.limit({ key: "source-file:uid:" + session.uid }),
@@ -165,6 +166,7 @@ export async function handleB2SourceFile({ request, env, session,
     if (!uidLimit?.success || !ipLimit?.success) return json(503, { error: "service_unavailable" });
 
     let project = null, baseline = null, deltaChain = [];
+    diagnosticStage = "revision_lookup";
     if (revisionId) {
       if (!env.DB) return json(503, { error: "source_revision_database_unavailable" });
       project = await env.DB.prepare(
@@ -188,12 +190,14 @@ export async function handleB2SourceFile({ request, env, session,
       });
     }
 
+    diagnosticStage = "b2_inspector_init";
     const inspector = await inspectorFactory({
       applicationKeyId: env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID,
       applicationKey: env.B2_SOURCE_INSPECTION_APPLICATION_KEY,
       expectedBucketId: env.B2_SOURCE_EXPECTED_BUCKET_ID,
       expectedBucketName: env.B2_SOURCE_EXPECTED_BUCKET_NAME
     });
+    diagnosticStage = "b2_object_read";
     stored = await inspector.readImmutable({
       objectName: baseline?.container_object_key || OBJECT_NAME,
       expectedSha256: baseline?.container_sha256 || EXPECTED_SHA256,
@@ -203,19 +207,23 @@ export async function handleB2SourceFile({ request, env, session,
         stored.sha256 !== (baseline?.container_sha256 || EXPECTED_SHA256) ||
         stored.storedBytes !== (baseline?.container_bytes || STORED_BYTES))
       return json(503, { error: "source_bundle_identity_rejected" });
+    diagnosticStage = "decrypt";
     plaintext = await decrypt({
       containerBytes: stored.bytes, derivedKeyBase64: env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64,
       maximumContainerBytes: MAX_CONTAINER_BYTES, maximumPlaintextBytes: MAX_PLAINTEXT_BYTES
     });
+    diagnosticStage = "archive_inspection";
     const checked = inspectZip(plaintext);
     if (!checked?.ok) return json(422, { error: "source_archive_rejected" });
     if (revisionId && await sha256Hex(plaintext) !== baseline.archive_sha256)
       return json(503, { error: "source_baseline_archive_digest_mismatch" });
     let baseContent = null;
+    diagnosticStage = "file_extract";
     try { baseContent = (await extractSourceTextFile(plaintext, requestedPath)).content; }
     catch (error) {
       if (error?.message !== "source_file_not_found") throw error;
     }
+    diagnosticStage = "delta_overlay";
     const overlay = applySourceDeltaToFile(baseContent, requestedPath, deltaChain.map(item => item.patch));
     if (!overlay.exists) return json(404, { error: "source_file_not_found" });
     const bytes = new TextEncoder().encode(overlay.content).byteLength;
@@ -227,7 +235,7 @@ export async function handleB2SourceFile({ request, env, session,
   } catch (error) {
     const code = typeof error?.message === "string" &&
       /^(?:source_file|source_delta|b2_workspace|b2_inspector|dvb2)_[a-z0-9_]+$/.test(error.message)
-      ? error.message : "source_file_read_failed";
+      ? error.message : "source_file_read_failed_" + diagnosticStage;
     console.error("[DevStudio source file diagnostic]", JSON.stringify({ errorCode: code }));
     if (code === "source_file_integrity_failed") return json(422, { error: code });
     if (code === "source_file_not_text") return json(415, { error: code });

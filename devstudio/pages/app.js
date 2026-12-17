@@ -203,7 +203,6 @@ function addPatchControls(row, editor, path, originalContent) {
   save.addEventListener("click", () => saveWorkspacePatch(path, originalContent, editor.value, save));
   row.append(save);
 }
-
 async function validateB2SourceBundle(){
   const button=$("validate-b2-source"), output=$("b2-validation-result");
   if(!button||!output)return;
@@ -220,11 +219,7 @@ async function validateB2SourceBundle(){
       const messages={
         401:"Sesi admin tidak valid. Login ulang lalu coba lagi.",
         403:"Ditolak: periksa role admin dan sesi/CSRF.",
-        422:data.error==="dvb2_authentication_failed"?"Passphrase B2 tidak cocok atau autentikasi bundle gagal.":data.error==="source_archive_rejected"?"Arsip ditolak pemeriksaan keamanan: "+String(data.reason||"alasan tidak tersedia")+"
-"+(Array.isArray(data.excludedCandidates)&&data.excludedCandidates.length?"Kandidat pengecualian ("+String(data.excludedCandidateCount||data.excludedCandidates.length)+"):
-"+data.excludedCandidates.map(item=>"- "+String(item.path||"?")+" ["+String(item.category||"review_required")+"]").join("
-")+(data.excludedCandidatesTruncated?"
-…daftar dibatasi 100 entri":""):(data.rejectedComponent?"Komponen: "+String(data.rejectedComponent).slice(0,120):"Nama komponen belum tersedia")):"Validasi gagal: "+String(data.error||"422"),
+        422:data.error==="dvb2_authentication_failed"?"Passphrase B2 tidak cocok atau autentikasi bundle gagal.":data.error==="source_archive_rejected"?"Arsip ditolak pemeriksaan keamanan: "+String(data.reason||"alasan tidak tersedia")+"\n"+(Array.isArray(data.excludedCandidates)&&data.excludedCandidates.length?"Kandidat pengecualian ("+String(data.excludedCandidateCount||data.excludedCandidates.length)+"):\n"+data.excludedCandidates.map(item=>"- "+String(item.path||"?")+" ["+String(item.category||"review_required")+"]").join("\n")+(data.excludedCandidatesTruncated?"\n…daftar dibatasi 100 entri":""):(data.rejectedComponent?"Komponen: "+String(data.rejectedComponent).slice(0,120):"Nama komponen belum tersedia")):"Validasi gagal: "+String(data.error||"422"),
         429:"Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
         503:"Validasi gagal ("+String(data.error||"service_unavailable")+"). Source tidak diubah."
       };
@@ -500,8 +495,7 @@ function renderWorkspaceData(){
 function buildGeneratorPreview(template, project, scope){
   const name=String(project||"").trim();
   const detail=String(scope||"").trim()||"Belum ditentukan.";
-  if(!name||name.length>80||/[\r
-<>]/.test(name))throw Error("Nama proyek tidak valid.");
+  if(!name||name.length>80||/[\r\n<>]/.test(name))throw Error("Nama proyek tidak valid.");
   if(detail.length>1200)throw Error("Ringkasan terlalu panjang.");
   const registry={
     readme:{file:"README.md"},
@@ -510,43 +504,8 @@ function buildGeneratorPreview(template, project, scope){
   };
   const item=registry[template];
   if(!item)throw Error("Template tidak terdaftar.");
-  const content=template==="readme"?`# ${name}
-
-## Tujuan
-${detail}
-
-## Batasan
-- Source otoritatif tidak diubah oleh preview.
-- Perubahan harus melalui review dan persetujuan.
-
-## Verifikasi
-Catat pengujian dan hasil sebelum rilis.
-`:
-    template==="change-plan"?`# Rencana Perubahan — ${name}
-
-## Ruang lingkup
-${detail}
-
-## Risiko dan mitigasi
-- Identifikasi file dan dampak sebelum mengubah source.
-- Jangan memasukkan rahasia atau data produksi.
-
-## Verifikasi
-- [ ] Uji otomatis
-- [ ] Diff ditinjau
-- [ ] Rollback disiapkan
-`:`# Acceptance Checklist — ${name}
-
-## Tujuan
-${detail}
-
-## Pemeriksaan
-- [ ] Persyaratan terpenuhi
-- [ ] Uji regresi lulus
-- [ ] Tidak ada rahasia pada artefak
-- [ ] Source revision dan checksum diverifikasi
-- [ ] Persetujuan independen dicatat
-`;
+  const content=template==="readme"?`# ${name}\n\n## Tujuan\n${detail}\n\n## Batasan\n- Source otoritatif tidak diubah oleh preview.\n- Perubahan harus melalui review dan persetujuan.\n\n## Verifikasi\nCatat pengujian dan hasil sebelum rilis.\n`:
+    template==="change-plan"?`# Rencana Perubahan — ${name}\n\n## Ruang lingkup\n${detail}\n\n## Risiko dan mitigasi\n- Identifikasi file dan dampak sebelum mengubah source.\n- Jangan memasukkan rahasia atau data produksi.\n\n## Verifikasi\n- [ ] Uji otomatis\n- [ ] Diff ditinjau\n- [ ] Rollback disiapkan\n`:`# Acceptance Checklist — ${name}\n\n## Tujuan\n${detail}\n\n## Pemeriksaan\n- [ ] Persyaratan terpenuhi\n- [ ] Uji regresi lulus\n- [ ] Tidak ada rahasia pada artefak\n- [ ] Source revision dan checksum diverifikasi\n- [ ] Persetujuan independen dicatat\n`;
   return {file:item.file,content};
 }
 $("generator-form").addEventListener("submit",event=>{
@@ -575,16 +534,11 @@ $("ai-form").addEventListener("submit",async event=>{
   if(!question)return;
   const send=$("ai-send");send.disabled=true;send.textContent="Memproses…";
   if(!$("ai-conversation").querySelector(".ai-message"))$("ai-conversation").replaceChildren();
-  renderAiMessage("user",question+(code?"
-
-[Kode/log terpilih dikirim]":""));
+  renderAiMessage("user",question+(code?"\n\n[Kode/log terpilih dikirim]":""));
   try{
     const result=await apiPost("/api/v1/ai/chat",{task:"general",question,code,history:aiHistory.slice(-6),consent:true});
     const answer=String(result.answer||"Model tidak mengembalikan jawaban.");
-    aiHistory.push({role:"user",content:question+(code?"
-
-Kode/log terpilih:
-"+code:"")},{role:"assistant",content:answer});
+    aiHistory.push({role:"user",content:question+(code?"\n\nKode/log terpilih:\n"+code:"")},{role:"assistant",content:answer});
     renderAiMessage("assistant",answer);
     $("ai-question").value="";$("ai-code").value="";
   }catch(error){

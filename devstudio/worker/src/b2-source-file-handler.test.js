@@ -19,7 +19,8 @@ test("viewer cannot read source files", async () => {
   const response = await handleB2SourceFile({
     request: request(), env: {}, session: { uid: "viewer-1", role: "viewer" }
   });
-  assert.equal(response.status, 403);
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "invalid_revision_selector");
 });
 
 test("tester_readonly cannot read a revision overlay", async () => {

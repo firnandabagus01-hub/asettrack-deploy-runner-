@@ -54,47 +54,6 @@ async function digestHex(algorithm, bytes) {
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function streamedDigestAndSignature(response, maximum) {
-  if (!response?.ok) throw new Error("b2_source_provider_request_failed");
-  const declared = Number(response.headers?.get?.("content-length"));
-  if (Number.isFinite(declared) && declared > maximum)
-    throw new Error("b2_source_response_too_large");
-  if (!response.body?.tee || typeof crypto.DigestStream !== "function")
-    throw new Error("b2_source_streaming_digest_unavailable");
-
-  const [hashBody, signatureBody] = response.body.tee();
-  const digestStream = new crypto.DigestStream("SHA-256");
-  let total = 0;
-  const bounded = new TransformStream({
-    transform(chunk, controller) {
-      total += chunk.byteLength;
-      if (total > maximum) throw new Error("b2_source_response_too_large");
-      controller.enqueue(chunk);
-    }
-  });
-  const digestDone = hashBody.pipeThrough(bounded).pipeTo(digestStream);
-  const reader = signatureBody.getReader();
-  const firstBytes = [];
-  try {
-    while (firstBytes.length < 4) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      for (const byte of value) {
-        if (firstBytes.length < 4) firstBytes.push(byte);
-      }
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock?.();
-  }
-  await digestDone;
-  const digest = await digestStream.digest;
-  return Object.freeze({
-    totalBytes: total,
-    sha256: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""),
-    signatureHex: firstBytes.map(b => b.toString(16).padStart(2, "0")).join("")
-  });
-}
 
 function safeObjectName(value, prefix) {
   if (typeof value !== "string" || !value.startsWith(prefix) ||
@@ -229,19 +188,39 @@ export async function createB2PrivateSourceVault({
         totalBytes += size;
         const downloadUrl = new URL(downloadBase + "/b2api/v4/b2_download_file_by_id");
         downloadUrl.searchParams.set("fileId", file.fileId);
-        const response = await fetchImpl(downloadUrl.toString(), {
-          method: "GET", headers: { authorization: authToken },
+        const head = await fetchImpl(downloadUrl.toString(), {
+          method: "HEAD", headers: { authorization: authToken },
           signal: AbortSignal.timeout(timeoutMs)
         });
-        const streamed = await streamedDigestAndSignature(response, size);
-        if (streamed.totalBytes !== size)
-          throw new Error("b2_source_inspection_length_mismatch");
-        const formatHint = streamed.signatureHex === "41544231" ? "ATB1_ENCRYPTED_CONTAINER"
-          : streamed.signatureHex === "504b0304" || streamed.signatureHex === "504b0506" || streamed.signatureHex === "504b0708"
+        const providerSha1 = head.headers?.get?.("x-bz-content-sha1") || "";
+        const headLength = Number(head.headers?.get?.("content-length"));
+        const headFileId = head.headers?.get?.("x-bz-file-id");
+        if (!head.ok || headLength !== size || headFileId !== file.fileId ||
+            (providerSha1 !== "none" && !/^[a-f0-9]{40}$/i.test(providerSha1)))
+          throw new Error("b2_source_inspection_provider_metadata_rejected");
+        const response = await fetchImpl(downloadUrl.toString(), {
+          method: "GET",
+          headers: { authorization: authToken, range: "bytes=0-3" },
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        const expectedRange = "bytes 0-3/" + size;
+        if (size < 4 || response.status !== 206 ||
+            response.headers?.get?.("content-range") !== expectedRange ||
+            Number(response.headers?.get?.("content-length")) !== 4)
+          throw new Error("b2_source_inspection_range_rejected");
+        const prefix = await boundedBytes(response, 4);
+        if (prefix.byteLength !== 4)
+          throw new Error("b2_source_inspection_prefix_length_mismatch");
+        const signatureHex = Array.from(prefix, value => value.toString(16).padStart(2, "0")).join("");
+        const formatHint = signatureHex === "41544231" ? "ATB1_ENCRYPTED_CONTAINER"
+          : signatureHex === "504b0304" || signatureHex === "504b0506" || signatureHex === "504b0708"
             ? "ZIP_CONTAINER" : "OPAQUE_OR_UNKNOWN";
         inspected.push(Object.freeze({
-          objectName: name, storedBytes: size, uploadTimestamp: Number.isSafeInteger(file.uploadTimestamp) ? file.uploadTimestamp : null,
-          sha256: streamed.sha256, signatureHex: streamed.signatureHex, formatHint, contentRead: true, decrypted: false
+          objectName: name, storedBytes: size,
+          uploadTimestamp: Number.isSafeInteger(file.uploadTimestamp) ? file.uploadTimestamp : null,
+          providerSha1: providerSha1 === "none" ? null : providerSha1.toLowerCase(),
+          providerChecksumStatus: providerSha1 === "none" ? "unavailable" : "reported_by_backblaze",
+          signatureHex, formatHint, prefixBytesRead: 4, fullContentHashed: false, decrypted: false
         }));
       }
       return Object.freeze({ objectCount: inspected.length, totalBytes, objects: Object.freeze(inspected) });

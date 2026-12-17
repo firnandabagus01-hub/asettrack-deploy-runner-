@@ -181,6 +181,81 @@ async function handleReview({ request, env, session, slug, changeId }) {
   if (Number(result?.meta?.changes ?? 0) !== 1) return json(409, { error: "review_state_changed" });
   return json(200, { change: { change_id: changeId, status: body.decision, reviewed_by: session.uid } });
 }
+
+async function handleReadPatch({ request, env, session, slug, changeId, vaultFactory = createB2WorkspaceVault }) {
+  if (!["admin", "operator", "reviewer"].includes(session.role)) return json(403, { error: "forbidden" });
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB ||
+      !env.B2_WORKSPACE_KEY_ID || !env.B2_WORKSPACE_APPLICATION_KEY ||
+      !env.B2_SOURCE_EXPECTED_BUCKET_ID || !env.API_RATE_LIMITER)
+    return json(503, { error: "workspace_configuration_unavailable" });
+  const limited = await rateLimit(request, session, env, "code-change-read");
+  if (limited === "limited") return json(429, { error: "rate_limited" });
+  if (!limited) return json(503, { error: "service_unavailable" });
+  try {
+    const row = await env.DB.prepare(
+      "SELECT c.patch_object_key,c.patch_sha256,c.base_revision_id,c.status,c.requested_by " +
+      "FROM code_change_requests c INNER JOIN projects p ON p.project_id=c.project_id " +
+      "INNER JOIN project_memberships m ON m.project_id=p.project_id " +
+      "WHERE c.change_id=? AND p.slug=? AND p.status='active' AND m.user_id=? " +
+      "AND m.role IN ('operator','admin','reviewer') LIMIT 1"
+    ).bind(changeId, slug, session.uid).first();
+    if (!row) return json(404, { error: "change_not_found" });
+    const vault = await vaultFactory({
+      applicationKeyId: env.B2_WORKSPACE_KEY_ID,
+      applicationKey: env.B2_WORKSPACE_APPLICATION_KEY,
+      expectedBucketId: env.B2_SOURCE_EXPECTED_BUCKET_ID,
+      expectedBucketName: "palapa-devstudio-vault"
+    });
+    const stored = await vault.readImmutable({
+      objectName: row.patch_object_key, expectedSha256: row.patch_sha256,
+      maximumBytes: MAX_PATCH_BYTES
+    });
+    try {
+      const patch = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(stored.bytes));
+      if (!patch || patch.format !== "palapa-code-patch-v1" ||
+          patch.change_id !== changeId || patch.base_revision_id !== row.base_revision_id ||
+          patch.project_slug !== slug || !Array.isArray(patch.files) || patch.files.length > MAX_FILES)
+        return json(503, { error: "patch_identity_rejected" });
+      const files = await env.DB.prepare(
+        "SELECT file_path,operation,before_sha256,after_sha256 FROM code_change_files WHERE change_id=? ORDER BY file_path"
+      ).bind(changeId).all();
+      if (!Array.isArray(files?.results) || files.results.length !== patch.files.length)
+        return json(503, { error: "patch_manifest_mismatch" });
+      return json(200, {
+        change: { change_id: changeId, status: row.status,
+          base_revision_id: row.base_revision_id, patch_sha256: row.patch_sha256 },
+        files: files.results, patch: { format: patch.format, files: patch.files }
+      });
+    } finally { stored.bytes.fill(0); }
+  } catch (error) {
+    const code = typeof error?.message === "string" && /^b2_workspace_[a-z0-9_]+$/.test(error.message)
+      ? error.message : "code_change_read_failed";
+    console.error("[DevStudio code change]", JSON.stringify({ stage: "read", errorCode: code }));
+    return json(503, { error: code });
+  }
+}
+
+async function handleSubmitForReview({ request, env, session, slug, changeId }) {
+  if (!["admin", "operator"].includes(session.role)) return json(403, { error: "forbidden" });
+  if (!authorizedMutation(request, env, session)) return json(403, { error: "forbidden" });
+  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER)
+    return json(503, { error: "service_unavailable" });
+  const limited = await rateLimit(request, session, env, "code-change-submit-for-review");
+  if (limited === "limited") return json(429, { error: "rate_limited" });
+  if (!limited) return json(503, { error: "service_unavailable" });
+  const bounded = await readBoundedText(request, 4096);
+  if (!bounded.ok) return json(400, { error: "invalid_request" });
+  try { JSON.parse(bounded.text || "{}"); } catch { return json(400, { error: "invalid_json" }); }
+  const result = await env.DB.prepare(
+    "UPDATE code_change_requests SET status='submitted',submitted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
+    "WHERE change_id=? AND requested_by=? AND status='draft' AND project_id IN " +
+    "(SELECT p.project_id FROM projects p INNER JOIN project_memberships m ON m.project_id=p.project_id " +
+    "WHERE p.slug=? AND p.status='active' AND m.user_id=? AND m.role IN ('operator','admin'))"
+  ).bind(changeId, session.uid, slug, session.uid).run();
+  if (Number(result?.meta?.changes ?? 0) !== 1) return json(409, { error: "draft_not_found_or_not_owned" });
+  return json(200, { change: { change_id: changeId, status: "submitted" } });
+}
+
 export async function handleCodeChangeRequest({ request, env, session,
   vaultFactory = createB2WorkspaceVault }) {
   const url = new URL(request.url);

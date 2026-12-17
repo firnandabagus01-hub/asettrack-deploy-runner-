@@ -42,11 +42,10 @@ jobs:
 
           const token = process.env.MCP_TOKEN || "";
           const endpoint = process.env.MCP_ENDPOINT;
-          const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-          const changed = (event.commits || []).flatMap(c => c.added || []).concat(
-            (event.commits || []).flatMap(c => c.modified || [])
-          );
-          const manifests = [...new Set(changed.filter(p => /^requests\/[a-z0-9_-]{1,48}\.json$/.test(p)))];
+          const requestDir = "requests";
+          const manifests = fs.readdirSync(requestDir)
+            .filter(name => /^[a-z0-9_-]{1,48}\\.json$/.test(name))
+            .map(name => requestDir + "/" + name);
           if (token.length < 32 || token.length > 512) throw new Error("missing_or_invalid_readonly_token");
           if (manifests.length !== 1) throw new Error("exactly_one_request_manifest_required");
           const request = JSON.parse(fs.readFileSync(manifests[0], "utf8"));

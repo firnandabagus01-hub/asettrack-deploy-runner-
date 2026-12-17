@@ -50,7 +50,10 @@ function objectName(value) {
     throw new Error("b2_inspector_object_name_rejected");
   return value;
 }
-/** Dedicated least-privilege inspector: listFiles + readFiles only. */
+/**
+ * Scoped inspector. It only exposes list/read operations and never calls B2 write/delete APIs.
+ * The supplied B2 key may have writeFiles permission; bucket and prefix scope are verified.
+ */
 export async function createB2SourceVaultInspector({
   applicationKeyId, applicationKey, expectedBucketId, expectedBucketName,
   fetchImpl = fetch, timeoutMs = 15000
@@ -71,12 +74,13 @@ export async function createB2SourceVaultInspector({
   const capabilities = allowed?.capabilities;
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
-      !Array.isArray(capabilities) || capabilities.length !== 2 ||
+      !Array.isArray(capabilities) || capabilities.length !== 3 ||
       !capabilities.includes("listFiles") || !capabilities.includes("readFiles") ||
+      !capabilities.includes("writeFiles") || capabilities.includes("deleteFiles") ||
       !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId || allowed.buckets[0]?.name !== expectedBucketName ||
       allowed.namePrefix !== "devstudio/source/")
-    throw new Error("b2_inspector_key_must_be_strictly_read_only");
+    throw new Error("b2_inspector_key_scope_or_capabilities_rejected");
   const apiBase = apiOrigin(storage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
   const downloadBase = apiOrigin(storage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
   const token = auth.authorizationToken;

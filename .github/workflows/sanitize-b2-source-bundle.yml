@@ -1,0 +1,55 @@
+name: Sanitize B2 source bundle (immutable original)
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_sanitization:
+        description: Type SANITIZE_B2_SOURCE to create a clean NEW B2 object
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: palapa-devstudio-b2-source-sanitization
+  cancel-in-progress: false
+jobs:
+  sanitize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: github.ref == 'refs/heads/main' && inputs.confirm_sanitization == 'SANITIZE_B2_SOURCE'
+    steps:
+      - name: Checkout immutable main revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5
+        with:
+          python-version: '3.12'
+      - name: Install cryptography
+        run: python -m pip install --disable-pip-version-check 'cryptography==44.0.2'
+      - name: Validate required secrets
+        shell: bash
+        env:
+          PASSPHRASE: \${{ secrets.B2_SOURCE_BUNDLE_PASSPHRASE }}
+          B2_KEY_ID: \${{ secrets.B2_SOURCE_TRANSFER_KEY_ID }}
+          B2_APP_KEY: \${{ secrets.B2_SOURCE_TRANSFER_APPLICATION_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$PASSPHRASE" || { echo "::error::Missing B2_SOURCE_BUNDLE_PASSPHRASE"; exit 1; }
+          test -n "$B2_KEY_ID" || { echo "::error::Missing B2_SOURCE_TRANSFER_KEY_ID"; exit 1; }
+          test -n "$B2_APP_KEY" || { echo "::error::Missing B2_SOURCE_TRANSFER_APPLICATION_KEY"; exit 1; }
+      - name: Sanitize and verify B2 bundle
+        env:
+          B2_SOURCE_BUNDLE_PASSPHRASE: \${{ secrets.B2_SOURCE_BUNDLE_PASSPHRASE }}
+          B2_SOURCE_TRANSFER_KEY_ID: \${{ secrets.B2_SOURCE_TRANSFER_KEY_ID }}
+          B2_SOURCE_TRANSFER_APPLICATION_KEY: \${{ secrets.B2_SOURCE_TRANSFER_APPLICATION_KEY }}
+          GITHUB_RUN_ID: \${{ github.run_id }}
+        run: python scripts/devstudio/sanitize_b2_source_bundle.py
+      - name: Upload sanitization report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: b2-source-sanitization-report-\${{ github.run_id }}
+          path: sanitization-report.json
+          if-no-files-found: error
+          retention-days: 30

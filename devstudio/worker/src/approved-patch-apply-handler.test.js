@@ -69,7 +69,7 @@ test("applies an independently approved patch as an immutable B2 delta revision"
   const response = await handleApprovedPatchApply({
     request: makeRequest(), env, session,
     workspaceFactory: async () => ({
-      readImmutable: async () => ({ bytes: new Uint8Array(f.patchBytes) }),
+      readImmutable: async () => ({ bytes: new Uint8Array(f.patchBytes), readbackVerified: true, sha256: f.patchSha }),
       putImmutable: async input => ({ objectName: "devstudio/workspace/manifests/new-revision.json",
         sha256: input.expectedSha256, readbackVerified: true })
     }),

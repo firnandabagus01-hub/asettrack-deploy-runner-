@@ -1,6 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+
+if (typeof globalThis.crypto?.DigestStream !== "function") {
+  Object.defineProperty(globalThis.crypto, "DigestStream", {
+    configurable: true,
+    value: class extends WritableStream {
+      constructor(algorithm) {
+        let resolveDigest;
+        const digest = new Promise(resolve => { resolveDigest = resolve; });
+        const hash = createHash(String(algorithm).toLowerCase().replace("-", ""));
+        super({ write(chunk) { hash.update(chunk); }, close() { resolveDigest(hash.digest()); } });
+        this.digest = digest;
+      }
+    }
+  });
+}
 import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
 
 const bucketId = "14e9650daea37a5dad2a021d";

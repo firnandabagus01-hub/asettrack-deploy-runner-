@@ -192,17 +192,17 @@ async function loadSecurityStatus(){
 }
 
 async function saveWorkspacePatch(path, beforeContent, afterContent, button) {
-  if (afterContent === beforeContent) { toast("Tidak ada perubahan pada file."); return; }
+  if (afterContent === beforeContent) { toast("Tidak ada perubahan pada file."); return null; }
   const expectedProject = path.startsWith("ANDROID/") ? /android|mobile|group/i : /web|website/i;
   const project = workspaceState.loadedProjects.find(item =>
     expectedProject.test(item.slug + " " + item.display_name) &&
     (workspaceState.revisions.get(item.slug) || []).some(revision => (revision.verified === true || revision.source_validated === true)));
-  if (!project) { toast("Belum ada proyek dengan revisi terverifikasi."); return; }
+  if (!project) { toast("Belum ada proyek dengan revisi terverifikasi."); return null; }
   const revision = (workspaceState.revisions.get(project.slug) || []).find(item => item.verified === true || item.source_validated === true);
-  if (!revision) { toast("Revisi dasar belum terverifikasi."); return; }
+  if (!revision) { toast("Revisi dasar belum terverifikasi."); return null; }
   button.disabled = true;
   const originalLabel = button.textContent;
-  button.textContent = "Menyimpan patch…";
+  button.textContent = "Menyimpan draft…";
   try {
     const digest = async value => {
       const bytes = new TextEncoder().encode(value);
@@ -213,25 +213,47 @@ async function saveWorkspacePatch(path, beforeContent, afterContent, button) {
       base_revision_id: revision.revision_id,
       files: [{ path, operation: "modify", before_sha256: await digest(beforeContent), content: afterContent }]
     });
-    await apiPost("/api/v1/projects/" + encodeURIComponent(project.slug) + "/code-changes/" +
-      encodeURIComponent(created.change.change_id) + "/submit", {});
-    toast("Patch tersimpan di B2 dan diajukan untuk review: " + created.change.change_id);
-    await loadWorkspaceData();
+    toast("Draft tersimpan di B2: " + created.change.change_id + ". Belum diajukan untuk review.");
+    button.textContent = "Draft tersimpan";
+    return { projectSlug: project.slug, changeId: created.change.change_id };
   } catch (error) {
-    toast("Patch belum tersimpan: " + apiFailureMessage(error));
-  } finally {
+    toast("Draft belum tersimpan: " + apiFailureMessage(error));
     button.disabled = false;
     button.textContent = originalLabel;
+    return null;
   }
 }
 function addPatchControls(row, editor, path, originalContent) {
   editor.readOnly = false;
   editor.spellcheck = false;
   editor.setAttribute("aria-label", "Editor patch " + path);
-  const save = element("button", "button-primary", "Simpan & ajukan patch untuk review");
+  const save = element("button", "button-primary", "Simpan sebagai draft");
+  const submit = element("button", "button-secondary", "Ajukan draft untuk review");
   save.type = "button";
-  save.addEventListener("click", () => saveWorkspacePatch(path, originalContent, editor.value, save));
-  row.append(save);
+  submit.type = "button";
+  submit.disabled = true;
+  let savedDraft = null;
+  save.addEventListener("click", async () => {
+    if (savedDraft) return;
+    savedDraft = await saveWorkspacePatch(path, originalContent, editor.value, save);
+    if (savedDraft) submit.disabled = false;
+  });
+  submit.addEventListener("click", async () => {
+    if (!savedDraft) return;
+    submit.disabled = true;
+    submit.textContent = "Mengajukan…";
+    try {
+      await apiPost("/api/v1/projects/" + encodeURIComponent(savedDraft.projectSlug) + "/code-changes/" +
+        encodeURIComponent(savedDraft.changeId) + "/submit", {});
+      toast("Draft diajukan untuk review independen: " + savedDraft.changeId);
+      await loadWorkspaceData();
+    } catch (error) {
+      toast("Pengajuan review gagal: " + apiFailureMessage(error));
+      submit.disabled = false;
+      submit.textContent = "Ajukan draft untuk review";
+    }
+  });
+  row.append(save, submit);
 }
 async function validateB2SourceBundle(){
   const button=$("validate-b2-source"), output=$("b2-validation-result");

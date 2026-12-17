@@ -363,6 +363,51 @@ test("owner login proxies Firebase credentials and issues only the HttpOnly DevS
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test("tester email login is authenticated by Firebase and receives only its Firestore read-only role", async () => {
+  const testerEmail = "tester@example.test";
+  const { token, jwk } = await signedToken({ email: testerEmail });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const value = String(url);
+    if (value.includes("identitytoolkit.googleapis.com") && value.includes("signInWithPassword")) {
+      const body = JSON.parse(options.body || "{}");
+      assert.equal(body.email, testerEmail);
+      return Response.json({ idToken: token, email: testerEmail, localId: UID });
+    }
+    if (value.includes("identitytoolkit.googleapis.com") && value.includes("accounts:lookup"))
+      return Response.json({ users: [{ localId: UID, email: testerEmail, emailVerified: true }] });
+    if (value.includes("service_accounts/v1/jwk/"))
+      return Response.json({ keys: [jwk] }, { headers: { "cache-control": "public, max-age=3600" } });
+    if (value.includes("/documents/devstudio_users/"))
+      return Response.json({ fields: { active: { booleanValue: true },
+        role: { stringValue: "tester_readonly" }, email: { stringValue: testerEmail } } });
+    throw new Error("unexpected upstream");
+  };
+  try {
+    const response = await worker.fetch(ownerAuthRequest("/auth/login", {
+      username: testerEmail, password: "tester-password"
+    }), ownerAuthBindings());
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { authenticated: true, role: "tester_readonly" });
+    assert.match(response.headers.get("set-cookie"), /HttpOnly/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("tester email cannot invoke owner password reset or email-change operations", async () => {
+  const originalFetch = globalThis.fetch;
+  let providerCalled = false;
+  globalThis.fetch = async () => { providerCalled = true; throw new Error("must not call Firebase"); };
+  try {
+    for (const path of ["/auth/password-reset", "/auth/change-email"]) {
+      const response = await worker.fetch(ownerAuthRequest(path, {
+        username: "tester@example.test", password: "tester-password", newEmail: "other@gmail.com"
+      }), ownerAuthBindings());
+      assert.equal(response.status, 401);
+    }
+    assert.equal(providerCalled, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("owner login sends verification for an unverified existing identity without returning its email", async () => {
   const { token } = await signedToken();
   const originalFetch = globalThis.fetch;

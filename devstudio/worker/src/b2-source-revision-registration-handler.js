@@ -100,20 +100,47 @@ async function registerTarget({ env, session, workspace, archiveSha, archiveByte
   const manifestText = JSON.stringify(manifest);
   const manifestBytes = encoder.encode(manifestText);
   const manifestSha = await sha256Hex(manifestBytes);
-  const manifestId = "manifest-" + target.target + "-" + EXPECTED_CONTAINER_SHA256.slice(0, 12);
-  const storedManifest = await workspace.putImmutable({
-    changeId: manifestId, bytes: manifestBytes, expectedSha256: manifestSha, purpose: "manifest"
-  });
-  if (storedManifest?.readbackVerified !== true || storedManifest.sha256 !== manifestSha ||
-      !storedManifest.objectName.startsWith("devstudio/workspace/manifests/"))
-    throw new Error("source_revision_manifest_storage_failed");
-
+  const existingRegistration = await env.DB.prepare(
+    "SELECT r.revision_id,r.source_sha256,r.manifest_sha256,r.manifest_object_key,s.registration_id,s.validation_level " +
+    "FROM revisions r INNER JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id " +
+    "WHERE r.project_id=? AND r.revision_id=? LIMIT 1"
+  ).bind(project.project_id, revisionId).first();
+  if (existingRegistration) {
+    if (existingRegistration.source_sha256 !== archiveSha || existingRegistration.manifest_sha256 !== manifestSha)
+      throw new Error("source_revision_existing_identity_mismatch");
+    return {
+      project_slug: project.slug, project_id: project.project_id,
+      revision_id: revisionId, target: target.target,
+      source_sha256: archiveSha, manifest_sha256: manifestSha,
+      manifest_object_key: existingRegistration.manifest_object_key,
+      archive_bytes: archiveBytes, archive_entries: archiveEntries,
+      source_validated: true, build_eligible: false, already_registered: true
+    };
+  }
+  const existingRevision = await env.DB.prepare(
+    "SELECT source_sha256,manifest_sha256,manifest_object_key FROM revisions WHERE project_id=? AND revision_id=? LIMIT 1"
+  ).bind(project.project_id, revisionId).first();
+  let manifestObjectKey;
+  if (existingRevision) {
+    if (existingRevision.source_sha256 !== archiveSha || existingRevision.manifest_sha256 !== manifestSha)
+      throw new Error("source_revision_existing_identity_mismatch");
+    manifestObjectKey = existingRevision.manifest_object_key;
+  } else {
+    const manifestId = "manifest-" + target.target + "-" + EXPECTED_CONTAINER_SHA256.slice(0, 12);
+    const storedManifest = await workspace.putImmutable({
+      changeId: manifestId, bytes: manifestBytes, expectedSha256: manifestSha, purpose: "manifest"
+    });
+    if (storedManifest?.readbackVerified !== true || storedManifest.sha256 !== manifestSha ||
+        !storedManifest.objectName.startsWith("devstudio/workspace/manifests/"))
+      throw new Error("source_revision_manifest_storage_failed");
+    manifestObjectKey = storedManifest.objectName;
+  }
   const registrationId = "svr-" + crypto.randomUUID().replaceAll("-", "");
   const results = await env.DB.batch([
     env.DB.prepare(
       "INSERT OR IGNORE INTO revisions(revision_id,project_id,source_object_key,manifest_object_key,source_sha256,manifest_sha256,created_by) " +
       "VALUES(?,?,?,?,?,?,?)"
-    ).bind(revisionId, project.project_id, OBJECT_NAME, storedManifest.objectName,
+    ).bind(revisionId, project.project_id, OBJECT_NAME, manifestObjectKey,
       archiveSha, manifestSha, session.uid),
     env.DB.prepare(
       "INSERT OR IGNORE INTO source_vault_registrations(registration_id,project_id,revision_id,container_object_key,container_sha256,container_bytes," +
@@ -121,7 +148,7 @@ async function registerTarget({ env, session, workspace, archiveSha, archiveByte
       "VALUES(?,?,?,?,?,?,?,?,?,?,?,'archive_safety_required_paths',?)"
     ).bind(registrationId, project.project_id, revisionId, OBJECT_NAME,
       EXPECTED_CONTAINER_SHA256, EXPECTED_CONTAINER_BYTES, archiveSha, archiveBytes,
-      archiveEntries, storedManifest.objectName, manifestSha, session.uid)
+      archiveEntries, manifestObjectKey, manifestSha, session.uid)
   ]);
   if (!Array.isArray(results) || results.length !== 2 ||
       results.some(result => result?.success === false))
@@ -136,7 +163,7 @@ async function registerTarget({ env, session, workspace, archiveSha, archiveByte
     project_slug: project.slug, project_id: project.project_id,
     revision_id: revisionId, target: target.target,
     source_sha256: archiveSha, manifest_sha256: manifestSha,
-    manifest_object_key: storedManifest.objectName,
+    manifest_object_key: existing.manifest_object_key,
     archive_bytes: archiveBytes, archive_entries: archiveEntries,
     source_validated: true, build_eligible: false
   };

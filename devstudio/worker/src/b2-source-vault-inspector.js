@@ -163,7 +163,7 @@ export async function createB2SourceVaultInspector({
         }));
       }
       return Object.freeze({ objectCount: objects.length, totalBytes, objects: Object.freeze(objects) });
-    }
+    },
 
     async readImmutable({ objectName: nameValue, expectedSha256, maximumBytes = MAX_BYTES }) {
       const name = objectName(nameValue);

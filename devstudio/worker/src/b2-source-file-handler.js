@@ -226,7 +226,7 @@ export async function handleB2SourceFile({ request, env, session,
       appliedDeltas: deltaChain.length });
   } catch (error) {
     const code = typeof error?.message === "string" &&
-      /^(?:source_file|source_delta|b2_workspace|dvb2)_[a-z0-9_]+$/.test(error.message)
+      /^(?:source_file|source_delta|b2_workspace|b2_inspector|dvb2)_[a-z0-9_]+$/.test(error.message)
       ? error.message : "source_file_read_failed";
     console.error("[DevStudio source file diagnostic]", JSON.stringify({ errorCode: code }));
     if (code === "source_file_integrity_failed") return json(422, { error: code });

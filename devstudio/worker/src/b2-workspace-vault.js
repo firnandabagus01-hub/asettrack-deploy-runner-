@@ -103,6 +103,27 @@ export async function createB2WorkspaceVault({
         throw new Error("b2_workspace_probe_response_rejected");
       return Object.freeze({ connected: true, prefixScoped: true });
     },
+    async readImmutable({ objectName, expectedSha256, maximumBytes = MAX_BYTES }) {
+      if (typeof objectName !== "string" || !objectName.startsWith(PREFIX) ||
+          objectName.length > 512 || objectName.includes("\\\\") ||
+          objectName.split("/").some(part => !part || part === "." || part === "..") ||
+          !SHA256.test(expectedSha256 || "") ||
+          !Number.isSafeInteger(maximumBytes) || maximumBytes < 1 || maximumBytes > MAX_BYTES)
+        throw new Error("b2_workspace_read_request_rejected");
+      const encodedName = objectName.split("/").map(encodeURIComponent).join("/");
+      const url = downloadBase + "/file/" + encodeURIComponent(expectedBucketName) + "/" + encodedName;
+      const response = await fetchImpl(url, {
+        method: "GET", headers: { authorization: token },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      const bytes = await readBytes(response, maximumBytes);
+      const actualSha256 = await digest(bytes);
+      if (actualSha256 !== expectedSha256) {
+        bytes.fill(0);
+        throw new Error("b2_workspace_read_sha256_mismatch");
+      }
+      return Object.freeze({ bytes, sha256: actualSha256, readbackVerified: true });
+    },
     async putImmutable({ changeId, bytes, expectedSha256 }) {
       const id = safeId(changeId);
       if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 ||

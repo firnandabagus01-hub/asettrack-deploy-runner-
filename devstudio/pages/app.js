@@ -248,6 +248,32 @@ function renderWorkspaceData(){
   const revisionRows=filterRows(allRevisions).map(revision=>({title:revision.project_name+" · Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"VERIFIED":"BELUM DIVERIFIKASI")+" · Source SHA-256: "+revision.source_sha256+" · Manifest: "+revision.manifest_sha256+" · "+dateLabel(revision.created_at)}));
   const changeRows=filterRows(allChanges).map(change=>({title:change.project_name+" · Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
   appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi atau permintaan perubahan yang terdaftar. Source vault belum terhubung; editor dan penyimpanan patch tetap terkunci.");
+  if(session?.role==="admin"){
+    const sourceTree=element("section","source-tree");
+    const treeButton=element("button","button-secondary","Muat struktur source dari B2");
+    treeButton.type="button";
+    const treeStatus=element("p","live-empty","Source B2 sudah tervalidasi. Muat daftar file untuk memeriksa struktur Android dan Website.");
+    const treeList=element("div","live-list");
+    treeButton.addEventListener("click",async()=>{
+      treeButton.disabled=true;treeButton.textContent="Membaca B2…";
+      treeStatus.textContent="Worker membaca arsip tervalidasi. Isi file tidak dikirim.";
+      treeList.replaceChildren();
+      try{
+        const response=await fetch("/api/v1/admin/source-vault/tree",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok)throw Object.assign(Error(data.error||"source_tree_read_failed"),{status:response.status});
+        treeStatus.textContent="Terhubung · "+data.archiveEntries+" entri · read-only · SHA-256 cocok.";
+        for(const path of data.paths||[]){
+          const row=element("article","live-row");
+          row.append(element("b","",path),element("span","","Path metadata saja · isi file belum dibuka"));
+          treeList.append(row);
+        }
+      }catch(error){
+        treeStatus.textContent=error.message==="unauthorized"?"Sesi berakhir. Silakan masuk kembali.":"Struktur B2 belum dapat dimuat ("+error.message+").";
+      }finally{treeButton.disabled=false;treeButton.textContent="Muat ulang struktur source B2"}
+    });
+    sourceTree.append(treeButton,treeStatus,treeList);codePanel.append(sourceTree);
+  }
   const activityPanel=workspacePanel("activity","Audit events","Catatan audit dibatasi ke anggota proyek dan metadata yang telah diminimalkan.");
   addProjectControls(activityPanel);
   const eventRows=filterRows(allEvents).map(event=>({title:event.project_name+" · "+event.action+" · "+event.resource_type,detail:event.actor_id+" · "+event.resource_id+" · "+dateLabel(event.created_at)}));

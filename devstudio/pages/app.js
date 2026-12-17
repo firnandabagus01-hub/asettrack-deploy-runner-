@@ -386,6 +386,33 @@ function renderWorkspaceData(){
     });
     card.append(inspect,detail);reviewQueue.append(card);
   }
+  const approvedChanges=filterRows(allChanges).filter(change=>change.status==="approved"&&!change.applied_revision_id);
+  const appliedChanges=filterRows(allChanges).filter(change=>change.applied_revision_id);
+  if(appliedChanges.length){
+    const appliedSection=element("section","review-queue");appliedSection.append(element("h3","","Patch yang sudah menjadi revisi"));
+    for(const change of appliedChanges)appliedSection.append(element("p","live-empty",change.change_id+" → "+change.applied_revision_id));
+    reviewQueue.append(appliedSection);
+  }
+  if(approvedChanges.length && session?.role==="admin"){
+    const applySection=element("section","review-queue");applySection.append(element("h3","","Patch disetujui · siap diterapkan"));
+    applySection.append(element("p","live-empty","Menerapkan patch membuat revisi delta immutable baru di B2 workspace. Source baseline tidak ditimpa; Build tetap terkunci."));
+    for(const change of approvedChanges){
+      const card=element("article","live-row");
+      card.append(element("b","","Patch "+change.change_id+" · "+change.project_name));
+      card.append(element("span","","Revisi dasar: "+change.base_revision_id+" · SHA-256: "+change.patch_sha256));
+      const applyButton=element("button","button-primary","Terapkan sebagai revisi baru");applyButton.type="button";
+      applyButton.addEventListener("click",async()=>{
+        applyButton.disabled=true;applyButton.textContent="Memvalidasi dan menerapkan…";
+        try{
+          const result=await apiPost("/api/v1/projects/"+encodeURIComponent(change.project_slug)+"/code-changes/"+encodeURIComponent(change.change_id)+"/apply",{});
+          toast("Patch diterapkan sebagai revisi "+result.revision.revision_id+". Build tetap terkunci.");
+          await loadWorkspaceData();
+        }catch(error){toast("Penerapan patch gagal: "+apiFailureMessage(error));applyButton.disabled=false;applyButton.textContent="Coba terapkan kembali"}
+      });
+      card.append(applyButton);applySection.append(card);
+    }
+    reviewQueue.append(applySection);
+  }
   codePanel.append(reviewQueue);
 
   if(session?.role==="admin"){

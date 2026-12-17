@@ -82,7 +82,7 @@ def inspect_archive(archive: zipfile.ZipFile):
         if any(part.casefold() in FORBIDDEN_DIRS for part in parts):
             fail("archive_generated_or_vcs_content_rejected")
         if any(part.casefold() in SECRET_NAMES or part.casefold().startswith(".env") or
-               re.search(r"\\.(?:bak|backup|old|orig)$", part, re.IGNORECASE)
+               re.search(r"\.(?:bak|backup|old|orig)$", part, re.IGNORECASE)
                for part in parts):
             fail("archive_secret_file_rejected")
         if info.flag_bits & 0x1:

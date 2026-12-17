@@ -93,7 +93,10 @@ test("inspection handler returns bounded metadata only and never uses D1", async
   const originalFetch = globalThis.fetch;
   globalThis.fetch = s.provider.fetchImpl;
   try {
-    const response = await handleSourceVaultInspection({ request: s.request, env: s.env, session: admin });
+    const trackedRequest = new Request(s.request.url + "?utm_source=chatgpt.com", {
+      headers: { "cf-connecting-ip": "203.0.113.10" }
+    });
+    const response = await handleSourceVaultInspection({ request: trackedRequest, env: s.env, session: admin });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");

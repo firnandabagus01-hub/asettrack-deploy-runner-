@@ -5,10 +5,30 @@ const SHA256 = /^[a-f0-9]{64}$/;
 
 async function readBytes(response, maximum) {
   if (!response?.ok) throw new Error("b2_workspace_provider_failed");
-  const declared = Number(response.headers?.get?.("content-length"));
-  if (Number.isFinite(declared) && declared > maximum) throw new Error("b2_workspace_response_too_large");
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > maximum) throw new Error("b2_workspace_response_too_large");
+  const contentLength = response.headers?.get?.("content-length");
+  if (contentLength !== null && contentLength !== undefined) {
+    if (!/^\\d+$/.test(contentLength) || Number(contentLength) > maximum)
+      throw new Error("b2_workspace_response_too_large");
+  }
+  if (!response.body?.getReader) throw new Error("b2_workspace_response_body_missing");
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maximum) {
+        try { await reader.cancel(); } catch { /* Ignore cancellation errors. */ }
+        throw new Error("b2_workspace_response_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock?.(); }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   return bytes;
 }
 async function readJson(response) {

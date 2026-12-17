@@ -73,10 +73,12 @@ async function handleSubmit({ request, env, session, slug, vaultFactory = create
   ).bind(slug, session.uid).first();
   if (!project) return json(404, { error: "project_not_found" });
   const revision = await env.DB.prepare(
-    "SELECT r.revision_id FROM revisions r INNER JOIN revision_verifications v " +
-    "ON v.project_id=r.project_id AND v.revision_id=r.revision_id " +
+    "SELECT r.revision_id FROM revisions r " +
+    "LEFT JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id " +
     "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 " +
-    "WHERE r.project_id=? AND r.revision_id=? LIMIT 1"
+    "LEFT JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id " +
+    "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 " +
+    "WHERE r.project_id=? AND r.revision_id=? AND (v.verification_id IS NOT NULL OR s.registration_id IS NOT NULL) LIMIT 1"
   ).bind(project.project_id, body.base_revision_id).first();
   if (!revision) return json(409, { error: "base_revision_not_verified" });
 

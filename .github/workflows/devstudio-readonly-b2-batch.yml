@@ -153,6 +153,29 @@ jobs:
               console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_END " + f.path);
             } else {
               console.log("DEVSTUDIO_BATCH_SOURCE_PREVIEW_SUPPRESSED " + f.path);
+              if (f.path.endsWith("/App.jsx")) {
+                const lines = f.content.split(/\r?\n/);
+                const hits = [];
+                const pattern = /AssetQueue|readAssetQueue|saveAssetQueueBatch|removeAssetQueueItem|flush.*queue|queue.*flush|sync.*asset|asset.*sync|online|offline|navigator\.onLine/i;
+                for (let i = 0; i < lines.length; i++) {
+                  if (pattern.test(lines[i])) {
+                    const from = Math.max(0, i - 3);
+                    const to = Math.min(lines.length, i + 5);
+                    hits.push({ line: i + 1, text: lines.slice(from, to).join("\n") });
+                    i = to - 1;
+                  }
+                  if (hits.length >= 60) break;
+                }
+                const excerpts = JSON.stringify(hits);
+                const excerptSensitive = /PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|password\s*[:=]/i.test(excerpts);
+                if (!excerptSensitive) {
+                  console.log("DEVSTUDIO_BATCH_TARGETED_EXCERPTS_BEGIN " + f.path);
+                  console.log(excerpts);
+                  console.log("DEVSTUDIO_BATCH_TARGETED_EXCERPTS_END " + f.path);
+                } else {
+                  console.log("DEVSTUDIO_BATCH_TARGETED_EXCERPTS_SUPPRESSED " + f.path);
+                }
+              }
             }
           }
           NODE

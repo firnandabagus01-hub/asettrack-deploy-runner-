@@ -77,7 +77,9 @@ export function inspectSourceZip(bytes) {
   const names = new Set();
   const ranges = [];
   let cursor = centralOffset;
-  let totalUncompressed = 0;\n  const excludedCandidates = [];\n  let excludedCandidateCount = 0;
+  let totalUncompressed = 0;
+  const excludedCandidates = [];
+  let excludedCandidateCount = 0;
 
   for (let index = 0; index < totalEntries; index++) {
     if (cursor + 46 > eocd || view.getUint32(cursor, true) !== CENTRAL_SIGNATURE)

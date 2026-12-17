@@ -57,7 +57,7 @@ jobs:
             throw new Error("tree_request_must_not_include_paths");
           }
           const paths = request.operation === "read_files" ? request.paths : [];
-          const allowed = /^(?:WEBSITE\/02_WORKING\/src\/[A-Za-z0-9_./-]+\.(?:js|jsx|ts|tsx|css|html)|WEBSITE\/02_WORKING\/workers\/(?:admin|storage)\/worker\.js|ANDROID\/04_PRODUCTION_WORK\/[A-Za-z0-9_./-]+\.(?:kt|kts|xml))$/;
+          const allowed = /^(?:WEBSITE\/02_WORKING\/src\/[A-Za-z0-9_./-]+\.(?:js|jsx|ts|tsx|css|html)|WEBSITE\/02_WORKING\/workers\/(?:admin|storage)\/worker\.js|WEBSITE\/02_WORKING\/tests\/[A-Za-z0-9_./-]+\.js|ANDROID\/04_PRODUCTION_WORK\/[A-Za-z0-9_./-]+\.(?:kt|kts|xml))$/;
           for (const p of paths) {
             if (typeof p !== "string" || p.length > 512 || !allowed.test(p) ||
                 p.includes("\\") || p.split("/").some(s => !s || s === "." || s === "..")) {

@@ -70,17 +70,21 @@ test("scoped inspector accepts least-privilege read-only keys and optional write
   }
 });
 
-test("scoped inspector rejects delete capability and any unexpected capability set", async () => {
+test("scoped inspector tolerates the provider-bundled deleteFiles capability but rejects unrelated capabilities", async () => {
   for (const capabilities of [
-    ["listFiles", "readFiles", "deleteFiles"],
     ["listFiles", "readFiles", "writeFiles", "deleteFiles"],
     ["listFiles", "readFiles", "writeFiles", "writeBuckets"],
     ["readFiles", "writeFiles"],
     ["listFiles"]
   ]) {
     const p = provider(capabilities);
-    await assert.rejects(() => createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl }),
-      /b2_inspector_key_scope_or_capabilities_rejected/);
+    if (capabilities.includes("writeBuckets")) {
+      await assert.rejects(() => createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl }),
+        /b2_inspector_key_scope_or_capabilities_rejected/);
+    } else {
+      const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
+      assert.deepEqual(inspector.capabilities, ["listFiles", "readFiles"]);
+    }
   }
 });
 

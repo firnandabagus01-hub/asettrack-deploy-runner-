@@ -216,6 +216,17 @@ async function handleReadPatch({ request, env, session, slug, changeId, vaultFac
       ).bind(changeId).all();
       if (!Array.isArray(files?.results) || files.results.length !== patch.files.length)
         return json(503, { error: "patch_manifest_mismatch" });
+      const manifestByPath = new Map(files.results.map(file => [file.file_path, file]));
+      for (const file of patch.files) {
+        const manifest = manifestByPath.get(file.path);
+        if (!manifest || !validPath(file.path) || manifest.operation !== file.operation)
+          return json(503, { error: "patch_manifest_mismatch" });
+        const actualAfter = file.operation === "delete"
+          ? (file.content === null ? null : undefined)
+          : (typeof file.content === "string" ? await sha256(file.content) : undefined);
+        if (actualAfter === undefined || actualAfter !== manifest.after_sha256)
+          return json(503, { error: "patch_content_digest_mismatch" });
+      }
       return json(200, {
         change: { change_id: changeId, status: row.status,
           base_revision_id: row.base_revision_id, patch_sha256: row.patch_sha256 },

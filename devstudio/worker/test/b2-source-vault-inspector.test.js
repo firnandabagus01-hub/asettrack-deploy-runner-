@@ -4,7 +4,7 @@ import { createB2SourceVaultInspector } from "../src/b2-source-vault-inspector.j
 
 const bucketId = "0123456789abcdef01234567";
 const archive = new TextEncoder().encode("ATB1 synthetic test object");
-function provider(capabilities = ["listFiles", "readFiles"]) {
+function provider(capabilities = ["listFiles", "readFiles"], rangeBytes = archive.slice(0, 4)) {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
     calls.push({ url: String(url), method: init.method || "GET", headers: init.headers || {} });
@@ -23,7 +23,7 @@ function provider(capabilities = ["listFiles", "readFiles"]) {
         "x-bz-content-sha1": "a".repeat(40), "x-bz-file-id": "file-id" };
       if (init.method === "HEAD") return new Response(null, { status: 200, headers });
       if (init.headers?.range === "bytes=0-3")
-        return new Response(archive.slice(0, 4), { status: 206, headers: {
+        return new Response(rangeBytes, { status: 206, headers: {
           ...headers, "content-length": "4", "content-range": `bytes 0-3/${archive.byteLength}`
         } });
     }
@@ -70,4 +70,11 @@ test("dedicated inspector rejects unscoped bucket and invalid limits", async () 
   const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
   await assert.rejects(() => inspector.inspectPrefix({ maximumObjects: 11 }),
     /b2_inspector_limits_rejected/);
+});
+
+test("dedicated inspector cancels a range response that exceeds four bytes", async () => {
+  const p = provider(["listFiles", "readFiles"], new Uint8Array([65, 84, 66, 49, 99]));
+  const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
+  await assert.rejects(() => inspector.inspectPrefix({ maximumObjects: 10, maximumTotalBytes: 1024 }),
+    /b2_inspector_response_too_large/);
 });

@@ -1,6 +1,7 @@
 name = "palapa-devstudio"
 main = "src/index.js"
 compatibility_date = "2026-12-15"
+keep_vars = true
 workers_dev = true
 
 [assets]
@@ -14,6 +15,8 @@ APP_ENV = "production"
 APP_ORIGIN = "https://palapa-devstudio.firnanda-bagus01.workers.dev"
 VAULT_RECONCILIATION_ENABLED = "false"
 SOURCE_VAULT_DECRYPT_CHECK_ENABLED = "true"
+B2_SOURCE_EXPECTED_BUCKET_ID = "14e9650daea37a5dad2a021d"
+B2_SOURCE_EXPECTED_BUCKET_NAME = "palapa-devstudio-vault"
 FIREBASE_PROJECT_ID = "palapa-devstudio"
 FIREBASE_AUTH_DOMAIN = "palapa-devstudio.firebaseapp.com"
 FIREBASE_API_KEY = "AIzaSyABl831f_FdEm4d8GqlRx7N8i7_R94o3nc"

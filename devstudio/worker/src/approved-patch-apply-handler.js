@@ -173,7 +173,7 @@ export async function handleApprovedPatchApply({
         return json(422, { error: "patch_after_content_digest_mismatch", path: file.path });
     }
 
-    const revisionId = "delta-" + crypto.randomUUID().replaceAll("-", "");
+    const revisionId = "delta-" + Date.now() + "-" + crypto.randomUUID().replaceAll("-", "");
     const manifest = {
       manifest_version: 1, project_slug: change.slug, revision_id: revisionId,
       target: /android|mobile|group/i.test(change.slug) ? "android-group" : "website",

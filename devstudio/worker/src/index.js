@@ -11,6 +11,7 @@ import { readBoundedText } from "./bounded-request-body.js";
 import { handleD1ReadonlyAudit } from "./d1-readonly-audit.js";
 import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
 import { handleSourceVaultInspection } from "./source-vault-inspection-handler.js";
+import { handleDvb2SourceBundleValidation } from "./dvb2-source-validation-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
@@ -706,6 +707,8 @@ export default {
       return handleSourceIntakeRequest({ request, env, session });
     if (url.pathname === "/api/v1/admin/source-vault/inspect")
       return handleSourceVaultInspection({ request, env, session });
+    if (url.pathname === "/api/v1/admin/source-vault/validate-bundle")
+      return handleDvb2SourceBundleValidation({ request, env, session });
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });

@@ -103,7 +103,7 @@ test("stores immutable source manifests in a separate workspace subprefix", asyn
   const stored = await vault.putImmutable({ changeId: "manifest-website-123456",
     bytes, expectedSha256: sha, purpose: "manifest" });
   assert.equal(stored.readbackVerified, true);
-  assert.match(stored.objectName, /^devstudio\\/workspace\\/manifests\\/manifest-website-123456-[0-9a-f-]+\\.json$/);
+  assert.match(stored.objectName, /^devstudio\/workspace\/manifests\/manifest-website-123456-[0-9a-f-]+\.json$/);
 });
 
 test("rejects payload with mismatched digest before upload", async () => {

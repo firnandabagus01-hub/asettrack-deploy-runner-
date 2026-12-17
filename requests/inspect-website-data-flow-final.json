@@ -1,6 +1,1 @@
-{
-  "operation": "read_files",
-  "paths": [
-    "ANDROID/04_PRODUCTION_WORK/app/src/main/java/com/example/sync/AsetTrackSyncWorker.kt"
-  ]
-}
+{"operation":"read_files","paths":["ANDROID/04_PRODUCTION_WORK/app/src/main/java/com/example/sync/AsetTrackSyncWorker.kt"]}

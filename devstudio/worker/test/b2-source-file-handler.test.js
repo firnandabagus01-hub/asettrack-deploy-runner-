@@ -32,8 +32,10 @@ function makeZip(name = "ANDROID/README.md", value = "# Source\nRead-only fixtur
   zip.set(local); zip.set(central, local.length); zip.set(end, local.length + central.length);
   return zip;
 }
-function request(path = "ANDROID/README.md") {
-  return new Request("https://devstudio.example/api/v1/admin/source-vault/file?path=" + encodeURIComponent(path), {
+function request(path = "ANDROID/README.md", projectSlug = null, revisionId = null) {
+  const query = "path=" + encodeURIComponent(path) +
+    (projectSlug && revisionId ? "&project_slug=" + encodeURIComponent(projectSlug) + "&revision_id=" + encodeURIComponent(revisionId) : "");
+  return new Request("https://devstudio.example/api/v1/admin/source-vault/file?" + query, {
     headers: { "cf-connecting-ip": "192.0.2.10" }
   });
 }
@@ -99,6 +101,26 @@ test("per-file reader fails closed on missing path and corrupted file checksum",
   });
   assert.equal(response.status, 422);
   assert.deepEqual(await response.json(), { error: "source_file_integrity_failed" });
+});
+test("serves the selected revision with approved immutable patch overlays", async () => {
+  const DB = { prepare(sql) { return { bind() { return this; }, async first() {
+    if (sql.includes("SELECT p.project_id,p.slug")) return { project_id: "project-android", slug: "asettrack-android" };
+    return { container_object_key: "devstudio/source/base.enc",
+      container_sha256: "0".repeat(64), container_bytes: 7731064 };
+  }}; }};
+  const response = await handleB2SourceFile({
+    request: request("ANDROID/README.md", "asettrack-android", "delta-1"),
+    env: env({ DB }), session: SESSION,
+    ...dependencies(makeZip("ANDROID/README.md", "base content")),
+    loadDeltaChain: async () => [{ patch: { files: [
+      { path: "ANDROID/README.md", operation: "modify", content: "approved patch content" }
+    ]}}]
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.content, "approved patch content");
+  assert.equal(body.revisionId, "delta-1");
+  assert.equal(body.appliedDeltas, 1);
 });
 test("per-file reader is rate limited", async () => {
   const response = await handleB2SourceFile({

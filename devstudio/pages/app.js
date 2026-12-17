@@ -433,7 +433,10 @@ function renderWorkspaceData(){
         if(!response.ok)throw Object.assign(Error(data.error||"source_tree_read_failed"),{status:response.status});
         treeStatus.textContent="Terhubung · "+data.archiveEntries+" entri · read-only · "+(data.appliedDeltas||0)+" patch diterapkan · SHA-256 cocok.";
         let paths=Array.isArray(data.paths)?data.paths:[];
-        if(selectedProject)paths=paths.filter(path=>selectedProject.slug.toLowerCase().includes("android")||selectedProject.slug.toLowerCase().includes("group")?String(path).startsWith("ANDROID/04_PRODUCTION_WORK/"):String(path).startsWith("WEBSITE/02_WORKING/"));
+        if(selectedProject){
+          const androidProject=/(?:android|mobile|group)/i.test(selectedProject.slug+" "+selectedProject.display_name);
+          paths=paths.filter(path=>androidProject?String(path).startsWith("ANDROID/04_PRODUCTION_WORK/"):String(path).startsWith("WEBSITE/02_WORKING/"));
+        }
         const root={folders:new Map(),files:[]};
         for(const fullPath of paths){
           const parts=String(fullPath).split("/");

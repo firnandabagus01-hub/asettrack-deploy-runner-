@@ -13,6 +13,7 @@ import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
 import { handleSourceVaultInspection } from "./source-vault-inspection-handler.js";
 import { handleDvb2SourceBundleValidation } from "./dvb2-source-validation-handler.js";
 import { handleB2SourceTree } from "./b2-source-tree-handler.js";
+import { handleB2SourceFile } from "./b2-source-file-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
 const SESSION_SECONDS = 15 * 60;
@@ -728,6 +729,8 @@ export default {
       return handleDvb2SourceBundleValidation({ request, env, session });
     if (url.pathname === "/api/v1/admin/source-vault/tree")
       return handleB2SourceTree({ request, env, session });
+    if (url.pathname === "/api/v1/admin/source-vault/file")
+      return handleB2SourceFile({ request, env, session });
     if (request.method === "GET" && url.pathname === "/whoami")
       return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
         csrf_token: session.csrf, expires_at: session.exp });

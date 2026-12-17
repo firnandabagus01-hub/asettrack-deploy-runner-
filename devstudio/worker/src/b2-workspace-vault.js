@@ -5,10 +5,30 @@ const SHA256 = /^[a-f0-9]{64}$/;
 
 async function readBytes(response, maximum) {
   if (!response?.ok) throw new Error("b2_workspace_provider_failed");
-  const declared = Number(response.headers?.get?.("content-length"));
-  if (Number.isFinite(declared) && declared > maximum) throw new Error("b2_workspace_response_too_large");
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > maximum) throw new Error("b2_workspace_response_too_large");
+  const contentLength = response.headers?.get?.("content-length");
+  if (contentLength !== null && contentLength !== undefined) {
+    if (!/^\d+$/.test(contentLength) || Number(contentLength) > maximum)
+      throw new Error("b2_workspace_response_too_large");
+  }
+  if (!response.body?.getReader) throw new Error("b2_workspace_response_body_missing");
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maximum) {
+        try { await reader.cancel(); } catch { /* Ignore cancellation errors. */ }
+        throw new Error("b2_workspace_response_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock?.(); }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   return bytes;
 }
 async function readJson(response) {
@@ -103,6 +123,27 @@ export async function createB2WorkspaceVault({
         throw new Error("b2_workspace_probe_response_rejected");
       return Object.freeze({ connected: true, prefixScoped: true });
     },
+    async readImmutable({ objectName, expectedSha256, maximumBytes = MAX_BYTES }) {
+      if (typeof objectName !== "string" || !objectName.startsWith(PREFIX) ||
+          objectName.length > 512 || objectName.includes("\\") ||
+          objectName.split("/").some(part => !part || part === "." || part === "..") ||
+          !SHA256.test(expectedSha256 || "") ||
+          !Number.isSafeInteger(maximumBytes) || maximumBytes < 1 || maximumBytes > MAX_BYTES)
+        throw new Error("b2_workspace_read_request_rejected");
+      const encodedName = objectName.split("/").map(encodeURIComponent).join("/");
+      const url = downloadBase + "/file/" + encodeURIComponent(expectedBucketName) + "/" + encodedName;
+      const response = await fetchImpl(url, {
+        method: "GET", headers: { authorization: token },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      const bytes = await readBytes(response, maximumBytes);
+      const actualSha256 = await digest(bytes);
+      if (actualSha256 !== expectedSha256) {
+        bytes.fill(0);
+        throw new Error("b2_workspace_read_sha256_mismatch");
+      }
+      return Object.freeze({ bytes, sha256: actualSha256, readbackVerified: true });
+    },
     async putImmutable({ changeId, bytes, expectedSha256 }) {
       const id = safeId(changeId);
       if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 ||
@@ -117,7 +158,7 @@ export async function createB2WorkspaceVault({
         throw new Error("b2_workspace_upload_url_invalid");
       const uploadUrl = new URL(upload.uploadUrl);
       if (uploadUrl.protocol !== "https:" ||
-          !/^pod-[0-9]+(?:-[0-9]+)?\.backblazeb2\.com$/i.test(uploadUrl.hostname) ||
+          !/^pod-[0-9]+(?:-[0-9]+-[0-9]+)?\.backblaze(?:b2)?\.com$/i.test(uploadUrl.hostname) ||
           uploadUrl.username || uploadUrl.password || uploadUrl.search || uploadUrl.hash)
         throw new Error("b2_workspace_upload_url_rejected");
 

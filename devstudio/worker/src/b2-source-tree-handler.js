@@ -1,6 +1,7 @@
 import { createB2SourceVaultInspector } from "./b2-source-vault-inspector.js";
 import { decryptDvb2SourceBundle } from "./dvb2-source-decrypt.js";
 import { inspectSourceZip } from "./source-zip-safety.js";
+import { sha256Hex } from "./source-intake-contract.js";
 import { loadSourceRevisionDeltaChain, applySourceDeltasToPaths } from "./source-revision-delta.js";
 
 const PATH = "/api/v1/admin/source-vault/tree";
@@ -108,7 +109,7 @@ export async function handleB2SourceTree({ request, env, session,
       ).bind(projectSlug, session.uid, revisionId).first();
       if (!project) return json(404, { error: "source_revision_not_found" });
       baseline = await env.DB.prepare(
-        "SELECT container_object_key,container_sha256,container_bytes FROM source_vault_registrations " +
+        "SELECT container_object_key,container_sha256,container_bytes,archive_sha256 FROM source_vault_registrations " +
         "WHERE project_id=? ORDER BY registered_at ASC LIMIT 1"
       ).bind(project.project_id).first();
       if (!baseline) return json(404, { error: "source_revision_baseline_not_found" });
@@ -138,6 +139,8 @@ export async function handleB2SourceTree({ request, env, session,
     });
     const checked = inspectZip(plaintext);
     if (!checked?.ok) return json(422, { error: "source_archive_rejected" });
+    if (revisionId && await sha256Hex(plaintext) !== baseline.archive_sha256)
+      return json(503, { error: "source_baseline_archive_digest_mismatch" });
     let paths = listSafeZipPaths(plaintext);
     if (revisionId) paths = applySourceDeltasToPaths(paths, deltaChain.map(item => item.patch));
     if (paths.length > MAX_RETURNED_PATHS) return json(413, { error: "source_tree_path_limit" });

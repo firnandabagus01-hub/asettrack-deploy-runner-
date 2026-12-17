@@ -161,6 +161,49 @@ export async function createB2PrivateSourceVault({
         bytes: readbackBytes, readbackVerified: true
       });
     },
+    // Read-only inventory and hashing of a tightly bounded set of existing objects.
+    // No object bytes leave the Worker; no B2 or D1 mutation is performed.
+    async inspectPrefix({ maximumObjects = 10, maximumTotalBytes = MAX_ARCHIVE_BYTES } = {}) {
+      if (!Number.isSafeInteger(maximumObjects) || maximumObjects < 1 || maximumObjects > 10 ||
+          !Number.isSafeInteger(maximumTotalBytes) || maximumTotalBytes < 1 ||
+          maximumTotalBytes > MAX_ARCHIVE_BYTES)
+        throw new Error("b2_source_inspection_limits_rejected");
+      const listing = await apiJson("b2_list_file_names", {
+        bucketId: expectedBucketId, prefix: requiredNamePrefix, maxFileCount: maximumObjects + 1
+      });
+      if (!Array.isArray(listing.files)) throw new Error("b2_source_inspection_listing_invalid");
+      const files = listing.files.filter(file => file?.action !== "hide");
+      if (files.length > maximumObjects) throw new Error("b2_source_inspection_object_count_exceeded");
+      let totalBytes = 0;
+      const inspected = [];
+      for (const file of files) {
+        const name = safeObjectName(file?.fileName, requiredNamePrefix);
+        const size = Number(file?.contentLength);
+        if (typeof file.fileId !== "string" || !file.fileId ||
+            !Number.isSafeInteger(size) || size < 0 || size > MAX_ARCHIVE_BYTES ||
+            totalBytes + size > maximumTotalBytes)
+          throw new Error("b2_source_inspection_size_or_metadata_rejected");
+        totalBytes += size;
+        const downloadUrl = new URL(downloadBase + "/b2api/v4/b2_download_file_by_id");
+        downloadUrl.searchParams.set("fileId", file.fileId);
+        const response = await fetchImpl(downloadUrl.toString(), {
+          method: "GET", headers: { authorization: authToken },
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        const bytes = await boundedBytes(response, size);
+        if (bytes.byteLength !== size) throw new Error("b2_source_inspection_length_mismatch");
+        const sha256 = await digestHex("SHA-256", bytes);
+        const signature = Array.from(bytes.subarray(0, 4), b => b.toString(16).padStart(2, "0")).join("");
+        const formatHint = signature === "41544231" ? "ATB1_ENCRYPTED_CONTAINER"
+          : signature === "504b0304" || signature === "504b0506" || signature === "504b0708"
+            ? "ZIP_CONTAINER" : "OPAQUE_OR_UNKNOWN";
+        inspected.push(Object.freeze({
+          objectName: name, storedBytes: size, uploadTimestamp: Number.isSafeInteger(file.uploadTimestamp) ? file.uploadTimestamp : null,
+          sha256, signatureHex: signature, formatHint, contentRead: true, decrypted: false
+        }));
+      }
+      return Object.freeze({ objectCount: inspected.length, totalBytes, objects: Object.freeze(inspected) });
+    },
     async putImmutable({ objectName, bytes, expectedSha256, contentType = "application/zip" }) {
       const name = safeObjectName(objectName, requiredNamePrefix);
       if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > MAX_ARCHIVE_BYTES ||

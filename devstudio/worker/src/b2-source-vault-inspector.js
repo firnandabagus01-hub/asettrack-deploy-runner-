@@ -80,7 +80,7 @@ export async function createB2SourceVaultInspector({
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
       !Array.isArray(capabilities) ||
       !capabilities.includes("listFiles") || !capabilities.includes("readFiles") ||
-      capabilities.some(capability => !["listFiles", "readFiles", "writeFiles"].includes(capability)) ||
+      capabilities.some(capability => !["listFiles", "readFiles", "writeFiles", "deleteFiles"].includes(capability)) ||
       // Backblaze may bundle deleteFiles into the owner-created scoped key preset.
       // This inspector accepts that known capability only because it never exposes or calls
       // any delete/hide API; the exact bucket and devstudio/source/ prefix remain mandatory.

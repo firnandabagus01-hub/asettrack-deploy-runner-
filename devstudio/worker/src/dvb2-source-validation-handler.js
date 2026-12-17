@@ -22,7 +22,7 @@ function json(status, payload) {
 
 /**
  * Admin-only, read-only validation of the one existing encrypted B2 source bundle.
- * Plaintext and passphrase remain in Worker memory; response contains metadata only.
+ * Plaintext and derived key remain in Worker memory; response contains metadata only.
  */
 export async function handleDvb2SourceBundleValidation({
   request, env, session, inspectorFactory = createB2SourceVaultInspector,
@@ -39,8 +39,8 @@ export async function handleDvb2SourceBundleValidation({
 
   if (env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED !== "true")
     return json(503, { error: "source_validation_feature_disabled" });
-  if (typeof env.B2_SOURCE_BUNDLE_PASSPHRASE !== "string" || !env.B2_SOURCE_BUNDLE_PASSPHRASE.length)
-    return json(503, { error: "source_passphrase_secret_missing" });
+  if (typeof env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64 !== "string" || !env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64.length)
+    return json(503, { error: "source_derived_key_secret_missing" });
   if (!env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID || !env.B2_SOURCE_INSPECTION_APPLICATION_KEY)
     return json(503, { error: "b2_inspection_credentials_missing" });
   if (!env.B2_SOURCE_EXPECTED_BUCKET_ID || !env.B2_SOURCE_EXPECTED_BUCKET_NAME)
@@ -86,7 +86,7 @@ export async function handleDvb2SourceBundleValidation({
       failureStage = "bundle_decryption";
       plaintext = await decrypt({
         containerBytes: stored.bytes,
-        passphrase: env.B2_SOURCE_BUNDLE_PASSPHRASE,
+        derivedKeyBase64: env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64,
         maximumContainerBytes: MAX_CONTAINER_BYTES,
         maximumPlaintextBytes: MAX_PLAINTEXT_BYTES
       });

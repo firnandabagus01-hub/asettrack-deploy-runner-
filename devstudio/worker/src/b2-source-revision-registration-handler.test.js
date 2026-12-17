@@ -23,6 +23,7 @@ function request(body = { confirm: "REGISTER_B2_SOURCE_REVISIONS" }) {
 }
 function makeEnv() {
   const calls = [];
+  let registrationLookup = 0;
   const DB = {
     prepare(sql) {
       return { sql, args: [], bind(...args) { this.args = args; return this; },
@@ -31,11 +32,16 @@ function makeEnv() {
           if (this.sql.includes("SELECT project_id,slug FROM projects")) {
             const slug = this.args[0]; return { project_id: "project-" + slug, slug };
           }
-          if (this.sql.includes("SELECT r.revision_id")) return {
-            revision_id: this.args[1], source_sha256: this.args[2], manifest_sha256: this.args[3],
-            manifest_object_key: "devstudio/workspace/manifests/persisted.json",
-            registration_id: "svr-persisted", validation_level: "archive_safety_required_paths"
-          };
+          if (this.sql.includes("INNER JOIN source_vault_registrations")) {
+            registrationLookup++;
+            if (registrationLookup === 1) return null;
+            return {
+              revision_id: "revision", source_sha256: "a".repeat(64), manifest_sha256: "b".repeat(64),
+              manifest_object_key: "devstudio/workspace/manifests/persisted.json",
+              registration_id: "svr-persisted", validation_level: "archive_safety_required_paths"
+            };
+          }
+          if (this.sql.includes("FROM revisions WHERE project_id")) return null;
           return null;
         },
         async run() { calls.push({ sql: this.sql, args: this.args }); return { meta: { changes: 1 } }; }

@@ -75,7 +75,10 @@ test("admin B2 source tree returns only safe path metadata", async () => {
 
 test("B2 source tree overlays approved delta revisions for the selected project", async () => {
   const DB = { prepare(sql) { return { bind() { return this; }, async first() {
-    return { project_id: "project-android", slug: "asettrack-android" };
+    if (sql.includes("SELECT p.project_id,p.slug"))
+      return { project_id: "project-android", slug: "asettrack-android" };
+    return { container_object_key: "devstudio/source/base.enc",
+      container_sha256: "0".repeat(64), container_bytes: 7731064 };
   }}; }};
   const response = await handleB2SourceTree({
     request("asettrack-android", "delta-1"), env({ DB }), session: SESSION,

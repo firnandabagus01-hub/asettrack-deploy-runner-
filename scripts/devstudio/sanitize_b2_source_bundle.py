@@ -16,7 +16,8 @@ def auth_b2():
  basic=base64.b64encode((os.environ["B2_SOURCE_TRANSFER_KEY_ID"]+":"+os.environ["B2_SOURCE_TRANSFER_APPLICATION_KEY"]).encode()).decode()
  a=json.loads(get("https://api.backblazeb2.com/b2api/v4/b2_authorize_account",{"Authorization":"Basic "+basic}))
  al=a.get("apiInfo",{}).get("storageApi",{}).get("allowed",{})
- if not {"listFiles","readFiles","writeFiles"}.issubset(set(al.get("capabilities",[]))):die("Transfer key lacks list/read/write.")
+ caps=set(al.get("capabilities",[]))
+ if not {"listFiles","readFiles","writeFiles"}.issubset(caps) or "deleteFiles" in caps:die("Transfer key must have list/read/write and must not have deleteFiles.")
  bs=al.get("buckets",[])
  if len(bs)!=1 or bs[0].get("id")!=BID or bs[0].get("name")!=BNAME or al.get("namePrefix")!=PREFIX:die("Transfer key scope mismatch; expected only target bucket/prefix.")
  return a

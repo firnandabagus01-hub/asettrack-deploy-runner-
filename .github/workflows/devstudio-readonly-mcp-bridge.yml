@@ -1,0 +1,154 @@
+name: DevStudio read-only MCP bridge
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Read source tree or one safe text file from the pinned B2 snapshot"
+        required: true
+        type: choice
+        options:
+          - tree
+          - read_file
+      source_path:
+        description: "Required for read_file; exact path inside the sanitized B2 snapshot"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devstudio-readonly-mcp-bridge
+  cancel-in-progress: false
+
+jobs:
+  read-source:
+    name: Read pinned B2 source through read-only MCP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Call the two-tool read-only MCP gateway
+        shell: bash
+        env:
+          MCP_TOKEN: ${{ secrets.DEVSTUDIO_MCP_READONLY_TOKEN }}
+          OPERATION: ${{ inputs.operation }}
+          SOURCE_PATH: ${{ inputs.source_path }}
+          MCP_ENDPOINT: https://palapa-devstudio.firnanda-bagus01.workers.dev/mcp
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const token = process.env.MCP_TOKEN || "";
+          const operation = process.env.OPERATION;
+          const sourcePath = process.env.SOURCE_PATH || "";
+          const endpoint = process.env.MCP_ENDPOINT;
+
+          if (token.length < 32 || token.length > 512) {
+            throw new Error("missing_or_invalid_DEVSTUDIO_MCP_READONLY_TOKEN_secret");
+          }
+          if (!["tree", "read_file"].includes(operation)) {
+            throw new Error("unsupported_operation");
+          }
+          if (operation === "read_file" &&
+              (!sourcePath || sourcePath.length > 512 || sourcePath.startsWith("/") ||
+               sourcePath.includes("\\") || sourcePath.split("/").some(
+                 part => !part || part === "." || part === ".."
+               ))) {
+            throw new Error("invalid_source_path_input");
+          }
+          if (operation === "tree" && sourcePath) {
+            throw new Error("source_path_must_be_empty_for_tree_operation");
+          }
+
+          let requestId = 0;
+          async function rpc(method, params = {}) {
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: {
+                authorization: "Bearer " + token,
+                "content-type": "application/json",
+                accept: "application/json"
+              },
+              body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params }),
+              signal: AbortSignal.timeout(45000)
+            });
+            if (!response.ok) {
+              // Never print response headers or request credentials.
+              throw new Error("mcp_http_status_" + response.status);
+            }
+            const body = await response.json();
+            if (body?.error) throw new Error("mcp_rpc_error_" + String(body.error.code));
+            if (body?.jsonrpc !== "2.0" || body.id !== requestId || !body.result) {
+              throw new Error("mcp_response_shape_invalid");
+            }
+            return body.result;
+          }
+
+          const initialized = await rpc("initialize", {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "github-actions-readonly-bridge", version: "1.0.0" }
+          });
+          if (initialized.protocolVersion !== "2025-03-26" ||
+              initialized.serverInfo?.name !== "palapa-devstudio-readonly") {
+            throw new Error("mcp_server_identity_or_protocol_rejected");
+          }
+
+          const listed = await rpc("tools/list");
+          const names = Array.isArray(listed.tools) ? listed.tools.map(tool => tool.name).sort() : [];
+          const expected = ["devstudio_read_source_file", "devstudio_source_tree"].sort();
+          if (JSON.stringify(names) !== JSON.stringify(expected) ||
+              !listed.tools.every(tool => tool.annotations?.readOnlyHint === true &&
+                tool.annotations?.destructiveHint === false)) {
+            throw new Error("mcp_readonly_tool_allowlist_rejected");
+          }
+
+          const called = await rpc("tools/call", operation === "tree"
+            ? { name: "devstudio_source_tree", arguments: {} }
+            : { name: "devstudio_read_source_file", arguments: { path: sourcePath } });
+          if (called.isError || !Array.isArray(called.content) ||
+              typeof called.content[0]?.text !== "string") {
+            throw new Error("mcp_source_read_failed");
+          }
+
+          let payload;
+          try { payload = JSON.parse(called.content[0].text); }
+          catch { throw new Error("mcp_source_payload_invalid_json"); }
+          if (payload?.readOnly !== true || payload?.sourceOfTruth !== "backblaze-b2") {
+            throw new Error("source_identity_or_readonly_assertion_failed");
+          }
+
+          if (operation === "tree") {
+            if (!Array.isArray(payload.paths) || payload.paths.length > 1000 ||
+                payload.sourceContentsReturned !== false) {
+              throw new Error("source_tree_payload_rejected");
+            }
+          } else {
+            if (payload.path !== sourcePath || typeof payload.content !== "string" ||
+                !Number.isSafeInteger(payload.bytes) || payload.bytes < 0 ||
+                payload.bytes > 65536 ||
+                Buffer.byteLength(payload.content, "utf8") !== payload.bytes) {
+              throw new Error("source_file_payload_rejected_or_exceeds_64KiB_log_limit");
+            }
+          }
+
+          const output = {
+            status: "PASS",
+            operation,
+            sourceOfTruth: payload.sourceOfTruth,
+            readOnly: payload.readOnly,
+            objectName: payload.objectName || null,
+            containerSha256: payload.containerSha256 || null,
+            ...(operation === "tree"
+              ? { archiveEntries: payload.archiveEntries, paths: payload.paths }
+              : { path: payload.path, bytes: payload.bytes, content: payload.content })
+          };
+          const serialized = JSON.stringify(output, null, 2);
+          if (Buffer.byteLength(serialized, "utf8") > 200000) {
+            throw new Error("result_exceeds_safe_workflow_log_limit");
+          }
+          console.log("DEVSTUDIO_READONLY_MCP_RESULT_BEGIN");
+          console.log(serialized);
+          console.log("DEVSTUDIO_READONLY_MCP_RESULT_END");
+          NODE

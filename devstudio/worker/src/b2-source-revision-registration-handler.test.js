@@ -83,7 +83,7 @@ test("registers separate B2-validated Website and Android baselines without buil
 test("requires explicit admin confirmation and does not register on invalid confirmation", async () => {
   const { env } = makeEnv();
   const response = await handleB2SourceRevisionRegistration({
-    request({ confirm: "YES" }), env, session,
+    request: request({ confirm: "YES" }), env, session,
     inspectorFactory: async () => { throw new Error("must_not_read"); }
   });
   assert.equal(response.status, 400);

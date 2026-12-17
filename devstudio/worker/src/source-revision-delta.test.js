@@ -27,7 +27,7 @@ test("loads B2 delta chain oldest-to-newest and validates immutable patch identi
     ["devstudio/workspace/patches/two.json", new TextEncoder().encode(JSON.stringify(latest))],
     ["devstudio/workspace/patches/one.json", new TextEncoder().encode(JSON.stringify(first))]
   ]);
-  const vault = { readImmutable: async ({ objectName }) => ({ bytes: new Uint8Array(objects.get(objectName)) }) };
+  const vault = { readImmutable: async ({ objectName, expectedSha256 }) => ({ bytes: new Uint8Array(objects.get(objectName)), readbackVerified: true, sha256: expectedSha256 }) };
   const chain = await loadSourceRevisionDeltaChain({
     db, env: {}, projectId: "project-web", projectSlug: "asettrack-website",
     revisionId: "delta-two", vault

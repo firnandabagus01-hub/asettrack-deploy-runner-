@@ -127,7 +127,7 @@ async function registerTarget({ env, session, workspace, archiveSha, archiveByte
       results.some(result => result?.success === false))
     throw new Error("source_revision_registration_failed");
   const existing = await env.DB.prepare(
-    "SELECT r.revision_id,r.source_sha256,r.manifest_sha256,s.registration_id,s.validation_level " +
+    "SELECT r.revision_id,r.source_sha256,r.manifest_sha256,r.manifest_object_key,s.registration_id,s.validation_level " +
     "FROM revisions r INNER JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id " +
     "WHERE r.project_id=? AND r.revision_id=? AND r.source_sha256=? AND r.manifest_sha256=? LIMIT 1"
   ).bind(project.project_id, revisionId, archiveSha, manifestSha).first();

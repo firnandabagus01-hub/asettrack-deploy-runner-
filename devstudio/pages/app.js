@@ -265,7 +265,34 @@ function renderWorkspaceData(){
         treeStatus.textContent="Terhubung · "+data.archiveEntries+" entri · read-only · SHA-256 cocok.";
         for(const path of data.paths||[]){
           const row=element("article","live-row");
-          row.append(element("b","",path),element("span","","Path metadata saja · isi file belum dibuka"));
+          row.append(element("b","",path));
+          const canOpen=/\.(?:kt|kts|java|xml|gradle|pro|md|txt|js|jsx|ts|tsx|css|html|json|mjs|cjs|toml|yml|yaml|svg)$/i.test(path) &&
+            !/(?:^|\/)(?:\.git|\.wrangler|node_modules|_BACKUP[^/]*|_DROPBOX_UPLOAD|backups?)(?:\/|$)|(?:^|\/)(?:\.env[^/]*|local\.properties|google-services\.json|credentials\.json|service-account\.json|firebase-adminsdk\.json|keystore\.properties|gradle\.properties|[^/]+\.(?:bak|backup|old|orig)(?:\.[^/]*)?)$/i.test(path);
+          const hint=element("span","",canOpen?"File teks · baca aman tersedia":"Metadata saja · tipe file dibatasi");
+          row.append(hint);
+          if(canOpen){
+            const openButton=element("button","button-secondary","Buka isi");
+            openButton.type="button";
+            openButton.addEventListener("click",async()=>{
+              openButton.disabled=true;openButton.textContent="Membaca…";
+              try{
+                const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(path),{
+                  credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}
+                });
+                const result=await response.json().catch(()=>({}));
+                if(!response.ok)throw Error(result.error||"source_file_read_failed");
+                const viewer=element("pre","",result.content);
+                viewer.style.maxHeight="32rem";viewer.style.overflow="auto";viewer.style.whiteSpace="pre";
+                viewer.style.tabSize="2";
+                const close=element("button","button-secondary","Tutup isi file");
+                close.type="button";close.addEventListener("click",()=>{viewer.remove();close.remove()});
+                row.append(close,viewer);
+                treeStatus.textContent="File dibuka read-only · "+path+" · "+result.bytes+" byte · B2 SHA-256 cocok.";
+              }catch(error){treeStatus.textContent="Isi file belum dapat dibuka ("+error.message+")."}
+              finally{openButton.disabled=false;openButton.textContent="Buka isi"}
+            });
+            row.append(openButton);
+          }
           treeList.append(row);
         }
       }catch(error){

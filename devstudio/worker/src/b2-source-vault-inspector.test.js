@@ -42,14 +42,14 @@ test("B2 authorization diagnostics omit unsafe provider error text", async () =>
 });
 
 
-test("B2 inspector accepts the provider's read-only bucket lifecycle rules capability", async () => {
+test("B2 inspector accepts provider read-only lifecycle and replication capabilities", async () => {
   const auth = {
     authorizationToken: "safe-test-authorization-token",
     apiInfo: { storageApi: {
       apiUrl: "https://api001.backblazeb2.com",
       downloadUrl: "https://f001.backblazeb2.com",
       allowed: {
-        capabilities: ["listFiles", "readFiles", "readBucketLifecycleRules"],
+        capabilities: ["listFiles", "readFiles", "readBucketLifecycleRules", "readBucketReplications"],
         buckets: [{ id: config.expectedBucketId, name: config.expectedBucketName }],
         namePrefix: "devstudio/source/"
       }

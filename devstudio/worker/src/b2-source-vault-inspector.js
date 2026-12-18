@@ -103,7 +103,7 @@ export async function createB2SourceVaultInspector({
   // governance-bypass and unknown capabilities remain rejected.
   const readOnlyCapabilities = new Set([
     "listBuckets", "readBuckets", "listFiles", "readFiles", "readBucketEncryption", "readBucketLifecycle",
-    "readBucketReplication", "readBucketNotifications", "readBucketLogging",
+    "readBucketReplication", "readBucketReplications", "readBucketNotifications", "readBucketLogging",
     "readBucketAccess", "readBucketLifecycleRules", "readFileRetentions", "readFileLegalHolds"
   ]);
   if (!Array.isArray(capabilities))

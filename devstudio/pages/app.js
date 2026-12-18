@@ -95,7 +95,7 @@ async function apiPost(path,payload){
     body:JSON.stringify(payload)});
   if(response.status===401){location.replace("/login");throw Object.assign(Error("unauthorized"),{status:401})}
   let data={};try{data=await response.json()}catch{}
-  if(!response.ok)throw Object.assign(Error(data.error||"request_failed"),{status:response.status});
+  if(!response.ok)throw Object.assign(Error(data.error||"request_failed"),{status:response.status,code:data.error||"request_failed",missing:Array.isArray(data.missing)?data.missing:[]});
   return data;
 }
 function renderBuildRequestForm(panel){

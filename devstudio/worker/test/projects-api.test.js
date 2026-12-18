@@ -261,7 +261,8 @@ test("project jobs are scoped to active membership and expose only safe job meta
   assert.deepEqual(body.jobs[0], {
     job_id: "job-7", revision_id: "rev-2", target: "website", status: "succeeded",
     environment: "staging", created_at: "2026-12-15T10:00:00.000Z",
-    finished_at: "2026-12-15T10:01:00.000Z"
+    finished_at: "2026-12-15T10:01:00.000Z",
+    artifact_available: false, artifact_sha256: null
   });
   assert.equal("runner_run_id" in body.jobs[0], false);
   assert.equal("artifact_object_key" in body.jobs[0], false);

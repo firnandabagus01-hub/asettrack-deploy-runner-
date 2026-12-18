@@ -796,7 +796,7 @@ export default {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
       return listProjectAuditEvents(request, session, env, auditMatch[1]);
     }
-    const artifactMatch = url.pathname.match(/^\\/api\\/v1\\/projects\\/([^/]+)\\/jobs\\/([^/]+)\\/artifact$/);
+    const artifactMatch = url.pathname.match(new RegExp("^/api/v1/projects/([^/]+)/jobs/([^/]+)/artifact$"));
     if (artifactMatch) {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
       return handleProjectArtifactDownload({

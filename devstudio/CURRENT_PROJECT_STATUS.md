@@ -86,3 +86,8 @@ The GitHub Actions B2 preflight is now manual-only and read-only, using Native A
 - Original local source folders remain intact. The isolated restore-test output remains separate from active source; its owner-local path is intentionally omitted from this public repository.
 - This supersedes earlier statements in this document that B2 read-back/decryption/restore were pending. The reported archive-level backup and restore acceptance is now PASS. It does not mean cloud-first migration, authenticated online editing, DevStudio restore UI, or PC-independent builds are complete.
 - No AsetTrack source/archive or credentials were committed. No production deployment, D1 migration, AI activation, billing action, or active-source overwrite was performed.
+
+### Dropbox independent backup check — 2026-12-18
+- Read-only Dropbox search and folder listing found exactly one item in `/DevStudio-Backups`: `CURRENT-source-bundle.enc`, 3,506,531 bytes (3.34 MB), server-modified 2026-12-16T11:07:57Z.
+- This is the older legacy backup, not the newer B2 primary bundle. Searches for the sanitized 2026-12-17 object name and SHA prefix returned no Dropbox match.
+- Therefore the independent Dropbox backup is NOT current and a current clean-directory restore has NOT been verified. Do not overwrite or delete the existing Dropbox file. Creating/copying a current backup requires an explicit user-approved write plan and an accessible exact source artifact.

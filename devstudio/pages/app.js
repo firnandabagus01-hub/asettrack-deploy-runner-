@@ -1,7 +1,7 @@
 (()=>{"use strict";
 const $=id=>document.getElementById(id),views=[...document.querySelectorAll("[data-view]")],nav=[...document.querySelectorAll(".nav")];
 const titles={dashboard:"Dashboard",android:"AsetTrack Android",website:"AsetTrack Website",build:"Build Center",code:"Code Studio",generator:"Generator",staging:"Staging",ai:"AI Assistant",backup:"Backup & Restore",security:"Security",activity:"Activity Log",release:"Release Center"};
-let session=null,expiry=null,toastTimer=null;
+let session=null,toastTimer=null;
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),3000)}
 function closeMenu(){$("sidebar").classList.remove("open");$("scrim").classList.remove("show");$("menu").setAttribute("aria-expanded","false")}
 
@@ -36,8 +36,8 @@ function renderPlainLanguageGuide(page){
  body.append(columns);panel.append(body);
 }
 function navigate(page){if(!titles[page])page="dashboard";views.forEach(v=>{const active=v.dataset.view===page;v.classList.toggle("active",active);v.setAttribute("aria-hidden",String(!active))});nav.forEach(n=>{const active=n.dataset.page===page;n.classList.toggle("active",active);if(active)n.setAttribute("aria-current","page");else n.removeAttribute("aria-current")});$("crumb").textContent=titles[page];document.title=titles[page]+" Â· PALAPA DevStudio";history.replaceState(null,"","#"+page);renderPlainLanguageGuide(page);closeMenu();$("content").focus({preventScroll:true});window.scrollTo({top:0,behavior:"smooth"})}
-async function loadSession(){try{const response=await fetch("/whoami",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});if(!response.ok)throw Error("NO_SESSION");const data=await response.json();if(!data.authenticated||!data.csrf_token||!data.expires_at)throw Error("INVALID_SESSION");session=data;const email=String(data.email||"Akun PALAPA");$("email").textContent=email;$("avatar").textContent=(email[0]||"P").toUpperCase();$("role").textContent=String(data.role||"viewer").replaceAll("_"," ");$("today").textContent=new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());expiry=setTimeout(()=>{toast("Sesi berakhir. Silakan masuk kembali.");setTimeout(()=>location.replace("/login"),850)},Math.max(0,data.expires_at*1000-Date.now()));const page=location.hash.slice(1);navigate(titles[page]?page:"dashboard");loadWorkspaceData();loadSecurityStatus()}catch{location.replace("/login")}}
-async function logout(){const button=$("logout");if(!session)return location.replace("/login");button.disabled=true;try{const response=await fetch("/logout",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"x-csrf-token":session.csrf_token}});if(!response.ok)throw Error("LOGOUT_FAILED");clearTimeout(expiry);session=null;location.replace("/login")}catch{button.disabled=false;toast("Tidak dapat mengakhiri sesi. Periksa koneksi lalu coba kembali.")}}
+async function loadSession(){try{const response=await fetch("/whoami",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});if(!response.ok)throw Error("NO_SESSION");const data=await response.json();if(!data.authenticated||!data.csrf_token||!data.expires_at)throw Error("INVALID_SESSION");session=data;const email=String(data.email||"Akun PALAPA");$("email").textContent=email;$("avatar").textContent=(email[0]||"P").toUpperCase();$("role").textContent=String(data.role||"viewer").replaceAll("_"," ");$("today").textContent=new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());const page=location.hash.slice(1);navigate(titles[page]?page:"dashboard");loadWorkspaceData();loadSecurityStatus()}catch{location.replace("/login")}}
+async function logout(){const button=$("logout");if(!session)return location.replace("/login");button.disabled=true;try{const response=await fetch("/logout",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"x-csrf-token":session.csrf_token}});if(!response.ok)throw Error("LOGOUT_FAILED");session=null;location.replace("/login")}catch{button.disabled=false;toast("Tidak dapat mengakhiri sesi. Periksa koneksi lalu coba kembali.")}}
 
 const workspaceState={projects:[],loadedProjects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),codeChanges:new Map(),restoreRequests:new Map(),selectedProject:"all",api:"pending"};
 let sourceRegistrationStatus="Belum dijalankan. Source utama tetap read-only; proses ini hanya menulis manifest immutable dan metadata revisi ke prefix workspace.";
@@ -493,7 +493,7 @@ function renderWorkspaceData(){
 
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
 
-  const codePanel=workspacePanel("code","Editor, patch, dan review Code Studio","Source asli B2 tetap immutable. Perubahan dikirim sebagai patch baru di prefix workspace dan menunggu review independen.");
+  const codePanel=workspacePanel("code","Editor, patch, dan review Code Studio","Source asli B2 tetap immutable. Pemilik DevStudio dapat memutuskan patch miliknya sendiri; keputusan tetap tercatat dalam audit.");
   addProjectControls(codePanel);
   const revisionRows=filterRows(allRevisions).map(revision=>({title:revision.project_name+" · Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"BUILD VERIFIED":revision.source_validated===true?"B2 SOURCE VALIDATED · BUILD LOCKED":"BELUM DIVERIFIKASI")+" · Source SHA-256: "+revision.source_sha256+" · Manifest: "+revision.manifest_sha256+" · "+dateLabel(revision.created_at)}));
   const changeRows=filterRows(allChanges).map(change=>({title:change.project_name+" · Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
@@ -533,7 +533,7 @@ function renderWorkspaceData(){
           }
           detail.append(fileCard);
         }
-        if(change.requested_by!==session?.uid && ["admin","reviewer"].includes(session?.role)){
+        if((change.requested_by!==session?.uid || session?.is_owner===true) && ["admin","reviewer"].includes(session?.role)){
           const reason=element("textarea","build-control");reason.rows=3;reason.maxLength=1000;reason.placeholder="Alasan keputusan review (wajib)…";
           const actions=element("div","live-controls");
           for(const [decision,label] of [["approved","Setujui patch"],["rejected","Tolak patch"]]){
@@ -547,7 +547,7 @@ function renderWorkspaceData(){
             actions.append(button);
           }
           detail.append(reason,actions);
-        }else detail.append(element("p","live-empty","Keputusan hanya dapat diberikan reviewer independen; pemohon tidak dapat menyetujui patch sendiri."));
+        }else detail.append(element("p","live-empty",session?.is_owner===true?"Akun pemilik memiliki hak keputusan review untuk patch ini.":"Keputusan patch sendiri hanya tersedia bagi pemilik DevStudio yang terverifikasi."));
       }catch(error){detail.append(element("p","live-empty","Patch belum dapat dibaca: "+apiFailureMessage(error)))}
       finally{inspect.disabled=false;inspect.textContent="Muat ulang patch"}
     });

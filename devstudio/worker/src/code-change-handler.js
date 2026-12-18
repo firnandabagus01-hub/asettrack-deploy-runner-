@@ -155,6 +155,9 @@ async function handleSubmit({ request, env, session, slug, vaultFactory = create
 }
 async function handleReview({ request, env, session, slug, changeId }) {
   if (!["admin", "reviewer"].includes(session.role)) return json(403, { error: "forbidden" });
+  const configuredOwnerEmail = String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase();
+  const isConfiguredOwner = session.role === "admin" && !!configuredOwnerEmail &&
+    String(session.email || "").trim().toLowerCase() === configuredOwnerEmail;
   if (!authorizedMutation(request, env, session)) return json(403, { error: "forbidden" });
   if (env.DEVSTUDIO_PATCH_REVIEW_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER)
     return json(503, { error: "service_unavailable" });
@@ -176,11 +179,12 @@ async function handleReview({ request, env, session, slug, changeId }) {
     "AND m.role IN ('reviewer','admin') AND c.status='submitted' LIMIT 1"
   ).bind(changeId, slug, session.uid).first();
   if (!row) return json(404, { error: "submitted_change_not_found" });
-  if (row.requested_by === session.uid) return json(403, { error: "independent_review_required" });
+  if (row.requested_by === session.uid && !isConfiguredOwner)
+    return json(403, { error: "independent_review_required" });
   const result = await env.DB.prepare(
     "UPDATE code_change_requests SET status=?,reviewed_by=?,review_reason=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
-    "WHERE change_id=? AND status='submitted' AND requested_by<>?"
-  ).bind(body.decision, session.uid, body.reason.trim(), changeId, session.uid).run();
+    "WHERE change_id=? AND status='submitted' AND (requested_by<>? OR ?=1)"
+  ).bind(body.decision, session.uid, body.reason.trim(), changeId, session.uid, isConfiguredOwner ? 1 : 0).run();
   if (Number(result?.meta?.changes ?? 0) !== 1) return json(409, { error: "review_state_changed" });
   return json(200, { change: { change_id: changeId, status: body.decision, reviewed_by: session.uid } });
 }

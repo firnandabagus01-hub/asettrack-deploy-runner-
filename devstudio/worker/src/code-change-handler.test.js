@@ -164,3 +164,49 @@ test("reports a draft that is no longer in draft state", async () => {
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "draft_state_conflict", status: "submitted" });
 });
+
+
+test("configured DevStudio owner may review their own submitted patch with an audit reason", async () => {
+  const env = environment();
+  env.DEVSTUDIO_OWNER_EMAIL = "owner@example.test";
+  const updates = [];
+  const originalPrepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = sql => {
+    const statement = originalPrepare(sql);
+    if (sql.includes("SELECT c.change_id,c.project_id,c.requested_by")) {
+      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid" });
+    }
+    if (sql.includes("UPDATE code_change_requests SET status")) {
+      statement.run = async () => { updates.push(statement.args); return { meta: { changes: 1 } }; };
+    }
+    return statement;
+  };
+  const response = await handleCodeChangeRequest({
+    request: request("/api/v1/projects/asettrack-website/code-changes/change_12345678/review",
+      { decision: "rejected", reason: "Patch perlu diperbaiki sebelum diterapkan." }),
+    env, session: { ...session, email: "owner@example.test" }
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).change.status, "rejected");
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0][5], 1);
+});
+
+test("non-owner admin cannot self-review a submitted patch", async () => {
+  const env = environment();
+  env.DEVSTUDIO_OWNER_EMAIL = "owner@example.test";
+  const originalPrepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = sql => {
+    const statement = originalPrepare(sql);
+    if (sql.includes("SELECT c.change_id,c.project_id,c.requested_by"))
+      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid" });
+    return statement;
+  };
+  const response = await handleCodeChangeRequest({
+    request: request("/api/v1/projects/asettrack-website/code-changes/change_12345678/review",
+      { decision: "approved", reason: "Reviewed." }),
+    env, session: { ...session, email: "other-admin@example.test" }
+  });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "independent_review_required");
+});

@@ -47,9 +47,19 @@ function database({ withMigrations = true } = {}) {
             if (sql.includes("sqlite_master")) {
               return { results: [
                 { name: "assets", type: "table", sql: "CREATE TABLE assets(id TEXT)" },
+                { name: "projects", type: "table", sql: "CREATE TABLE projects(...)" },
+                { name: "project_memberships", type: "table", sql: "CREATE TABLE project_memberships(...)" },
+                { name: "revisions", type: "table", sql: "CREATE TABLE revisions(...)" },
                 ...(withMigrations ? [{ name: "d1_migrations", type: "table", sql: "CREATE TABLE d1_migrations(id INTEGER)" }] : []),
                 { name: "audit_trigger", type: "trigger", sql: "CREATE TRIGGER audit_trigger ..." }
               ] };
+            }
+            if (sql.includes("FROM projects p JOIN project_memberships")) {
+              assert.deepEqual(this.values, [UID, UID, UID, UID]);
+              return { results: [{
+                projects_total: 2, projects_active: 2, user_memberships: 1,
+                user_active_projects: 1, user_build_eligible_projects: 1, user_revisions: 3
+              }] };
             }
             if (sql === "SELECT id, name, applied_at FROM d1_migrations ORDER BY id") {
               return { results: [
@@ -92,11 +102,19 @@ test("D1 audit executes only fixed SELECTs and returns schema plus migration led
   ]);
   assert.deepEqual(db.statements, [
     "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY type, name",
-    "SELECT id, name, applied_at FROM d1_migrations ORDER BY id"
+    "SELECT id, name, applied_at FROM d1_migrations ORDER BY id",
+    PROJECT_DIAGNOSTICS_SQL
   ]);
   const body = await response.json();
   assert.equal(body.audit_mode, "owner-session-fixed-select-only");
   assert.equal(body.migration_table_present, true);
+  assert.deepEqual(body.project_diagnostics, {
+    available: true,
+    counts: {
+      projects_total: 2, projects_active: 2, user_memberships: 1,
+      user_active_projects: 1, user_build_eligible_projects: 1, user_revisions: 3
+    }
+  });
   assert.deepEqual(body.applied_migrations.map(row => row.name), [
     "0001_initial.sql", "0002_indexes.sql"
   ]);
@@ -114,7 +132,8 @@ test("D1 audit handles a database without a migration ledger", async () => {
   const body = await response.json();
   assert.equal(body.migration_table_present, false);
   assert.equal(body.applied_migrations, null);
-  assert.equal(db.statements.length, 1);
+  assert.equal(body.project_diagnostics.available, true);
+  assert.equal(db.statements.length, 2);
 });
 
 test("D1 audit rate-limits, ignores unused query parameters, and hides database errors", async () => {

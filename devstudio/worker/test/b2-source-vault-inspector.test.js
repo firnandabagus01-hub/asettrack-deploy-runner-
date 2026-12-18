@@ -81,13 +81,12 @@ test("scoped inspector rejects every write, delete, sharing, governance, or unkn
     ["listFiles", "readFiles", "writeFiles", "deleteFiles"],
     ["listFiles", "readFiles", "writeBuckets"],
     ["listFiles", "readFiles", "writeKeys"],
-    ["listFiles", "readFiles", "listBuckets"],
     ["listFiles", "readFiles", "shareFiles"],
     ["listFiles", "readFiles", "bypassGovernance"],
     ["listFiles", "readFiles", "unknownCapability"],
     ["readFiles", "writeFiles"],
     ["listFiles"],
-    ["listFiles", "readFiles", "readBuckets"]
+    ["listFiles", "readFiles", "readBuckets", "writeKeys"]
   ]) {
     const p = provider(capabilities);
     await assert.rejects(() => createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl }),

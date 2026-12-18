@@ -284,6 +284,14 @@ async function handleWorkspaceDiagnostic(request, session, env) {
     try {
       const result = await env.DB.prepare("SELECT 1 AS ready").first();
       checks.database = result?.ready === 1 ? "ok" : "unexpected_result";
+      const schema = await env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('projects', 'project_memberships')"
+      ).all();
+      const tables = new Set((schema?.results || []).map(row => row.name));
+      checks.requiredTables = {
+        projects: tables.has("projects"),
+        projectMemberships: tables.has("project_memberships")
+      };
     } catch (error) {
       checks.database = "error";
       console.error("[DevStudio workspace diagnostic]", JSON.stringify({

@@ -7,6 +7,7 @@ import {
 } from "./runner-ticket-http-handler.js";
 import { handleRunnerVerificationReport } from "./runner-verification-report-handler.js";
 import { handleRunnerArtifactUpload, handleRunnerJobFailure } from "./runner-artifact-upload-handler.js";
+import { handleProjectArtifactDownload } from "./project-artifact-download-handler.js";
 import { readBoundedText } from "./bounded-request-body.js";
 import { handleD1ReadonlyAudit } from "./d1-readonly-audit.js";
 import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
@@ -387,6 +388,7 @@ async function listProjectJobs(request, session, env, slug) {
     // Membership is checked in SQL; unauthorized and unknown projects are indistinguishable.
     const result = await env.DB.prepare(
       `SELECT j.job_id, j.revision_id, j.target, j.status, j.created_at, j.finished_at,
+              j.artifact_sha256, j.artifact_object_key,
               e.name AS environment
        FROM projects p
        INNER JOIN project_memberships m ON m.project_id = p.project_id
@@ -404,7 +406,9 @@ async function listProjectJobs(request, session, env, slug) {
       status: row.status,
       environment: row.environment,
       created_at: row.created_at,
-      finished_at: row.finished_at
+      finished_at: row.finished_at,
+      artifact_available: row.status === "succeeded" && !!row.artifact_object_key && !!row.artifact_sha256,
+      artifact_sha256: row.artifact_sha256 || null
     })) });
   } catch {
     return unavailable();
@@ -791,6 +795,13 @@ export default {
     if (auditMatch) {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
       return listProjectAuditEvents(request, session, env, auditMatch[1]);
+    }
+    const artifactMatch = url.pathname.match(/^\\/api\\/v1\\/projects\\/([^/]+)\\/jobs\\/([^/]+)\\/artifact$/);
+    if (artifactMatch) {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return handleProjectArtifactDownload({
+        request, env, session, slug: artifactMatch[1], jobId: artifactMatch[2]
+      });
     }
     const jobsMatch = url.pathname.match(/^\/api\/v1\/projects\/([^/]+)\/jobs$/);
     if (jobsMatch) {

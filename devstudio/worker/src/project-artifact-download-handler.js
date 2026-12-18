@@ -63,10 +63,12 @@ export async function handleProjectArtifactDownload({
     const extension = row.target === "android-group" ? "apk" :
       row.target === "website" ? "zip" : null;
     const expectedPrefix = "devstudio/artifacts/" + row.project_id + "/" + row.job_id + "/";
-    const keyPattern = new RegExp("^" + expectedPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
-      "[A-Za-z0-9-]+-attempt-[1-9][0-9]*-" + row.artifact_sha256 + "\\." + extension + "$");
-    if (!extension || !row.artifact_object_key.startsWith(expectedPrefix) ||
-        !keyPattern.test(row.artifact_object_key))
+    const objectSuffix = row.artifact_object_key.startsWith(expectedPrefix)
+      ? row.artifact_object_key.slice(expectedPrefix.length) : "";
+    const keyPattern = extension
+      ? new RegExp("^[A-Za-z0-9-]+-attempt-[1-9][0-9]*-" + row.artifact_sha256 + "\\\\." + extension + "$")
+      : null;
+    if (!keyPattern || !keyPattern.test(objectSuffix))
       return reject("artifact_metadata_rejected", 503);
 
     const vault = await vaultFactory({

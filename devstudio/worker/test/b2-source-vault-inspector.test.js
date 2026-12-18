@@ -82,7 +82,7 @@ test("scoped inspector rejects every write, delete, missing, or unrelated capabi
   ]) {
     const p = provider(capabilities);
     await assert.rejects(() => createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl }),
-      /b2_inspector_key_scope_or_capabilities_rejected/);
+      /b2_inspector_capabilities_rejected/);
   }
 });
 

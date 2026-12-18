@@ -104,7 +104,7 @@ export async function createB2SourceVaultInspector({
   const readOnlyCapabilities = new Set([
     "listBuckets", "readBuckets", "listFiles", "readFiles", "readBucketEncryption", "readBucketLifecycle",
     "readBucketReplication", "readBucketNotifications", "readBucketLogging",
-    "readBucketAccess", "readFileRetentions", "readFileLegalHolds"
+    "readBucketAccess", "readBucketLifecycleRules", "readFileRetentions", "readFileLegalHolds"
   ]);
   if (!Array.isArray(capabilities))
     throw new Error("b2_inspector_capabilities_not_array");

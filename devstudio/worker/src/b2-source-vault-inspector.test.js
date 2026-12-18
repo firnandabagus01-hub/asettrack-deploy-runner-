@@ -40,3 +40,46 @@ test("B2 authorization diagnostics omit unsafe provider error text", async () =>
     }
   );
 });
+
+
+test("B2 inspector accepts the provider's read-only bucket lifecycle rules capability", async () => {
+  const auth = {
+    authorizationToken: "safe-test-authorization-token",
+    apiInfo: { storageApi: {
+      apiUrl: "https://api001.backblazeb2.com",
+      downloadUrl: "https://f001.backblazeb2.com",
+      allowed: {
+        capabilities: ["listFiles", "readFiles", "readBucketLifecycleRules"],
+        buckets: [{ id: config.expectedBucketId, name: config.expectedBucketName }],
+        namePrefix: "devstudio/source/"
+      }
+    } }
+  };
+  const fetchImpl = async () => new Response(JSON.stringify(auth), {
+    status: 200, headers: { "content-type": "application/json" }
+  });
+  const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl });
+  assert.deepEqual(inspector.capabilities, ["listFiles", "readFiles"]);
+});
+
+test("B2 inspector continues to reject mutation capabilities", async () => {
+  const auth = {
+    authorizationToken: "safe-test-authorization-token",
+    apiInfo: { storageApi: {
+      apiUrl: "https://api001.backblazeb2.com",
+      downloadUrl: "https://f001.backblazeb2.com",
+      allowed: {
+        capabilities: ["listFiles", "readFiles", "writeFiles"],
+        buckets: [{ id: config.expectedBucketId, name: config.expectedBucketName }],
+        namePrefix: "devstudio/source/"
+      }
+    } }
+  };
+  const fetchImpl = async () => new Response(JSON.stringify(auth), {
+    status: 200, headers: { "content-type": "application/json" }
+  });
+  await assert.rejects(
+    createB2SourceVaultInspector({ ...config, fetchImpl }),
+    /b2_inspector_unsupported_capability_writefiles/
+  );
+});

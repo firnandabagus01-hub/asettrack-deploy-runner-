@@ -66,7 +66,7 @@ export async function handleProjectArtifactDownload({
     const objectSuffix = row.artifact_object_key.startsWith(expectedPrefix)
       ? row.artifact_object_key.slice(expectedPrefix.length) : "";
     const keyPattern = extension
-      ? new RegExp("^[A-Za-z0-9-]+-attempt-[1-9][0-9]*-" + row.artifact_sha256 + "\\\\." + extension + "$")
+      ? new RegExp("^[A-Za-z0-9-]+-attempt-[1-9][0-9]*-" + row.artifact_sha256 + "\\." + extension + "$")
       : null;
     if (!keyPattern || !keyPattern.test(objectSuffix))
       return reject("artifact_metadata_rejected", 503);

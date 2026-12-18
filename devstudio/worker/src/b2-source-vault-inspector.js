@@ -1,6 +1,15 @@
 const AUTH_URL = "https://api.backblazeb2.com/b2api/v4/b2_authorize_account";
 const MAX_BYTES = 50 * 1024 * 1024;
 const BUCKET_ID = /^[a-f0-9]{24}$/i;
+// Backblaze's Read Only preset can include additional non-mutating metadata
+// capabilities. The inspector accepts only this read-only allowlist, requires
+// listFiles/readFiles, and still rejects share, write, delete, and key-management access.
+const READ_ONLY_CAPABILITIES = new Set([
+  "listFiles", "readFiles", "listBuckets", "readBuckets",
+  "readBucketEncryption", "readBucketRetentions", "readFileRetentions",
+  "readFileLegalHolds", "readBucketReplications", "readBucketNotifications",
+  "readBucketLogging"
+]);
 async function readBoundedBytes(response, maximum) {
   if (!response?.ok && response?.status !== 206) throw new Error("b2_inspector_provider_failed");
   const declared = Number(response.headers?.get?.("content-length"));
@@ -79,8 +88,9 @@ export async function createB2SourceVaultInspector({
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string")
     throw new Error("b2_inspector_auth_response_rejected");
-  if (!Array.isArray(capabilities) || capabilities.length !== 2 ||
-      !capabilities.includes("listFiles") || !capabilities.includes("readFiles"))
+  if (!Array.isArray(capabilities) ||
+      !capabilities.includes("listFiles") || !capabilities.includes("readFiles") ||
+      capabilities.some(capability => !READ_ONLY_CAPABILITIES.has(capability)))
     throw new Error("b2_inspector_capabilities_rejected");
   if (!Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId || allowed.buckets[0]?.name !== expectedBucketName)

@@ -8,7 +8,7 @@ const archive = new TextEncoder().encode("DVB2 synthetic test object");
 const sha1 = bytes => createHash("sha1").update(bytes).digest("hex");
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
-function provider(capabilities = ["listFiles", "readFiles", "writeFiles"], payload = archive) {
+function provider(capabilities = ["listFiles", "readFiles"], payload = archive) {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
     calls.push({ url: String(url), method: init.method || "GET", headers: init.headers || {} });

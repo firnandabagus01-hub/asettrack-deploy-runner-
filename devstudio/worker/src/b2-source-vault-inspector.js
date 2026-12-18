@@ -83,7 +83,7 @@ export async function createB2SourceVaultInspector({
   // Accept only this explicit read-only allow-list; all mutation, sharing, key-management,
   // governance-bypass and unknown capabilities remain rejected.
   const readOnlyCapabilities = new Set([
-    "listFiles", "readFiles", "readBucketEncryption", "readBucketLifecycle",
+    "listBuckets", "readBuckets", "listFiles", "readFiles", "readBucketEncryption", "readBucketLifecycle",
     "readBucketReplication", "readBucketNotifications", "readBucketLogging",
     "readBucketAccess", "readFileRetentions", "readFileLegalHolds"
   ]);

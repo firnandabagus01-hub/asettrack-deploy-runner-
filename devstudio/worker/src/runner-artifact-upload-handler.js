@@ -96,7 +96,7 @@ export async function handleRunnerArtifactUpload({
       "j.runner_run_id,j.artifact_object_key,j.artifact_sha256,e.name AS environment_name "+
       "FROM source_access_tickets t INNER JOIN jobs j ON j.job_id=t.job_id AND j.project_id=t.project_id "+
       "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
-      "WHERE t.ticket_sha256=? AND t.ticket_kind='job-failure' AND t.consumed_at IS NULL "+
+      "WHERE t.ticket_sha256=? AND t.ticket_kind='artifact-upload' AND t.consumed_at IS NULL "+
       "AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
     ).bind(hash).first();
     if (!row) return reject("ticket_not_found_or_expired",404);
@@ -215,7 +215,7 @@ export async function handleRunnerJobFailure({
       "j.status AS job_status,j.runner_run_id,e.name AS environment_name "+
       "FROM source_access_tickets t INNER JOIN jobs j ON j.job_id=t.job_id AND j.project_id=t.project_id "+
       "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
-      "WHERE t.ticket_sha256=? AND t.ticket_kind='artifact-upload' AND t.consumed_at IS NULL "+
+      "WHERE t.ticket_sha256=? AND t.ticket_kind='job-failure' AND t.consumed_at IS NULL "+
       "AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
     ).bind(hash).first();
     if (!row) return reject("ticket_not_found_or_expired",404);

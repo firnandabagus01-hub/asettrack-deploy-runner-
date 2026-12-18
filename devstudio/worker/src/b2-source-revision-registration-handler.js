@@ -188,7 +188,7 @@ export async function handleB2SourceRevisionRegistration({
   if (session.role !== "admin") return json(403, { error: "forbidden" });
   if (request.headers.get("origin") !== env.APP_ORIGIN ||
       request.headers.get("x-csrf-token") !== session.csrf) return json(403, { error: "forbidden" });
-  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB ||
+  if (env.SOURCE_VAULT_REGISTRATION_ENABLED !== "true" || !env.DB ||
       env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED !== "true" ||
       !env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64 ||
       !env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID || !env.B2_SOURCE_INSPECTION_APPLICATION_KEY ||

@@ -262,7 +262,7 @@ async function handleLogout(request, config, session) {
 
 async function listAuthorizedProjects(request, session, env) {
   // Fail closed, but record only configuration presence (never values or user data).
-  if (env.DEVSTUDIO_PROJECT_READ_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) {
+  if (env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) {
     console.error("[DevStudio projects diagnostic]", JSON.stringify({
       stage: "configuration_guard",
       projectReadApiEnabled: env.DEVSTUDIO_PROJECT_READ_API_ENABLED === "true",
@@ -314,7 +314,7 @@ async function listAuthorizedProjects(request, session, env) {
 
 async function listProjectRevisions(request, session, env, slug) {
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
-  if (env.DEVSTUDIO_PROJECT_READ_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  if (env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
   try {
     const ip = request.headers.get("cf-connecting-ip");
     if (!ip || ip.length > 64) return unavailable();
@@ -372,7 +372,7 @@ async function listProjectRevisions(request, session, env, slug) {
 
 async function listProjectJobs(request, session, env, slug) {
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
-  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  if (env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
   try {
     const ip = request.headers.get("cf-connecting-ip");
     if (!ip || ip.length > 64) return unavailable();
@@ -549,7 +549,7 @@ async function getSecurityPosture(request, session, env) {
 
 async function listProjectReleaseCandidates(request, session, env, slug) {
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
-  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  if (env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
   try {
     const ip = request.headers.get("cf-connecting-ip");
     if (!ip || ip.length > 64) return unavailable();
@@ -600,7 +600,7 @@ async function listProjectReleaseCandidates(request, session, env, slug) {
 
 async function listProjectCodeChanges(request, session, env, slug) {
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return json({ error: "invalid_project" }, 400);
-  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  if (env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
   try {
     const ip = request.headers.get("cf-connecting-ip");
     if (!ip || ip.length > 64) return unavailable();
@@ -655,7 +655,7 @@ async function listProjectAuditEvents(request, session, env, slug) {
       return json({ error: "invalid_cursor" }, 400);
     }
   }
-  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
+  if (env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER) return unavailable();
   try {
     const ip = request.headers.get("cf-connecting-ip");
     if (!ip || ip.length > 64) return unavailable();

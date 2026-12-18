@@ -71,7 +71,7 @@ test("login page uses server-side owner authentication and restrictive same-orig
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
-test("valid Firebase identity with active Firestore allow-list receives short HttpOnly session", async () => {
+test("valid Firebase identity with active Firestore allow-list receives 30-day HttpOnly session", async () => {
   const { token, jwk } = await signedToken();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async url => {
@@ -101,7 +101,7 @@ test("valid Firebase identity with active Firestore allow-list receives short Ht
     assert.equal(body.uid, UID);
     assert.equal(body.email, EMAIL);
     assert.equal(body.role, "admin");
-    assert.ok(body.expires_at - now() <= 900);
+    assert.ok(body.expires_at - now() <= 30 * 24 * 60 * 60);
     const asset = await worker.fetch(req("/"), { ...env(), ASSETS: { fetch: async () => new Response("PRIVATE") } });
     assert.equal(asset.status, 401);
     const gated = await worker.fetch(req("/", { headers: { cookie, accept: "text/html" } }),
@@ -304,9 +304,9 @@ async function syntheticSessionCookie(overrides = {}) {
 test("expired, future-issued, and overlong sessions are rejected", async () => {
   const issued = now();
   const cases = [
-    { name: "expired", payload: { iat: issued - 901, exp: issued - 1 } },
+    { name: "expired", payload: { iat: issued - 30 * 24 * 60 * 60 - 1, exp: issued - 1 } },
     { name: "issued too far in the future", payload: { iat: issued + 120, exp: issued + 1020 } },
-    { name: "lifetime exceeds 15 minutes", payload: { iat: issued, exp: issued + 901 } }
+    { name: "lifetime exceeds 30 days", payload: { iat: issued, exp: issued + 30 * 24 * 60 * 60 + 1 } }
   ];
   for (const item of cases) {
     const cookie = await syntheticSessionCookie(item.payload);

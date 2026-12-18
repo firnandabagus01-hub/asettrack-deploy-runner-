@@ -28,7 +28,7 @@ function environment() {
     async batch(items) { statements.push(...items); return items.map(() => ({ meta: { changes: 1 } })); }
   };
   return {
-    APP_ORIGIN: origin, DEVSTUDIO_API_ENABLED: "false", DEVSTUDIO_PATCH_REVIEW_API_ENABLED: "true", DB,
+    APP_ORIGIN: origin, DEVSTUDIO_API_ENABLED: "false", DEVSTUDIO_WORKSPACE_READ_API_ENABLED: "true", DEVSTUDIO_PATCH_REVIEW_API_ENABLED: "true", DB,
     B2_WORKSPACE_KEY_ID: "workspace-id", B2_WORKSPACE_APPLICATION_KEY: "workspace-secret",
     B2_SOURCE_EXPECTED_BUCKET_ID: "14e9650daea37a5dad2a021d",
     API_RATE_LIMITER: { limit: async () => ({ success: true }) }, statements

@@ -176,8 +176,9 @@ async function handleReview({ request, env, session, slug, changeId }) {
     "INNER JOIN projects p ON p.project_id=c.project_id " +
     "INNER JOIN project_memberships m ON m.project_id=p.project_id " +
     "WHERE c.change_id=? AND p.slug=? AND p.status='active' AND m.user_id=? " +
-    "AND m.role IN ('reviewer','admin') AND c.status='submitted' LIMIT 1"
-  ).bind(changeId, slug, session.uid).first();
+    "AND (m.role IN ('reviewer','admin') OR (?=1 AND m.role='operator')) " +
+    "AND c.status='submitted' LIMIT 1"
+  ).bind(changeId, slug, session.uid, isConfiguredOwner ? 1 : 0).first();
   if (!row) return json(404, { error: "submitted_change_not_found" });
   if (row.requested_by === session.uid && !isConfiguredOwner)
     return json(403, { error: "independent_review_required" });

@@ -7,7 +7,7 @@ import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
 const bucketId = "14e9650daea37a5dad2a021d";
 const bucketName = "palapa-devstudio-vault";
 
-function authResponse(capabilities = ["listFiles", "readFiles", "writeFiles", "deleteFiles"], namePrefix = "devstudio/source/") {
+function authResponse(capabilities = ["listFiles", "readFiles", "writeFiles"], namePrefix = "devstudio/source/") {
   return new Response(JSON.stringify({
     authorizationToken: "test-token",
     apiInfo: {
@@ -81,6 +81,16 @@ test("rejects a prefix other than the existing devstudio/source scope", async ()
     /b2_private_source_vault_configuration_invalid/
   );
   assert.equal(fetchCalled, false);
+});
+
+test("rejects delete capability even when all required file capabilities are present", async () => {
+  await assert.rejects(() => createB2PrivateSourceVault({
+    applicationKeyId: "key-id",
+    applicationKey: "key-secret",
+    expectedBucketId: bucketId,
+    expectedBucketName: "private-vault",
+    fetchImpl: async () => authResponse(["listFiles", "readFiles", "writeFiles", "deleteFiles"])
+  }), /b2_source_key_scope_rejected/);
 });
 
 test("rejects capabilities beyond the known existing key scope", async () => {

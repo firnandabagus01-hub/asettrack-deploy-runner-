@@ -83,3 +83,62 @@ test("B2 inspector continues to reject mutation capabilities", async () => {
     /b2_inspector_unsupported_capability_writefiles/
   );
 });
+
+
+test("B2 inspector accepts the complete documented non-mutating capability set", async () => {
+  const readonly = [
+    "listKeys", "listBuckets", "listAllBucketNames", "readBuckets",
+    "readBucketRetentions", "readBucketEncryption",
+    "listFiles", "readFiles", "shareFiles",
+    "readFileLegalHolds", "readFileRetentions",
+    "readBucketReplications", "readBucketNotifications", "readBucketLogging"
+  ];
+  const auth = {
+    authorizationToken: "safe-test-authorization-token",
+    apiInfo: { storageApi: {
+      apiUrl: "https://api001.backblazeb2.com",
+      downloadUrl: "https://f001.backblazeb2.com",
+      allowed: {
+        capabilities: readonly,
+        buckets: [{ id: config.expectedBucketId, name: config.expectedBucketName }],
+        namePrefix: "devstudio/source/"
+      }
+    } }
+  };
+  const fetchImpl = async () => new Response(JSON.stringify(auth), {
+    status:  200, headers: { "content-type": "application/json" }
+  });
+  const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl });
+  assert.deepEqual(inspector.capabilities, ["listFiles", "readFiles"]);
+});
+
+test("B2 inspector rejects every documented mutating or governance-bypass capability", async () => {
+  const mutations = [
+    "writeKeys", "deleteKeys", "writeBuckets", "deleteBuckets",
+    "writeBucketRetentions", "writeBucketEncryption",
+    "writeFiles", "deleteFiles", "writeFileLegalHolds",
+    "writeFileRetentions", "bypassGovernance",
+    "writeBucketReplications", "writeBucketNotifications", "writeBucketLogging"
+  ];
+  for (const mutation of mutations) {
+    const auth = {
+      authorizationToken: "safe-test-authorization-token",
+      apiInfo: { storageApi: {
+        apiUrl: "https://api001.backblazeb2.com",
+        downloadUrl: "https://f001.backblazeb2.com",
+        allowed: {
+          capabilities: ["listFiles", "readFiles", mutation],
+          buckets: [{ id: config.expectedBucketId, name: config.expectedBucketName }],
+          namePrefix: "devstudio/source/"
+        }
+      } }
+    };
+    const fetchImpl = async () => new Response(JSON.stringify(auth), {
+      status: 200, headers: { "content-type": "application/json" }
+    });
+    await assert.rejects(
+      createB2SourceVaultInspector({ ...config, fetchImpl }),
+      new RegExp("b2_inspector_unsupported_capability_" + mutation.toLowerCase())
+    );
+  }
+});

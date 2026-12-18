@@ -59,10 +59,13 @@ test("scoped inspector fully reads and hashes immutable B2 objects using only li
   assert.equal(reads[1].headers.range, undefined);
 });
 
-test("scoped inspector accepts only the exact least-privilege list/read capability set", async () => {
+test("scoped inspector accepts B2 read-only presets while requiring list/read files", async () => {
   for (const capabilities of [
     ["listFiles", "readFiles"],
-    ["readFiles", "listFiles"]
+    ["readFiles", "listFiles"],
+    ["listFiles", "readFiles", "readBuckets", "readBucketEncryption", "readBucketRetentions"],
+    ["listFiles", "readFiles", "readFileRetentions", "readFileLegalHolds", "readBucketReplications",
+      "readBucketNotifications", "readBucketLogging", "listBuckets"]
   ]) {
     const p = provider(capabilities);
     const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
@@ -76,9 +79,11 @@ test("scoped inspector rejects every write, delete, missing, or unrelated capabi
     ["listFiles", "readFiles", "deleteFiles"],
     ["listFiles", "readFiles", "writeFiles", "deleteFiles"],
     ["listFiles", "readFiles", "writeBuckets"],
+    ["listFiles", "readFiles", "shareFiles"],
+    ["listFiles", "readFiles", "listKeys"],
     ["readFiles", "writeFiles"],
     ["listFiles"],
-    ["listFiles", "readFiles", "readBuckets"]
+    ["listFiles", "readFiles", "unknownCapability"]
   ]) {
     const p = provider(capabilities);
     await assert.rejects(() => createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl }),

@@ -74,24 +74,27 @@ test("scoped inspector accepts the explicit read-only capability allow-list", as
   }
 });
 
-test("scoped inspector rejects every write, delete, sharing, governance, or unknown capability", async () => {
-  for (const capabilities of [
-    ["listFiles", "readFiles", "writeFiles"],
-    ["listFiles", "readFiles", "deleteFiles"],
-    ["listFiles", "readFiles", "writeFiles", "deleteFiles"],
-    ["listFiles", "readFiles", "writeBuckets"],
-    ["listFiles", "readFiles", "writeKeys"],
-    ["listFiles", "readFiles", "shareFiles"],
-    ["listFiles", "readFiles", "bypassGovernance"],
-    ["listFiles", "readFiles", "unknownCapability"],
-    ["readFiles", "writeFiles"],
-    ["listFiles"],
-    ["listFiles", "readFiles", "readBuckets", "writeKeys"]
-  ]) {
+test("scoped inspector rejects mutation, sharing, governance, and unknown capabilities with safe diagnostics", async () => {
+  const rejected = [
+    [["listFiles", "readFiles", "writeFiles"], /b2_inspector_unsupported_capability_writefiles/],
+    [["listFiles", "readFiles", "deleteFiles"], /b2_inspector_unsupported_capability_deletefiles/],
+    [["listFiles", "readFiles", "writeFiles", "deleteFiles"], /b2_inspector_unsupported_capability_deletefiles/],
+    [["listFiles", "readFiles", "writeBuckets"], /b2_inspector_unsupported_capability_writebuckets/],
+    [["listFiles", "readFiles", "writeKeys"], /b2_inspector_unsupported_capability_writekeys/],
+    [["listFiles", "readFiles", "shareFiles"], /b2_inspector_unsupported_capability_sharefiles/],
+    [["listFiles", "readFiles", "bypassGovernance"], /b2_inspector_unsupported_capability_bypassgovernance/],
+    [["listFiles", "readFiles", "unknownCapability"], /b2_inspector_unsupported_capability_unknowncapability/],
+    [["readFiles", "writeFiles"], /b2_inspector_missing_listfiles/],
+    [["listFiles"], /b2_inspector_missing_readfiles/],
+    [["listFiles", "readFiles", "readBuckets", "writeKeys"], /b2_inspector_unsupported_capability_writekeys/]
+  ];
+  for (const [capabilities, expected] of rejected) {
     const p = provider(capabilities);
-    await assert.rejects(() => createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl }),
-      /b2_inspector_capabilities_rejected/);
+    await assert.rejects(() => createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl }), expected);
   }
+  const malformed = provider(null);
+  await assert.rejects(() => createB2SourceVaultInspector({ ...config, fetchImpl: malformed.fetchImpl }),
+    /b2_inspector_capabilities_not_array/);
 });
 
 test("scoped inspector rejects invalid limits", async () => {

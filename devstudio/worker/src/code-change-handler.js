@@ -47,7 +47,7 @@ function authorizedMutation(request, env, session) {
 async function handleSubmit({ request, env, session, slug, vaultFactory = createB2WorkspaceVault }) {
   if (!["admin", "operator"].includes(session.role)) return json(403, { error: "forbidden" });
   if (!authorizedMutation(request, env, session)) return json(403, { error: "forbidden" });
-  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB ||
+  if (env.DEVSTUDIO_PATCH_REVIEW_API_ENABLED !== "true" || !env.DB ||
       !env.B2_WORKSPACE_KEY_ID || !env.B2_WORKSPACE_APPLICATION_KEY ||
       !env.B2_SOURCE_EXPECTED_BUCKET_ID || !env.API_RATE_LIMITER)
     return json(503, { error: "workspace_configuration_unavailable" });
@@ -152,7 +152,7 @@ async function handleSubmit({ request, env, session, slug, vaultFactory = create
 async function handleReview({ request, env, session, slug, changeId }) {
   if (!["admin", "reviewer"].includes(session.role)) return json(403, { error: "forbidden" });
   if (!authorizedMutation(request, env, session)) return json(403, { error: "forbidden" });
-  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER)
+  if (env.DEVSTUDIO_PATCH_REVIEW_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER)
     return json(503, { error: "service_unavailable" });
   const limited = await rateLimit(request, session, env, "code-change-review");
   if (limited === "limited") return json(429, { error: "rate_limited" });
@@ -248,7 +248,7 @@ async function handleReadPatch({ request, env, session, slug, changeId, vaultFac
 async function handleSubmitForReview({ request, env, session, slug, changeId }) {
   if (!["admin", "operator"].includes(session.role)) return json(403, { error: "forbidden" });
   if (!authorizedMutation(request, env, session)) return json(403, { error: "forbidden" });
-  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER)
+  if (env.DEVSTUDIO_PATCH_REVIEW_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER)
     return json(503, { error: "service_unavailable" });
   const limited = await rateLimit(request, session, env, "code-change-submit-for-review");
   if (limited === "limited") return json(429, { error: "rate_limited" });

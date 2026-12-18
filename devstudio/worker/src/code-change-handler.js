@@ -260,13 +260,25 @@ async function handleSubmitForReview({ request, env, session, slug, changeId }) 
   const bounded = await readBoundedText(request, 4096);
   if (!bounded.ok) return json(400, { error: "invalid_request" });
   try { JSON.parse(bounded.text || "{}"); } catch { return json(400, { error: "invalid_json" }); }
+  // Resolve the draft first so a failed conditional update has an actionable,
+  // non-sensitive reason instead of collapsing every mismatch into one 409.
+  const draft = await env.DB.prepare(
+    "SELECT c.project_id,c.requested_by,c.status,p.slug,m.role " +
+    "FROM code_change_requests c INNER JOIN projects p ON p.project_id=c.project_id " +
+    "LEFT JOIN project_memberships m ON m.project_id=p.project_id AND m.user_id=? " +
+    "WHERE c.change_id=? AND c.requested_by=? AND p.status='active' LIMIT 1"
+  ).bind(session.uid, changeId, session.uid).first();
+  if (!draft) return json(404, { error: "draft_not_found_or_not_owned" });
+  if (draft.slug !== slug) return json(409, { error: "draft_project_mismatch" });
+  if (!["operator", "admin"].includes(draft.role)) return json(403, { error: "project_access_denied" });
+  if (draft.status !== "draft") return json(409, { error: "draft_state_conflict", status: draft.status });
+
   const result = await env.DB.prepare(
     "UPDATE code_change_requests SET status='submitted',submitted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
-    "WHERE change_id=? AND requested_by=? AND status='draft' AND project_id IN " +
-    "(SELECT p.project_id FROM projects p INNER JOIN project_memberships m ON m.project_id=p.project_id " +
-    "WHERE p.slug=? AND p.status='active' AND m.user_id=? AND m.role IN ('operator','admin'))"
-  ).bind(changeId, session.uid, slug, session.uid).run();
-  if (Number(result?.meta?.changes ?? 0) !== 1) return json(409, { error: "draft_not_found_or_not_owned" });
+    "WHERE change_id=? AND requested_by=? AND status='draft' AND project_id=?"
+  ).bind(changeId, session.uid, draft.project_id).run();
+  if (Number(result?.meta?.changes ?? 0) !== 1)
+    return json(409, { error: "draft_state_conflict", status: "changed_during_submit" });
   return json(200, { change: { change_id: changeId, status: "submitted" } });
 }
 

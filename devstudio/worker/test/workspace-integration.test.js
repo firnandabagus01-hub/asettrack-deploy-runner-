@@ -15,7 +15,9 @@ test("dashboard uses authenticated read-only APIs for project, job, revision, an
 test("dashboard displays API lock and quota blockers without simulating success",()=>{
   assert.match(app,/API masih terkunci/);
   assert.match(app,/tidak ada data simulasi/i);
-  assert.match(app,/belum ada tombol eksekusi build/);
+  assert.match(app,/Artefak build terverifikasi/);
+  assert.match(app,/x-artifact-sha256/);
+  assert.match(app,/artifact_available/);
   assert.match(app,/Tidak ada operasi upload atau restore/);
   assert.match(app,/hanya-baca/);
 });

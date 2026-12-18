@@ -361,6 +361,62 @@ async function loadMoreAuditEvents(){
     renderWorkspaceData();
   }catch(error){toast(apiFailureMessage(error))}
 }
+
+function addProjectSourceBrowser(panel,view){
+  const prefix=view==="android"?"ANDROID/04_PRODUCTION_WORK/":"WEBSITE/02_WORKING/";
+  const section=element("section","project-source-browser");
+  const heading=element("h3","",view==="android"?"Source Android di B2":"Source Website di B2");
+  const status=element("p","live-empty","Source utama B2 privat · belum dimuat · read-only.");
+  const load=element("button","button-secondary","Muat source dari B2");load.type="button";
+  const search=element("input","build-control");search.type="search";search.placeholder="Cari file source…";search.setAttribute("aria-label","Cari file source");search.disabled=true;
+  const listing=element("div","live-list");
+  let paths=[];
+  const readable=path=>/\.(?:kt|kts|java|xml|gradle|pro|md|txt|js|jsx|ts|tsx|css|html|json|mjs|cjs|toml|yml|yaml|svg)$/i.test(path)&&
+    !/(?:^|\/)(?:\.git|\.wrangler|node_modules|_BACKUP[^/]*|_DROPBOX_UPLOAD|backups?)(?:\/|$)|(?:^|\/)(?:\.env[^/]*|local\.properties|google-services\.json|credentials\.json|service-account\.json|firebase-adminsdk\.json|keystore\.properties|gradle\.properties|[^/]+\.(?:bak|backup|old|orig)(?:\.[^/]*)?)$/i.test(path);
+  const render=()=>{
+    listing.replaceChildren();
+    const query=search.value.trim().toLowerCase();
+    const matches=paths.filter(path=>!query||path.toLowerCase().includes(query)).slice(0,200);
+    if(!matches.length){listing.append(element("p","live-empty",paths.length?"Tidak ada file yang cocok.":"Belum ada daftar file."));return}
+    for(const path of matches){
+      const row=element("article","live-row");
+      row.append(element("span","",path.slice(prefix.length)));
+      if(readable(path)){
+        const open=element("button","button-secondary","Buka isi");open.type="button";
+        open.addEventListener("click",async()=>{
+          open.disabled=true;open.textContent="Membaca…";
+          try{
+            const response=await fetch("/api/v1/admin/source-vault/file?path="+encodeURIComponent(path)+sourceRevisionQueryForPath(path),{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
+            const result=await response.json().catch(()=>({}));
+            if(!response.ok)throw Error(result.error||"source_file_read_failed");
+            const content=element("textarea","build-control");content.readOnly=true;content.value=result.content;content.style.minHeight="18rem";content.style.width="100%";content.style.fontFamily="monospace";
+            const close=element("button","button-secondary","Tutup isi");close.type="button";close.addEventListener("click",()=>{content.remove();close.remove()});
+            row.append(close,content);status.textContent="File terbaca dari B2 · "+path+" · "+result.bytes+" byte · read-only. Perubahan dilakukan melalui Code Studio.";
+          }catch(error){status.textContent="File belum dapat dibuka: "+String(error.message||"unknown")}
+          finally{open.disabled=false;open.textContent="Buka isi"}
+        });
+        row.append(open);
+      }else row.append(element("small","","Metadata saja · tipe file dibatasi"));
+      listing.append(row);
+    }
+  };
+  search.addEventListener("input",render);
+  load.addEventListener("click",async()=>{
+    load.disabled=true;load.textContent="Memuat…";status.textContent="Memeriksa SHA-256 dan membaca daftar source B2…";listing.replaceChildren();
+    try{
+      const response=await fetch("/api/v1/admin/source-vault/tree",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw Error(data.error||"source_tree_read_failed");
+      paths=(Array.isArray(data.paths)?data.paths:[]).filter(path=>String(path).startsWith(prefix));
+      search.disabled=false;
+      status.textContent="B2 terhubung · "+paths.length+" entri proyek · "+(data.archiveEntries||0)+" entri arsip · SHA-256 tervalidasi · read-only.";
+      render();
+    }catch(error){status.textContent="Source B2 belum dapat dimuat: "+String(error.message||"unknown")}
+    finally{load.disabled=false;load.textContent="Muat ulang source B2"}
+  });
+  section.append(heading,status,load,search,listing);panel.append(section);
+}
+
 function renderWorkspaceData(){
   const projects=workspaceState.projects;
   const loaded=workspaceState.loadedProjects;
@@ -380,24 +436,7 @@ function renderWorkspaceData(){
   for(const view of ["dashboard","android","website"]){
     const panel=workspacePanel(view,view==="dashboard"?"Proyek terdaftar":view==="android"?"Metadata Android terverifikasi":"Metadata Website terverifikasi","Data dibaca dari API DevStudio dengan keanggotaan proyek.");
     appendRows(panel,view==="dashboard"?projectRows:projects.filter(project=>view==="android"?/android|mobile|group/i.test(project.slug+" "+project.display_name):/web|website/i.test(project.slug+" "+project.display_name)).map(project=>({title:projectLabel(project),detail:"Role: "+project.role+" ? "+project.slug})),"Belum ada proyek aktif yang dapat diakses akun ini.");
-    if(view!=="dashboard" && session?.role==="admin"){
-      const sourceStatus=element("p","live-empty","Source utama tersimpan di B2 privat. Muat daftar file untuk memastikan struktur proyek tersedia.");
-      const sourceButton=element("button","button-secondary","Periksa source B2");
-      sourceButton.type="button";
-      sourceButton.addEventListener("click",async()=>{
-        sourceButton.disabled=true;sourceButton.textContent="Memeriksa…";sourceStatus.textContent="Memuat struktur source dari B2…";
-        try{
-          const response=await fetch("/api/v1/admin/source-vault/tree",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});
-          const data=await response.json().catch(()=>({}));
-          if(!response.ok)throw Error(data.error||"source_tree_read_failed");
-          const prefix=view==="android"?"ANDROID/04_PRODUCTION_WORK/":"WEBSITE/02_WORKING/";
-          const paths=(data.paths||[]).filter(path=>String(path).startsWith(prefix));
-          sourceStatus.textContent=paths.length+" file/entri ditemukan di B2 · source asli read-only · "+(data.archiveEntries||0)+" total arsip. Buka Code Studio untuk mengedit melalui patch.";
-        }catch(error){sourceStatus.textContent="Source B2 belum dapat diperiksa: "+String(error.message||"unknown")}
-        finally{sourceButton.disabled=false;sourceButton.textContent="Periksa ulang source B2"}
-      });
-      panel.append(sourceButton,sourceStatus);
-    }
+    if(view!=="dashboard" && session?.role==="admin") addProjectSourceBrowser(panel,view);
   }
   const buildPanel=workspacePanel("build","Riwayat build","Metadata job dan unduhan artefak staging yang lolos verifikasi SHA-256.");
   addProjectControls(buildPanel);

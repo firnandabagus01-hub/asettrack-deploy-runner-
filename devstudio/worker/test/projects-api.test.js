@@ -40,17 +40,19 @@ test("project listing API is unavailable unless explicitly enabled with D1", asy
   const cookie = await sessionCookie();
   const disabled = await worker.fetch(req("/api/v1/projects", { headers: { cookie } }), env());
   assert.equal(disabled.status, 503);
+  const globalApiAlone = await worker.fetch(req("/api/v1/projects", { headers: { cookie } }), env({ DEVSTUDIO_API_ENABLED: "true" }));
+  assert.equal(globalApiAlone.status, 503);
   const missingDb = await worker.fetch(req("/api/v1/projects", { headers: { cookie } }),
-    env({ DEVSTUDIO_API_ENABLED: "true", API_RATE_LIMITER: { limit: async () => ({ success: true }) } }));
+    env({ DEVSTUDIO_PROJECT_READ_API_ENABLED: "true", API_RATE_LIMITER: { limit: async () => ({ success: true }) } }));
   assert.equal(missingDb.status, 503);
   const missingRateLimit = await worker.fetch(req("/api/v1/projects", { headers: { cookie } }),
-    env({ DEVSTUDIO_API_ENABLED: "true", DB: {} }));
+    env({ DEVSTUDIO_PROJECT_READ_API_ENABLED: "true", DB: {} }));
   assert.equal(missingRateLimit.status, 503);
 });
 
 test("project listing API requires an authenticated session", async () => {
   const response = await worker.fetch(req("/api/v1/projects"), env({
-    DEVSTUDIO_API_ENABLED: "true",
+    DEVSTUDIO_PROJECT_READ_API_ENABLED: "true",
     API_RATE_LIMITER: { limit() { throw new Error("rate limiter must not be queried anonymously"); } },
     DB: { prepare() { throw new Error("DB must not be queried anonymously"); } }
   }));
@@ -81,7 +83,7 @@ test("project listing binds the authenticated UID and returns only active member
   const limits = [];
   const API_RATE_LIMITER = { async limit({ key }) { limits.push(key); return { success: true }; } };
   const response = await worker.fetch(req("/api/v1/projects", { headers: { cookie, "cf-connecting-ip": "192.0.2.10" } }),
-    env({ DEVSTUDIO_API_ENABLED: "true", DB, API_RATE_LIMITER }));
+    env({ DEVSTUDIO_PROJECT_READ_API_ENABLED: "true", DB, API_RATE_LIMITER }));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal(bound, UID);
@@ -100,12 +102,12 @@ test("project listing never leaks database errors or allows non-GET methods", as
   const DB = { prepare() { throw new Error("sensitive database detail"); } };
   const API_RATE_LIMITER = { async limit() { return { success: true }; } };
   const failed = await worker.fetch(req("/api/v1/projects", { headers: { cookie, "cf-connecting-ip": "192.0.2.10" } }),
-    env({ DEVSTUDIO_API_ENABLED: "true", DB, API_RATE_LIMITER }));
+    env({ DEVSTUDIO_PROJECT_READ_API_ENABLED: "true", DB, API_RATE_LIMITER }));
   assert.equal(failed.status, 503);
   assert.deepEqual(await failed.json(), { error: "service_unavailable" });
   const method = await worker.fetch(req("/api/v1/projects", {
     method: "POST", headers: { cookie, "content-type": "application/json" }, body: "{}"
-  }), env({ DEVSTUDIO_API_ENABLED: "true", DB, API_RATE_LIMITER }));
+  }), env({ DEVSTUDIO_PROJECT_READ_API_ENABLED: "true", DB, API_RATE_LIMITER }));
   assert.equal(method.status, 405);
   assert.equal(method.headers.get("allow"), "GET");
 });
@@ -122,7 +124,7 @@ test("project listing enforces per-UID and per-IP rate limits", async () => {
   const response = await worker.fetch(req("/api/v1/projects", {
     headers: { cookie, "cf-connecting-ip": "192.0.2.11" }
   }), env({
-    DEVSTUDIO_API_ENABLED: "true",
+    DEVSTUDIO_PROJECT_READ_API_ENABLED: "true",
     API_RATE_LIMITER,
     DB: { prepare() { throw new Error("DB must not be queried after rate limit"); } }
   }));
@@ -155,7 +157,7 @@ test("project revisions are scoped to the authenticated membership and hide stor
   const API_RATE_LIMITER = { async limit({ key }) { limits.push(key); return { success: true }; } };
   const response = await worker.fetch(req("/api/v1/projects/asettrack-dev/revisions", {
     headers: { cookie, "cf-connecting-ip": "192.0.2.20" }
-  }), env({ DEVSTUDIO_API_ENABLED: "true", DB, API_RATE_LIMITER }));
+  }), env({ DEVSTUDIO_PROJECT_READ_API_ENABLED: "true", DB, API_RATE_LIMITER }));
   assert.equal(response.status, 200);
   assert.deepEqual(bound, ["asettrack-dev", UID]);
   assert.match(statement, /INNER JOIN project_memberships/);
@@ -183,7 +185,7 @@ test("project revisions do not reveal projects without membership", async () => 
   const API_RATE_LIMITER = { async limit() { return { success: true }; } };
   const response = await worker.fetch(req("/api/v1/projects/private-project/revisions", {
     headers: { cookie, "cf-connecting-ip": "192.0.2.21" }
-  }), env({ DEVSTUDIO_API_ENABLED: "true", DB, API_RATE_LIMITER }));
+  }), env({ DEVSTUDIO_PROJECT_READ_API_ENABLED: "true", DB, API_RATE_LIMITER }));
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { revisions: [] });
 });
@@ -194,7 +196,7 @@ test("project revisions remain locked without infrastructure and reject invalid 
   assert.equal(locked.status, 503);
   const invalid = await worker.fetch(req("/api/v1/projects/Bad%20Slug/revisions", {
     headers: { cookie, "cf-connecting-ip": "192.0.2.22" }
-  }), env({ DEVSTUDIO_API_ENABLED: "true",
+  }), env({ DEVSTUDIO_PROJECT_READ_API_ENABLED: "true",
     DB: { prepare() { throw new Error("DB must not run for invalid slug"); } },
     API_RATE_LIMITER: { async limit() { return { success: true }; } }
   }));
@@ -209,14 +211,14 @@ test("project revisions enforce rate limits and hide database errors", async () 
   const cookie = await sessionCookie();
   const rateLimited = await worker.fetch(req("/api/v1/projects/asettrack-dev/revisions", {
     headers: { cookie, "cf-connecting-ip": "192.0.2.23" }
-  }), env({ DEVSTUDIO_API_ENABLED: "true",
+  }), env({ DEVSTUDIO_PROJECT_READ_API_ENABLED: "true",
     DB: { prepare() { throw new Error("DB must not run after rate limit"); } },
     API_RATE_LIMITER: { async limit({ key }) { return { success: !key.startsWith("project-revisions:uid:") }; } }
   }));
   assert.equal(rateLimited.status, 429);
   const failed = await worker.fetch(req("/api/v1/projects/asettrack-dev/revisions", {
     headers: { cookie, "cf-connecting-ip": "192.0.2.24" }
-  }), env({ DEVSTUDIO_API_ENABLED: "true",
+  }), env({ DEVSTUDIO_PROJECT_READ_API_ENABLED: "true",
     DB: { prepare() { throw new Error("sensitive D1 detail"); } },
     API_RATE_LIMITER: { async limit() { return { success: true }; } }
   }));

@@ -123,7 +123,7 @@ test("D1 audit executes only fixed SELECTs and returns schema plus migration led
     "0001_initial.sql", "0002_indexes.sql"
   ]);
   assert.deepEqual(body.live_schema_objects.map(row => row.name),
-    ["assets", "d1_migrations", "audit_trigger"]);
+    ["assets", "projects", "project_memberships", "revisions", "d1_migrations", "audit_trigger"]);
 });
 
 test("D1 audit handles a database without a migration ledger", async () => {

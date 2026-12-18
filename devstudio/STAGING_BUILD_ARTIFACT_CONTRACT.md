@@ -12,7 +12,7 @@ Build only from an immutable, previously verified source revision on a public Gi
 2. The workflow checks out only this automation repository. It must not check out an AsetTrack source repository or copy source into Git.
 3. Use only `ubuntu-24.04` GitHub-hosted runners. No self-hosted/private runner, paid runner, billing change, or payment method.
 4. The runner obtains a short-lived OIDC-bound ticket. B2 credentials remain exclusively in the Worker; never send them to a runner or build process.
-5. Treat the source archive and every build script as untrusted. Static verification runs before build. Build commands run in a disposable, unprivileged sandbox with no network, no host Docker socket, no OIDC environment, no B2 credentials, no GitHub token, no mounted home directory, and no persistent cache. Only the source read-only and a dedicated output directory may be mounted.
+5. Treat the source archive and every build script as untrusted. Static verification runs before build. The verified extraction under the runner's private temporary directory is kept separate and is not modified by dependency installation or build. A disposable copy is created; locked dependencies are acquired into that copy with lifecycle scripts disabled, then build commands run against that copy in a pinned, unprivileged sandbox with no network, no host Docker socket, no OIDC environment, no B2 credentials, no GitHub token, no mounted home directory, and no persistent cache. Only the disposable build copy is mounted writable; the original verified extraction remains outside the sandbox and untouched.
 6. The runner sends only the finished artifact and a small metadata envelope to a Worker endpoint. It never writes the artifact to a GitHub Actions artifact, cache, release, or repository.
 7. Worker-side B2 upload uses a dedicated application key scoped to the exact private artifact prefix, with list/read/write only and no delete capability. It must not reuse the source-vault key if that key is restricted to `devstudio/source/`.
 8. The Worker verifies the uploaded object's exact file name, size, SHA-256 read-back, job identity, source revision, target, and GitHub OIDC run identity before marking a job successful.
@@ -40,6 +40,20 @@ The upload request carries no caller-controlled identity envelope. It sends the 
 - Website: produce a staging build only; no Firebase deploy, Hosting upload, secrets, or production config.
 - Android: produce only the Group release target with application ID `com.palapa.toserba.group`; no debug, staging, or alternate package. Build signing is a separate owner-controlled step and must not expose signing material to source build scripts. Android's offline dependency and sandbox design is specified in `ANDROID_GROUP_STAGING_ISOLATION.md`. No Android workflow is allowed until the exact-revision dependency capsule and independently verified sandbox image exist. If signing cannot be safely separated, return an unsigned staging APK and do not publish it as an installable release.
 - The verifier's existing 9-column import-template and package-ID checks remain mandatory. Build success does not replace source verification.
+
+## Artifact retrieval and Build Center presentation — not yet implemented
+
+The current Worker upload path writes a successful staging artifact to the private B2 prefix, verifies its read-back SHA-256, and records the object key and digest in the job row. The current project-jobs API deliberately returns only job ID, revision, target, status, environment, and timestamps; it does not return an artifact download URL or object key. The current Build Center therefore cannot yet view or download a completed artifact.
+
+Before this is considered complete, implement a separate owner/member-authorized artifact retrieval path with all of the following:
+- A dedicated read-only B2 artifact inspection key scoped only to `devstudio/artifacts/`; do not reuse the source-vault key or the artifact writer key for user downloads.
+- Worker authorization by active project membership and exact project/job association, with a separate explicit role policy for artifact retrieval.
+- D1 lookup of the stored object key and expected SHA-256; never accept a caller-supplied B2 object name.
+- Bounded read-back from the private artifact vault, exact size and SHA-256 verification, no-store response headers, safe content disposition, rate limits, and audit event for the retrieval.
+- Build Center UI that displays artifact availability and checksum and offers a download only after the Worker confirms the artifact is present and verified.
+- Tests for cross-project access denial, missing artifact, expired/invalid job, read-back mismatch, oversized artifact, rate limiting, and successful verified download.
+
+This retrieval gap is distinct from artifact upload. A job marked `succeeded` proves the upload-side read-back and D1 transition; it does not yet mean the owner can download the artifact from the website.
 
 ## Blocking prerequisites before implementation can be safely activated
 

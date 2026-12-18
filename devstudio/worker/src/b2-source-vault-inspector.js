@@ -101,10 +101,16 @@ export async function createB2SourceVaultInspector({
   // Backblaze's built-in Read Only preset may include extra non-mutating metadata capabilities.
   // Accept only this explicit read-only allow-list; all mutation, sharing, key-management,
   // governance-bypass and unknown capabilities remain rejected.
+  // Complete documented non-mutating B2 Native/S3 capability set. In particular,
+  // Read Only application keys can include shareFiles and additional bucket/file
+  // metadata capabilities. The inspector itself still invokes only listFiles/readFiles.
+  // Any capability that can mutate data, keys, buckets, retention, or governance is excluded.
   const readOnlyCapabilities = new Set([
-    "listBuckets", "readBuckets", "listFiles", "readFiles", "readBucketEncryption", "readBucketLifecycle",
-    "readBucketReplication", "readBucketReplications", "readBucketNotifications", "readBucketLogging",
-    "readBucketAccess", "readBucketLifecycleRules", "readFileRetentions", "readFileLegalHolds"
+    "listKeys", "listBuckets", "listAllBucketNames", "readBuckets",
+    "readBucketRetentions", "readBucketEncryption",
+    "listFiles", "readFiles", "shareFiles",
+    "readFileLegalHolds", "readFileRetentions",
+    "readBucketReplications", "readBucketNotifications", "readBucketLogging"
   ]);
   if (!Array.isArray(capabilities))
     throw new Error("b2_inspector_capabilities_not_array");

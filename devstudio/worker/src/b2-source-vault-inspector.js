@@ -107,8 +107,9 @@ export async function createB2SourceVaultInspector({
   // Any capability that can mutate data, keys, buckets, retention, or governance is excluded.
   const readOnlyCapabilities = new Set([
     "listKeys", "listBuckets", "listAllBucketNames", "readBuckets",
-    "readBucketRetentions", "readBucketEncryption",
+    "readBucketRetentions", "readBucketEncryption", "readBucketLifecycle",
     "listFiles", "readFiles", "shareFiles",
+    "readBucketAccess", "readBucketLifecycleRules",
     "readFileLegalHolds", "readFileRetentions",
     "readBucketReplications", "readBucketNotifications", "readBucketLogging"
   ]);

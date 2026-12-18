@@ -169,7 +169,11 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
-          sudo chown -R 1000:1000 "$work/source"
+          # Keep the verified source tree immutable after dependency acquisition.
+          # Source-controlled build scripts receive only this disposable copy.
+          mkdir -m 0700 "$work/build"
+          cp -a "$work/source/." "$work/build/"
+          sudo chown -R 1000:1000 "$work/build"
           docker pull "$NODE_SANDBOX_IMAGE" >/dev/null
           if ! docker run --rm --init --network=none --read-only \
             --tmpfs /tmp:rw,nosuid,nodev,size=512m \
@@ -177,14 +181,14 @@ jobs:
             --pids-limit=256 --memory=5g --cpus=2 --user=1000:1000 \
             -e CI=true -e HOME=/tmp \
             -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/dev/null \
-            -v "$work/source:/workspace:rw" -w /workspace \
+            -v "$work/build:/workspace:rw" -w /workspace \
             "$NODE_SANDBOX_IMAGE" sh -euc 'npm run lint && npm test && npm run build' \
             > "$work/sandbox-build.log" 2>&1; then
             echo "::error::Isolated offline website build failed; private build logs will be deleted."
             exit 1
           fi
-          test -d "$work/source/dist"
-          test -n "$(find "$work/source/dist" -type f -print -quit)"
+          test -d "$work/build/dist"
+          test -n "$(find "$work/build/dist" -type f -print -quit)"
           echo "Website lint, tests, and production build passed in a no-network, no-secret sandbox."
 
       - name: Package and bound the private website staging artifact
@@ -192,7 +196,7 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
-          python3 - "$work/source/dist" "$work/website-dist.zip" <<'PY'
+          python3 - "$work/build/dist" "$work/website-dist.zip" <<'PY'
           import pathlib, stat, sys, zipfile
           root=pathlib.Path(sys.argv[1]).resolve()
           output=pathlib.Path(sys.argv[2])

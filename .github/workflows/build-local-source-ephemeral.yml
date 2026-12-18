@@ -1,4 +1,4 @@
-name: Build AsetTrack from encrypted local source
+name: Build AsetTrack from Worker-mediated encrypted source
 
 run-name: Local source build - ${{ inputs.target }}
 
@@ -16,7 +16,6 @@ on:
 
 permissions:
   contents: read
-  actions: write
 
 concurrency:
   group: asettrack-local-source-build
@@ -35,9 +34,6 @@ jobs:
       SOURCE_BUNDLE_URL: ${{ secrets.LOCAL_SOURCE_BUNDLE_URL }}
       SOURCE_BUNDLE_SHA256: ${{ secrets.LOCAL_SOURCE_BUNDLE_SHA256 }}
       SOURCE_BUNDLE_PASSPHRASE: ${{ secrets.LOCAL_SOURCE_BUNDLE_PASSPHRASE }}
-      B2_KEY_ID: ${{ secrets.DEVSTUDIO_B2_KEY_ID }}
-      B2_APPLICATION_KEY: ${{ secrets.DEVSTUDIO_B2_APPLICATION_KEY }}
-      B2_BUCKET_NAME: palapa-devstudio-vault
       VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
       VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
       VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
@@ -56,12 +52,11 @@ jobs:
           test -n "$SOURCE_BUNDLE_PASSPHRASE" || { echo "::error::Missing source bundle decryption secret."; exit 1; }
           [[ "$SOURCE_BUNDLE_PASSPHRASE" =~ ^.{32,}$ ]] || { echo "::error::Source bundle passphrase is too short."; exit 1; }
           [[ "$SOURCE_BUNDLE_SHA256" =~ ^[A-Fa-f0-9]{64}$ ]] || { echo "::error::Source bundle checksum format is invalid."; exit 1; }
-          test -n "$B2_KEY_ID" && test -n "$B2_APPLICATION_KEY" || { echo "::error::B2 backup credentials are missing."; exit 1; }
           for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_STORAGE_BUCKET VITE_FIREBASE_MESSAGING_SENDER_ID VITE_FIREBASE_APP_ID VITE_FIREBASE_APPCHECK_SITE_KEY; do
             test -n "$(printenv "$name")" || { echo "::error::$name is missing from repository variables."; exit 1; }
           done
           test "$VITE_FIREBASE_PROJECT_ID" = "palapa-toserba"
-          echo "Transfer, B2 and website build configuration are present."
+          echo "Worker-mediated transfer and website build configuration are present."
 
       - name: Classify source URL safely (never print secret URL)
         shell: bash
@@ -126,99 +121,6 @@ jobs:
           echo "Encrypted source bundle received and SHA-256 verified."
           echo "ENCRYPTED_BUNDLE_PATH=$encrypted" >> "$GITHUB_ENV"
           echo "ENCRYPTED_BUNDLE_SHA256=$actual" >> "$GITHUB_ENV"
-
-      - name: Verify B2 bucket-scoped key, upload current encrypted backup and verify read-back
-        if: inputs.target == 'both'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -m pip install --disable-pip-version-check "b2sdk==2.13.6"
-          python - <<'PY'
-          import hashlib, io, json, os, pathlib
-          from b2sdk.v3 import B2Api, InMemoryAccountInfo
-
-          key_id = os.environ["B2_KEY_ID"]
-          app_key = os.environ["B2_APPLICATION_KEY"]
-          bucket_name = os.environ["B2_BUCKET_NAME"]
-          bundle = pathlib.Path(os.environ["ENCRYPTED_BUNDLE_PATH"])
-          expected = os.environ["ENCRYPTED_BUNDLE_SHA256"].lower()
-          object_key = "devstudio-test/CURRENT-source-bundle.enc"
-
-          info = InMemoryAccountInfo()
-          api = B2Api(info)
-          api.authorize_account(key_id, app_key, realm="production")
-          allowed = info.get_allowed()
-          bucket = api.get_bucket_by_name(bucket_name)
-
-          # b2sdk 2.13+ returns the v3/v4 allowed.buckets array;
-          # older SDK responses used the single-bucket bucketId alias.
-          if not isinstance(allowed, dict):
-              raise SystemExit("B2 authorization scope response is not a dictionary; backup upload refused.")
-          capabilities = set(allowed.get("capabilities") or [])
-          name_prefix = allowed.get("namePrefix", allowed.get("name_prefix"))
-          scoped_buckets = allowed.get("buckets")
-          if scoped_buckets is not None:
-              if not isinstance(scoped_buckets, list) or len(scoped_buckets) != 1:
-                  raise SystemExit("B2 key must be restricted to exactly one bucket; backup upload refused.")
-              scope = scoped_buckets[0]
-              bucket_id = scope.get("id")
-              bucket_name_from_scope = scope.get("name")
-          else:
-              bucket_id = allowed.get("bucketId", allowed.get("bucket_id"))
-              bucket_name_from_scope = allowed.get("bucketName", allowed.get("bucket_name"))
-
-          if not bucket_id or bucket_id != bucket.id_:
-              raise SystemExit("B2 key is not restricted to the exact target bucket; backup upload refused.")
-          if bucket_name_from_scope and bucket_name_from_scope != bucket_name:
-              raise SystemExit("B2 key bucket name does not match the exact target bucket; backup upload refused.")
-          required = {"listBuckets", "readFiles", "writeFiles"}
-          missing = sorted(required - capabilities)
-          if missing:
-              raise SystemExit("B2 key lacks required least-privilege capabilities: " + ", ".join(missing))
-          # namePrefix is a non-secret authorization boundary; print it for diagnosis without exposing credentials.
-          print("B2 authorized namePrefix: " + repr(name_prefix))
-          print("B2 requested backup object prefix: " + repr(object_key))
-          if name_prefix and not object_key.startswith(name_prefix):
-              raise SystemExit("B2 key namePrefix does not permit the fixed backup object path; see sanitized prefix diagnostic above.")
-
-          actual = hashlib.sha256(bundle.read_bytes()).hexdigest()
-          if actual != expected:
-              raise SystemExit("Local encrypted bundle checksum changed before B2 upload.")
-
-          bucket.upload_local_file(
-              local_file=str(bundle),
-              file_name=object_key,
-              content_type="application/octet-stream",
-              file_info={"sha256": actual, "purpose": "encrypted-local-source-backup"}
-          )
-          downloaded = bucket.download_file_by_name(object_key)
-          output = io.BytesIO()
-          downloaded.save(output)
-          readback = hashlib.sha256(output.getvalue()).hexdigest()
-          if readback != expected:
-              raise SystemExit("B2 read-back checksum mismatch; backup is not verified.")
-
-          manifest = {
-              "format": "AsetTrack encrypted local source backup v1",
-              "object_key": object_key,
-              "sha256": readback,
-              "bytes": bundle.stat().st_size,
-              "github_run_id": os.environ.get("GITHUB_RUN_ID"),
-              "github_commit": os.environ.get("GITHUB_SHA"),
-              "bucket": bucket_name,
-              "verification": "upload-and-readback-sha256-pass"
-          }
-          bucket.upload_bytes(
-              json.dumps(manifest, sort_keys=True).encode("utf-8"),
-              "devstudio-test/CURRENT-source-manifest.json"
-          )
-          print("B2 bucket-scoped key: verified")
-          print("B2 least-privilege capabilities: " + ", ".join(sorted(capabilities)))
-          print("Encrypted source backup upload: PASS")
-          print("Encrypted source backup read-back SHA-256: PASS")
-          print("Backup object: " + object_key)
-          print("No source decryption key or plaintext source was uploaded to B2.")
-          PY
 
       - name: Decrypt bundle on ephemeral runner and validate archive paths
         shell: bash

@@ -77,13 +77,16 @@ export async function createB2SourceVaultInspector({
   const allowed = storage?.allowed;
   const capabilities = allowed?.capabilities;
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
-      typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
-      !Array.isArray(capabilities) || capabilities.length !== 2 ||
-      !capabilities.includes("listFiles") || !capabilities.includes("readFiles") ||
-      !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
-      allowed.buckets[0]?.id !== expectedBucketId || allowed.buckets[0]?.name !== expectedBucketName ||
-      allowed.namePrefix !== "devstudio/source/")
-    throw new Error("b2_inspector_key_scope_or_capabilities_rejected");
+      typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string")
+    throw new Error("b2_inspector_auth_response_rejected");
+  if (!Array.isArray(capabilities) || capabilities.length !== 2 ||
+      !capabilities.includes("listFiles") || !capabilities.includes("readFiles"))
+    throw new Error("b2_inspector_capabilities_rejected");
+  if (!Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
+      allowed.buckets[0]?.id !== expectedBucketId || allowed.buckets[0]?.name !== expectedBucketName)
+    throw new Error("b2_inspector_bucket_scope_rejected");
+  if (allowed.namePrefix !== "devstudio/source/")
+    throw new Error("b2_inspector_prefix_scope_rejected");
   const apiBase = apiOrigin(storage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
   const downloadBase = apiOrigin(storage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
   const token = auth.authorizationToken;

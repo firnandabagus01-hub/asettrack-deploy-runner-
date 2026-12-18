@@ -47,10 +47,14 @@ function authorizedMutation(request, env, session) {
 async function handleSubmit({ request, env, session, slug, vaultFactory = createB2WorkspaceVault }) {
   if (!["admin", "operator"].includes(session.role)) return json(403, { error: "forbidden" });
   if (!authorizedMutation(request, env, session)) return json(403, { error: "forbidden" });
-  if (env.DEVSTUDIO_PATCH_REVIEW_API_ENABLED !== "true" || !env.DB ||
-      !env.B2_WORKSPACE_KEY_ID || !env.B2_WORKSPACE_APPLICATION_KEY ||
-      !env.B2_SOURCE_EXPECTED_BUCKET_ID || !env.API_RATE_LIMITER)
-    return json(503, { error: "workspace_configuration_unavailable" });
+  const missing = [];
+  if (env.DEVSTUDIO_PATCH_REVIEW_API_ENABLED !== "true") missing.push("DEVSTUDIO_PATCH_REVIEW_API_ENABLED");
+  if (!env.DB) missing.push("D1 binding DB");
+  if (!env.B2_WORKSPACE_KEY_ID) missing.push("B2_WORKSPACE_KEY_ID secret");
+  if (!env.B2_WORKSPACE_APPLICATION_KEY) missing.push("B2_WORKSPACE_APPLICATION_KEY secret");
+  if (!env.B2_SOURCE_EXPECTED_BUCKET_ID) missing.push("B2_SOURCE_EXPECTED_BUCKET_ID");
+  if (!env.API_RATE_LIMITER) missing.push("API_RATE_LIMITER binding");
+  if (missing.length) return json(503, { error: "workspace_configuration_unavailable", missing });
   const limited = await rateLimit(request, session, env, "code-change-submit");
   if (limited === "limited") return json(429, { error: "rate_limited" });
   if (!limited) return json(503, { error: "service_unavailable" });

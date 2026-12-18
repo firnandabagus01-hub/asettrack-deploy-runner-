@@ -337,7 +337,7 @@ function renderWorkspaceData(){
       panel.append(sourceButton,sourceStatus);
     }
   }
-  const buildPanel=workspacePanel("build","Riwayat build","Hanya metadata job yang dikembalikan API; belum ada tombol eksekusi build.");
+  const buildPanel=workspacePanel("build","Riwayat build","Metadata job dan unduhan artefak staging yang lolos verifikasi SHA-256.");
   addProjectControls(buildPanel);
   const jobRows=filterRows(allJobs).map(job=>({title:job.project_name+" · "+job.target+" · "+job.status,detail:job.environment+" · "+dateLabel(job.created_at)+" · "+job.job_id}));
   appendRows(buildPanel,jobRows,"Belum ada riwayat build untuk filter ini.");

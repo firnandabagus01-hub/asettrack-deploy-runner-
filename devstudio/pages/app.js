@@ -333,18 +333,20 @@ async function loadWorkspaceData(){
     const jobsResults=[];
     // Bound fan-out to avoid exhausting free-tier API rate limits on a large workspace.
     for(const project of workspaceState.loadedProjects){
-      const [jobs,revisions,events,releases,changes,restores]=await Promise.all([
-        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/jobs"),
-        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/revisions"),
-        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/audit-events"),
-        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/release-candidates"),
-        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/code-changes"),
-        apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+"/restore-requests")
-      ]);
-      jobsResults.push({project,jobs:jobs.jobs||[],revisions:revisions.revisions||[],events:events.events||[],nextCursor:events.next_cursor||null,releases:releases.candidates||[],changes:changes.changes||[],restoreRequests:restores.restore_requests||[]});
+      const endpoints=[["jobs","/jobs"],["revisions","/revisions"],["events","/audit-events"],["releases","/release-candidates"],["changes","/code-changes"],["restores","/restore-requests"]];
+      const settled=await Promise.allSettled(endpoints.map(([,suffix])=>apiGet("/api/v1/projects/"+encodeURIComponent(project.slug)+suffix)));
+      const values={};
+      settled.forEach((item,index)=>{
+        const key=endpoints[index][0];
+        if(item.status==="fulfilled") values[key]=item.value;
+        else {values[key]=null;console.warn("[DevStudio workspace endpoint unavailable]",JSON.stringify({project:project.slug,endpoint:key,status:item.reason?.status||0,error:String(item.reason?.message||"request_failed").slice(0,80)}));}
+      });
+      jobsResults.push({project,jobs:values.jobs?.jobs||[],revisions:values.revisions?.revisions||[],events:values.events?.events||[],nextCursor:values.events?.next_cursor||null,releases:values.releases?.candidates||[],changes:values.changes?.changes||[],restoreRequests:values.restores?.restore_requests||[],failedEndpoints:endpoints.filter(([key])=>values[key]===null).map(([key])=>key)});
     }
     for(const item of jobsResults){workspaceState.jobs.set(item.project.slug,item.jobs);workspaceState.revisions.set(item.project.slug,item.revisions);workspaceState.events.set(item.project.slug,item.events);workspaceState.eventCursors.set(item.project.slug,item.nextCursor);workspaceState.releaseCandidates.set(item.project.slug,item.releases);workspaceState.codeChanges.set(item.project.slug,item.changes);workspaceState.restoreRequests.set(item.project.slug,item.restoreRequests)}
     workspaceState.api="ready";renderWorkspaceData();
+    const failed=jobsResults.reduce((count,item)=>count+item.failedEndpoints.length,0);
+    if(failed) toast("Workspace aktif; "+failed+" endpoint tambahan gagal dimuat. Proyek dan data yang berhasil tetap ditampilkan.");
   }catch(error){renderWorkspaceFailure(error)}
 }
 async function loadMoreAuditEvents(){

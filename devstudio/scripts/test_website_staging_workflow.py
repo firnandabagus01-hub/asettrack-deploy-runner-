@@ -51,7 +51,11 @@ forbidden = {
     "source checkout": r"actions/checkout[^\n]*repository:",
 }
 for label, pattern in forbidden.items():
-    failure_step = text.find("name: Report failed or cancelled staging job using its separate failure ticket")
+    if re.search(pattern, text):
+        print(f"FAIL: forbidden {label} detected", file=sys.stderr)
+        raise SystemExit(1)
+
+failure_step = text.find("name: Report failed or cancelled staging job using its separate failure ticket")
 cleanup_step = text.find("name: Delete all ephemeral source, tickets, dependency cache, and build output")
 if failure_step < 0 or cleanup_step < 0 or failure_step >= cleanup_step:
     raise SystemExit("FAIL: failure reporting must precede unconditional ephemeral cleanup")
@@ -68,10 +72,6 @@ for label, needle in {
 cleanup_block = text[cleanup_step:]
 if "if: ${{ always() }}" not in cleanup_block:
     raise SystemExit("FAIL: ephemeral cleanup must run even after failure or cancellation")
-
-if re.search(pattern, text):
-        print(f"FAIL: forbidden {label} detected", file=sys.stderr)
-        raise SystemExit(1)
 
 if "npm run lint && npm test && npm run build" not in text:
     raise SystemExit("FAIL: expected build commands are not contained in the sandbox invocation")

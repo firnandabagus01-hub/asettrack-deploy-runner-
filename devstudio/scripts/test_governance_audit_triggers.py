@@ -113,7 +113,9 @@ for statement, params in (
 assert db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0] == count
 
 print("PASS: Code Studio draft creation is recorded with the authenticated actor")
-print("PASS: submission and independent review transitions are recorded exactly once")\nprint("PASS: restore request, independent approval, and system completion are audited")\nprint("PASS: production release request and independent approval are audited")
+print("PASS: submission and independent review transitions are recorded exactly once")
+print("PASS: restore request, independent approval, and system completion are audited")
+print("PASS: production release request and independent approval are audited")
 print("PASS: audit event update/delete are rejected by database triggers")
 print("DEVSTUDIO_GOVERNANCE_AUDIT_ACCEPTANCE=PASS")
 db.close()

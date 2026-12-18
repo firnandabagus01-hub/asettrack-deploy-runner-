@@ -26,7 +26,7 @@ def main():
         assert auth["simple"]["limit"] == 10
         assert auth["simple"]["period"] == 60
     production = tomllib.loads(CONFIGS[0].read_text(encoding="utf-8"))
-    assert production.get("vars", {}).get("DEVSTUDIO_API_ENABLED") == "true"
+    assert production.get("vars", {}).get("DEVSTUDIO_API_ENABLED") == "false"
     example = tomllib.loads(CONFIGS[1].read_text(encoding="utf-8"))
     assert example.get("vars", {}).get("DEVSTUDIO_API_ENABLED", "false") != "true"
     d1 = production.get("d1_databases", [])
@@ -42,7 +42,7 @@ def main():
     assert 'key: "build-request:uid:"' in worker
     assert 'key: "build-request:ip:"' in worker
     print("PASS: API and dedicated authentication rate-limit bindings are configured consistently")
-    print("PASS: production API feature flag is explicitly enabled; example remains fail-closed")
+    print("PASS: production API feature flag is explicitly disabled; example remains fail-closed")
     print("PASS: user and IP rate-limit keys are wired in the Worker")
     print("DEVSTUDIO_RATE_LIMITER_CONFIG=PASS")
 

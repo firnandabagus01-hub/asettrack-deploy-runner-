@@ -66,7 +66,9 @@ test("scoped inspector accepts the explicit read-only capability allow-list", as
     ["listBuckets", "readBuckets", "listFiles", "readFiles"],
     ["listFiles", "readFiles", "readBucketEncryption", "readBucketLifecycle",
       "readBucketReplication", "readBucketNotifications", "readBucketLogging",
-      "readBucketAccess", "readFileRetentions", "readFileLegalHolds"]
+      "readBucketAccess", "readBucketLifecycleRules", "readFileRetentions",
+      "readFileLegalHolds", "shareFiles", "readBucketRetentions",
+      "readBucketReplications", "listKeys", "listAllBucketNames", "readBuckets"]
   ]) {
     const p = provider(capabilities);
     const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
@@ -74,14 +76,13 @@ test("scoped inspector accepts the explicit read-only capability allow-list", as
   }
 });
 
-test("scoped inspector rejects mutation, sharing, governance, and unknown capabilities with safe diagnostics", async () => {
+test("scoped inspector rejects mutation, governance, and unknown capabilities with safe diagnostics", async () => {
   const rejected = [
     [["listFiles", "readFiles", "writeFiles"], /b2_inspector_unsupported_capability_writefiles/],
     [["listFiles", "readFiles", "deleteFiles"], /b2_inspector_unsupported_capability_deletefiles/],
     [["listFiles", "readFiles", "writeFiles", "deleteFiles"], /b2_inspector_unsupported_capability_deletefiles/],
     [["listFiles", "readFiles", "writeBuckets"], /b2_inspector_unsupported_capability_writebuckets/],
     [["listFiles", "readFiles", "writeKeys"], /b2_inspector_unsupported_capability_writekeys/],
-    [["listFiles", "readFiles", "shareFiles"], /b2_inspector_unsupported_capability_sharefiles/],
     [["listFiles", "readFiles", "bypassGovernance"], /b2_inspector_unsupported_capability_bypassgovernance/],
     [["listFiles", "readFiles", "unknownCapability"], /b2_inspector_unsupported_capability_unknowncapability/],
     [["readFiles", "writeFiles"], /b2_inspector_missing_listfiles/],

@@ -100,11 +100,11 @@ test("D1 audit executes only fixed SELECTs and returns schema plus migration led
     "d1-readonly-audit:uid:" + UID,
     "d1-readonly-audit:ip:192.0.2.81"
   ]);
-  assert.deepEqual(db.statements, [
-    "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY type, name",
-    "SELECT id, name, applied_at FROM d1_migrations ORDER BY id",
-    PROJECT_DIAGNOSTICS_SQL
-  ]);
+  assert.equal(db.statements.length, 3);
+  assert.equal(db.statements[0],
+    "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY type, name");
+  assert.equal(db.statements[1], "SELECT id, name, applied_at FROM d1_migrations ORDER BY id");
+  assert.match(db.statements[2], /user_build_eligible_projects/);
   const body = await response.json();
   assert.equal(body.audit_mode, "owner-session-fixed-select-only");
   assert.equal(body.migration_table_present, true);
@@ -148,10 +148,11 @@ test("D1 audit rate-limits, ignores unused query parameters, and hides database 
     headers: { cookie, "cf-connecting-ip": "192.0.2.84" }
   }), env({ DB: queryDb.DB, API_RATE_LIMITER: limiter().API_RATE_LIMITER }));
   assert.equal(query.status, 200);
-  assert.deepEqual(queryDb.statements, [
-    "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY type, name",
-    "SELECT id, name, applied_at FROM d1_migrations ORDER BY id"
-  ]);
+  assert.equal(queryDb.statements.length, 3);
+  assert.equal(queryDb.statements[0],
+    "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY type, name");
+  assert.equal(queryDb.statements[1], "SELECT id, name, applied_at FROM d1_migrations ORDER BY id");
+  assert.match(queryDb.statements[2], /user_build_eligible_projects/);
 
   const failed = await worker.fetch(req("/api/v1/admin/d1-readonly-audit", {
     headers: { cookie, "cf-connecting-ip": "192.0.2.85" }

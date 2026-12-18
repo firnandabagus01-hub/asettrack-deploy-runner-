@@ -51,7 +51,25 @@ forbidden = {
     "source checkout": r"actions/checkout[^\n]*repository:",
 }
 for label, pattern in forbidden.items():
-    if re.search(pattern, text):
+    failure_step = text.find("name: Report failed or cancelled staging job using its separate failure ticket")
+cleanup_step = text.find("name: Delete all ephemeral source, tickets, dependency cache, and build output")
+if failure_step < 0 or cleanup_step < 0 or failure_step >= cleanup_step:
+    raise SystemExit("FAIL: failure reporting must precede unconditional ephemeral cleanup")
+failure_block = text[failure_step:cleanup_step]
+if "if: ${{ failure() || cancelled() }}" not in failure_block:
+    raise SystemExit("FAIL: failure callback must run for failed or cancelled jobs")
+for label, needle in {
+    "failure ticket header": '"x-runner-ticket: $failure_ticket"',
+    "failure callback payload": '{"failure_code":"build_failed"}',
+    "failure endpoint": '/internal/runner/job-failure',
+}.items():
+    if needle not in failure_block:
+        raise SystemExit(f"FAIL: {label} missing from failure callback")
+cleanup_block = text[cleanup_step:]
+if "if: ${{ always() }}" not in cleanup_block:
+    raise SystemExit("FAIL: ephemeral cleanup must run even after failure or cancellation")
+
+if re.search(pattern, text):
         print(f"FAIL: forbidden {label} detected", file=sys.stderr)
         raise SystemExit(1)
 

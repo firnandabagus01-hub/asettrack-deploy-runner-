@@ -85,7 +85,7 @@ function appendRows(panel,rows,emptyText){
 }
 function apiFailureMessage(error){
   const code=String(error?.code||error?.message||"request_failed").replace(/[^a-zA-Z0-9_.-]/g,"_").slice(0,100);
-  if(error?.status===503)return "Layanan review belum tersedia (503 · "+code+"). Tidak ada keputusan yang disimpan.";
+  if(error?.status===503)return "API masih terkunci atau layanan review belum tersedia (503 · "+code+"). Tidak ada keputusan yang disimpan.";
   if(error?.status===429)return "Batas permintaan tercapai (429 · "+code+"). Coba lagi setelah beberapa saat.";
   if(error?.status===401)return "Sesi tidak valid (401). Silakan masuk kembali.";
   if(error?.status===403)return "Izin review ditolak (403 · "+code+"). Periksa role akun dan keanggotaan proyek.";

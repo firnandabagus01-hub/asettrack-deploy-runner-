@@ -48,7 +48,7 @@ function makeEnv() {
     async batch(statements) { calls.push({ batch: statements.length }); return statements.map(() => ({ meta: { changes: 1 } })); }
   };
   return { calls, env: {
-    APP_ORIGIN: origin, DEVSTUDIO_API_ENABLED: "true", SOURCE_VAULT_DECRYPT_CHECK_ENABLED: "true",
+    APP_ORIGIN: origin, DEVSTUDIO_API_ENABLED: "false", SOURCE_VAULT_REGISTRATION_ENABLED: "true", SOURCE_VAULT_DECRYPT_CHECK_ENABLED: "true",
     B2_SOURCE_BUNDLE_DERIVED_KEY_B64: "derived-key",
     B2_SOURCE_INSPECTION_APPLICATION_KEY_ID: "inspection-id",
     B2_SOURCE_INSPECTION_APPLICATION_KEY: "inspection-secret",
@@ -87,4 +87,16 @@ test("requires explicit admin confirmation and does not register on invalid conf
     inspectorFactory: async () => { throw new Error("must_not_read"); }
   });
   assert.equal(response.status, 400);
+});
+
+test("keeps registration closed unless its dedicated flag is enabled, independent of general API flag", async () => {
+  const { env } = makeEnv();
+  env.SOURCE_VAULT_REGISTRATION_ENABLED = "false";
+  let sourceRead = false;
+  const response = await handleB2SourceRevisionRegistration({
+    request: request(), env, session,
+    inspectorFactory: async () => { sourceRead = true; throw new Error("must_not_read"); }
+  });
+  assert.equal(response.status, 503);
+  assert.equal(sourceRead, false);
 });

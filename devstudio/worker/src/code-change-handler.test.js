@@ -28,7 +28,7 @@ function environment() {
     async batch(items) { statements.push(...items); return items.map(() => ({ meta: { changes: 1 } })); }
   };
   return {
-    APP_ORIGIN: origin, DEVSTUDIO_API_ENABLED: "true", DB,
+    APP_ORIGIN: origin, DEVSTUDIO_API_ENABLED: "false", DEVSTUDIO_PATCH_REVIEW_API_ENABLED: "true", DB,
     B2_WORKSPACE_KEY_ID: "workspace-id", B2_WORKSPACE_APPLICATION_KEY: "workspace-secret",
     B2_SOURCE_EXPECTED_BUCKET_ID: "14e9650daea37a5dad2a021d",
     API_RATE_LIMITER: { limit: async () => ({ success: true }) }, statements
@@ -43,6 +43,22 @@ test("rejects unauthenticated code change requests", async () => {
     env: environment(), session: null
   });
   assert.equal(response.status, 401);
+});
+
+
+test("keeps patch submission locked when the dedicated review flag is off", async () => {
+  const env = environment();
+  env.DEVSTUDIO_PATCH_REVIEW_API_ENABLED = "false";
+  let writes = 0;
+  const response = await handleCodeChangeRequest({
+    request: request("/api/v1/projects/asettrack-website/code-changes", {
+      base_revision_id: "rev-1", files: [goodFile]
+    }),
+    env, session,
+    vaultFactory: async () => { writes++; throw new Error("must_not_write"); }
+  });
+  assert.equal(response.status, 503);
+  assert.equal(writes, 0);
 });
 
 test("submits a bounded patch to immutable B2 and writes metadata atomically", async () => {

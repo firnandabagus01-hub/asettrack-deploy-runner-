@@ -86,3 +86,39 @@ The GitHub Actions B2 preflight is now manual-only and read-only, using Native A
 - Original local source folders remain intact. The isolated restore-test output remains separate from active source; its owner-local path is intentionally omitted from this public repository.
 - This supersedes earlier statements in this document that B2 read-back/decryption/restore were pending. The reported archive-level backup and restore acceptance is now PASS. It does not mean cloud-first migration, authenticated online editing, DevStudio restore UI, or PC-independent builds are complete.
 - No AsetTrack source/archive or credentials were committed. No production deployment, D1 migration, AI activation, billing action, or active-source overwrite was performed.
+
+
+## 2026-12-18 verified continuation checkpoint
+
+This section supersedes older feature and source-vault statements above where they conflict. It records the latest verified continuation state; historical records are retained for audit.
+
+### Source authority and vault
+- User's current architecture decision: private Backblaze B2 bucket `palapa-devstudio-vault`, prefix `devstudio/source/`, is the intended primary source of truth. Local PC copies are recovery/backup only. GitHub is DevStudio control-plane/automation, not the AsetTrack source repository.
+- Latest sanitized B2 source object: `devstudio/source/CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc`, 7,731,064 bytes, SHA-256 `0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772`, 205 entries, 12,036,507 uncompressed bytes. Previous owner-controlled restore test passed SHA/HMAC/decrypt; Android 125 files and Website 178 files extracted to a separate restore-test directory. Do not treat the old 3.5 MB `source-transfer/` object as the current authoritative bundle.
+- B2 read-only source tree/file/download endpoints and read-only MCP bridge are implemented and deployed; MCP bridge is strictly read-only. Dedicated workspace patch objects use `devstudio/workspace/patches/` and do not overwrite the baseline. Preserve B2 source as immutable.
+- Do not request or expose passwords, cookies, CSRF values, MCP tokens, B2 keys, or any other secret in chat.
+
+### Runtime and safety
+- Live DevStudio URL: `https://palapa-devstudio.firnanda-bagus01.workers.dev`; owner login using username `palapa` was reported working. Android source loading in the UI was previously reported incomplete; verify against the live authenticated UI only when a safe owner-controlled session path is available.
+- Cloudflare Workers Free; Firebase Spark; no billing/payment/paid trials. `AI_ENABLED=false`; AI remains off. No AsetTrack production Worker/Firebase/Hosting/Firestore/FCM/APK release changes are authorized by this checkpoint.
+- No deployment, D1 migration, staging dispatch, release publication, or production source apply was performed by the continuation work recorded here.
+
+### Latest Code Studio / Generator work
+- PR #291: https://github.com/firnandabagus01-hub/asettrack-deploy-runner-/pull/291
+- Branch: `devstudio-code-studio-explicit-draft-20261218`
+- Latest head at checkpoint: `1bcf0be3c6875978cdb362c612a10cbe92c544a7`
+- Code Studio save now creates an immutable B2-backed draft first; a separate explicit action submits it for independent review. It does not apply the patch or mutate the baseline.
+- Generator has three fixed templates (README, change plan, acceptance checklist), bounded preview, explicit project selection requiring a verified revision, save-as-new-file using the `create` operation and `before_sha256:null`, B2 immutable patch storage/read-back verification, and a separate submit-for-review action. No arbitrary shell/code execution and no direct source overwrite.
+- Backend handler inspection confirms `create` is supported and returns `201` with draft status only after B2 immutable read-back verification. A focused backend regression test covers generated documentation draft creation.
+- Latest GitHub checks for head `1bcf0be3c6875978cdb362c612a10cbe92c544a7`: `syntax`, `test`, and `Validate isolated foundation` all completed SUCCESS. This is CI validation, not authenticated browser E2E acceptance.
+- PR #291 remains OPEN and DRAFT, mergeable, not merged, not deployed. Do not claim the changes are live.
+
+### Remaining module gates
+- Build Center has a UI/API metadata queue and a manual Website Staging workflow, but no verified full live runner lifecycle. Runner ticket, verification report and artifact upload handlers still have owner activation guards; keep dispatch locked until OIDC identity, D1 state, private artifact vault/key, ticket consume, artifact read-back, and synthetic lifecycle all pass.
+- Website Staging workflow is manual/default-off; no synthetic E2E acceptance recorded.
+- Android Group Staging remains blocked on exact-revision dependency capsule and independently verified digest-pinned Android SDK/JDK sandbox image. No online Gradle resolution.
+- Backup/Restore: B2 sanitized source object and local restore test are verified; independent current Dropbox copy/read-back/clean-directory restore and B2 external restore acceptance remain outstanding. Do not overwrite the older backup or weaken B2 key/prefix scope.
+- Activity Log query/pagination and selected server audit writes exist; complete append-only coverage for every mutation/lifecycle transition is not yet proven. Audit API intentionally returns minimized metadata.
+- Security Center remains mostly read-only; authenticated live acceptance and complete control coverage are outstanding.
+- Release Center remains read-only; no verified staging artifact, publication, APK signing, FCM, or production deploy.
+- Continue in dependency order. Never enable a gate merely to make the UI appear functional. Record each check by commit SHA and exact workflow result; do not rerun successful checks without a code change.

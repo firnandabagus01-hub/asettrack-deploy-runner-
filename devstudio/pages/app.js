@@ -84,10 +84,15 @@ function appendRows(panel,rows,emptyText){
   panel.append(list);
 }
 function apiFailureMessage(error){
-  if(error.status===503)return "API masih terkunci. D1, rate limiter, dan feature flag belum diaktifkan; tidak ada data simulasi.";
-  if(error.status===429)return "Batas permintaan tercapai. Coba lagi setelah beberapa saat.";
-  if(error.status===401)return "Sesi tidak valid. Silakan masuk kembali.";
-  return "Data belum dapat dimuat. Tidak ada status yang diasumsikan berhasil.";
+  const code=String(error?.code||error?.message||"request_failed").replace(/[^a-zA-Z0-9_.-]/g,"_").slice(0,100);
+  if(error?.status===503)return "Layanan review belum tersedia (503 · "+code+"). Tidak ada keputusan yang disimpan.";
+  if(error?.status===429)return "Batas permintaan tercapai (429 · "+code+"). Coba lagi setelah beberapa saat.";
+  if(error?.status===401)return "Sesi tidak valid (401). Silakan masuk kembali.";
+  if(error?.status===403)return "Izin review ditolak (403 · "+code+"). Periksa role akun dan keanggotaan proyek.";
+  if(error?.status===404)return "Patch tidak ditemukan atau bukan berstatus submitted (404 · "+code+").";
+  if(error?.status===409)return "Status patch berubah atau sudah diproses (409 · "+code+"). Muat ulang antrean review.";
+  if(Number.isInteger(error?.status))return "Review gagal (HTTP "+error.status+" · "+code+"). Tidak ada keputusan yang diasumsikan berhasil.";
+  return "Koneksi ke layanan review gagal ("+code+"). Tidak ada keputusan yang diasumsikan berhasil.";
 }
 async function apiPost(path,payload){
   const response=await fetch(path,{method:"POST",credentials:"same-origin",cache:"no-store",

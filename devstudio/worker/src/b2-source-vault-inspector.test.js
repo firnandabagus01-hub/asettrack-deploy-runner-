@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createB2SourceVaultInspector } from "./b2-source-vault-inspector.js";
+
+const config = {
+  applicationKeyId: "safe-test-key-id",
+  applicationKey: "safe-test-key-secret",
+  expectedBucketId: "0123456789abcdef01234567",
+  expectedBucketName: "palapa-devstudio-vault"
+};
+
+test("B2 authorization diagnostics preserve safe HTTP status and provider code", async () => {
+  const fetchImpl = async () => new Response(JSON.stringify({
+    status: 401,
+    code: "bad_auth_token",
+    message: "do not expose this response detail or credentials"
+  }), { status: 401, headers: { "content-type": "application/json" } });
+  await assert.rejects(
+    createB2SourceVaultInspector({ ...config, fetchImpl }),
+    error => {
+      assert.equal(error.message, "b2_inspector_provider_http_401_bad_auth_token");
+      assert.equal(error.message.includes("credentials"), false);
+      return true;
+    }
+  );
+});
+
+test("B2 authorization diagnostics omit unsafe provider error text", async () => {
+  const fetchImpl = async () => new Response(JSON.stringify({
+    status: 403,
+    code: "permission denied / secret-value",
+    message: "sensitive provider response"
+  }), { status: 403, headers: { "content-type": "application/json" } });
+  await assert.rejects(
+    createB2SourceVaultInspector({ ...config, fetchImpl }),
+    error => {
+      assert.equal(error.message, "b2_inspector_provider_http_403_unknown");
+      assert.equal(error.message.includes("secret-value"), false);
+      return true;
+    }
+  );
+});

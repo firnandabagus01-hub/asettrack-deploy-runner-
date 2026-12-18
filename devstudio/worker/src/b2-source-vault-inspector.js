@@ -1,8 +1,27 @@
 const AUTH_URL = "https://api.backblazeb2.com/b2api/v4/b2_authorize_account";
 const MAX_BYTES = 50 * 1024 * 1024;
 const BUCKET_ID = /^[a-f0-9]{24}$/i;
+async function providerHttpError(response) {
+  const status = Number.isInteger(response?.status) ? response.status : 0;
+  let providerCode = "unknown";
+  try {
+    const copy = response.clone();
+    const declared = Number(copy.headers?.get?.("content-length"));
+    if (!Number.isFinite(declared) || declared <= 65536) {
+      const bytes = new Uint8Array(await copy.arrayBuffer());
+      if (bytes.byteLength <= 65536) {
+        const payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+        const candidate = typeof payload?.code === "string" ? payload.code
+          : typeof payload?.error === "string" ? payload.error : "";
+        if (/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(candidate))
+          providerCode = candidate.toLowerCase();
+      }
+    }
+  } catch { /* Never expose provider response bodies or credentials. */ }
+  throw new Error("b2_inspector_provider_http_" + status + "_" + providerCode);
+}
 async function readBoundedBytes(response, maximum) {
-  if (!response?.ok && response?.status !== 206) throw new Error("b2_inspector_provider_failed");
+  if (!response?.ok && response?.status !== 206) await providerHttpError(response);
   const declared = Number(response.headers?.get?.("content-length"));
   if (Number.isFinite(declared) && declared > maximum) throw new Error("b2_inspector_response_too_large");
   if (!response.body?.getReader) {

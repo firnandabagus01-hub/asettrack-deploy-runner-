@@ -63,8 +63,8 @@ function safeObjectName(value, prefix) {
 }
 
 /**
- * Dedicated private source-vault client, separate from the read-only inventory key.
- * It requires a single bucket and exact prefix; only list/read/write operations are exposed.
+ * Prefix-scoped private B2 client. Each instance is locked to one exact allowlisted
+ * prefix (source or build artifacts); only list/read/write operations are exposed.
  * It has no delete operation and reports success only after file-ID read-back hashing.
  */
 export async function createB2PrivateSourceVault({
@@ -75,7 +75,8 @@ export async function createB2PrivateSourceVault({
       typeof applicationKey !== "string" || !applicationKey ||
       !BUCKET_ID.test(expectedBucketId || "") ||
       typeof expectedBucketName !== "string" || !/^[A-Za-z0-9._-]{3,100}$/.test(expectedBucketName) ||
-      typeof requiredNamePrefix !== "string" || requiredNamePrefix !== "devstudio/source/" ||
+      typeof requiredNamePrefix !== "string" ||
+      !["devstudio/source/", "devstudio/artifacts/"].includes(requiredNamePrefix) ||
       typeof fetchImpl !== "function" || !Number.isSafeInteger(timeoutMs) ||
       timeoutMs < 1000 || timeoutMs > 30000)
     throw new TypeError("b2_private_source_vault_configuration_invalid");
@@ -94,12 +95,8 @@ export async function createB2PrivateSourceVault({
   const capabilities = allowed?.capabilities;
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
-      !Array.isArray(capabilities) ||
+      !Array.isArray(capabilities) || capabilities.length !== 3 ||
       !["listFiles", "readFiles", "writeFiles"].every(capability => capabilities.includes(capability)) ||
-      // Existing owner-managed key also carries deleteFiles. The adapter deliberately
-      // tolerates that known capability for compatibility, but never exposes or calls
-      // a delete operation. This is not equivalent to a least-privilege B2 key.
-      capabilities.some(capability => !["listFiles", "readFiles", "writeFiles", "deleteFiles"].includes(capability)) ||
       !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId ||
       allowed.buckets[0]?.name !== expectedBucketName ||

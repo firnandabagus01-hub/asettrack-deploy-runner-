@@ -140,36 +140,41 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
+          # Validate the verified extraction, then do all dependency/build writes
+          # only in a disposable copy. The extracted source remains untouched.
           python3 - "$work/source/package.json" <<'PY'
           import json,sys
           scripts=json.load(open(sys.argv[1],encoding="utf-8")).get("scripts",{})
           if not all(name in scripts for name in ("lint","test","build")):
               raise SystemExit("Website must define lint, test, and build scripts.")
           PY
+          mkdir -m 0700 "$work/build"
+          cp -a "$work/source/." "$work/build/"
           mkdir -p "$work/npm-home" "$work/npm-cache"
-          if [ -L "$work/source/.npmrc" ]; then
+          if [ -L "$work/build/.npmrc" ]; then
             echo "::error::Project npm configuration symlink rejected."
             exit 1
           fi
-          if [ -f "$work/source/.npmrc" ]; then
-            mv "$work/source/.npmrc" "$work/project.npmrc.private"
+          if [ -f "$work/build/.npmrc" ]; then
+            mv "$work/build/.npmrc" "$work/project.npmrc.private"
           fi
           if ! env -i PATH="$PATH" HOME="$work/npm-home" \
             NPM_CONFIG_USERCONFIG=/dev/null NPM_CONFIG_GLOBALCONFIG=/dev/null \
             NPM_CONFIG_CACHE="$work/npm-cache" \
             npm ci --ignore-scripts --no-audit --no-fund --silent \
-            --prefix "$work/source" > "$work/npm-install.log" 2>&1; then
+            --prefix "$work/build" > "$work/npm-install.log" 2>&1; then
             echo "::error::Locked dependency acquisition failed; package lifecycle scripts were not executed."
             exit 1
           fi
-          echo "Locked dependencies acquired with lifecycle scripts disabled and no runner credentials in the npm process."
+          echo "Locked dependencies acquired in disposable workspace with lifecycle scripts disabled and no runner credentials in the npm process."
 
       - name: Run website lint, tests, and production build in pinned offline sandbox
         shell: bash
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
-          sudo chown -R 1000:1000 "$work/source"
+          # The disposable copy was prepared during dependency acquisition.
+          sudo chown -R 1000:1000 "$work/build"
           docker pull "$NODE_SANDBOX_IMAGE" >/dev/null
           if ! docker run --rm --init --network=none --read-only \
             --tmpfs /tmp:rw,nosuid,nodev,size=512m \
@@ -177,14 +182,14 @@ jobs:
             --pids-limit=256 --memory=5g --cpus=2 --user=1000:1000 \
             -e CI=true -e HOME=/tmp \
             -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/dev/null \
-            -v "$work/source:/workspace:rw" -w /workspace \
+            -v "$work/build:/workspace:rw" -w /workspace \
             "$NODE_SANDBOX_IMAGE" sh -euc 'npm run lint && npm test && npm run build' \
             > "$work/sandbox-build.log" 2>&1; then
             echo "::error::Isolated offline website build failed; private build logs will be deleted."
             exit 1
           fi
-          test -d "$work/source/dist"
-          test -n "$(find "$work/source/dist" -type f -print -quit)"
+          test -d "$work/build/dist"
+          test -n "$(find "$work/build/dist" -type f -print -quit)"
           echo "Website lint, tests, and production build passed in a no-network, no-secret sandbox."
 
       - name: Package and bound the private website staging artifact
@@ -192,7 +197,7 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-staging-$GITHUB_RUN_ID"
-          python3 - "$work/source/dist" "$work/website-dist.zip" <<'PY'
+          python3 - "$work/build/dist" "$work/website-dist.zip" <<'PY'
           import pathlib, stat, sys, zipfile
           root=pathlib.Path(sys.argv[1]).resolve()
           output=pathlib.Path(sys.argv[2])

@@ -7,7 +7,7 @@ import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
 const bucketId = "14e9650daea37a5dad2a021d";
 const bucketName = "palapa-devstudio-vault";
 
-function authResponse(capabilities = ["listFiles", "readFiles", "writeFiles", "deleteFiles"], namePrefix = "devstudio/source/") {
+function authResponse(capabilities = ["listFiles", "readFiles", "writeFiles"], namePrefix = "devstudio/source/") {
   return new Response(JSON.stringify({
     authorizationToken: "test-token",
     apiInfo: {
@@ -81,6 +81,16 @@ test("rejects a prefix other than the existing devstudio/source scope", async ()
     /b2_private_source_vault_configuration_invalid/
   );
   assert.equal(fetchCalled, false);
+});
+
+test("rejects delete capability even when all required file capabilities are present", async () => {
+  await assert.rejects(() => createB2PrivateSourceVault({
+    applicationKeyId: "key-id",
+    applicationKey: "key-secret",
+    expectedBucketId: bucketId,
+    expectedBucketName: "private-vault",
+    fetchImpl: async () => authResponse(["listFiles", "readFiles", "writeFiles", "deleteFiles"])
+  }), /b2_source_key_scope_rejected/);
 });
 
 test("rejects capabilities beyond the known existing key scope", async () => {
@@ -208,3 +218,36 @@ test("rejects source inspection limits outside strict bounds", async () => {
   await assert.rejects(vault.inspectPrefix({ maximumObjects: 11 }), /b2_source_inspection_limits_rejected/);
 });
 
+
+
+test("accepts the dedicated artifact prefix only when the B2 key is scoped to it", async () => {
+  let listRequest = null;
+  const vault = await createB2PrivateSourceVault({
+    applicationKeyId: "artifact-key-id",
+    applicationKey: "artifact-key",
+    expectedBucketId: bucketId,
+    expectedBucketName: bucketName,
+    requiredNamePrefix: "devstudio/artifacts/",
+    fetchImpl: async (input, init = {}) => {
+      const url = String(input);
+      if (url.includes("b2_authorize_account")) return authResponse(
+        ["listFiles", "readFiles", "writeFiles"], "devstudio/artifacts/"
+      );
+      if (url.includes("b2_list_file_names")) {
+        listRequest = JSON.parse(init.body);
+        return new Response(JSON.stringify({ files: [] }), {
+          status: 200, headers: { "content-type": "application/json" }
+        });
+      }
+      throw new Error("artifact_prefix_probe_must_not_read_or_mutate_objects");
+    }
+  });
+
+  assert.deepEqual(vault.capabilities, ["listFiles", "readFiles", "writeFiles"]);
+  assert.deepEqual(await vault.probe(), { connected: true, prefixScoped: true });
+  assert.deepEqual(listRequest, {
+    bucketId, prefix: "devstudio/artifacts/", maxFileCount: 1
+  });
+  assert.equal("delete" in vault, false);
+  assert.equal("deleteFile" in vault, false);
+});

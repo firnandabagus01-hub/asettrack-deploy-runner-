@@ -16,9 +16,14 @@ required = {
     "OIDC-only identity permission": "id-token: write",
     "checkout credential persistence disabled": "persist-credentials: false",
     "private source ticket retrieval": "/internal/runner/source-bundle",
+    "initial admission requests build-download ticket": '"ticket_kind":"build-download"',
+    "admission ticket kind is checked": 'value.get("ticket_kind") != "build-download"',
+    "admission returns separate failure ticket": 'len(value.get("failure_ticket","")) != 43',
+    "source ticket remains opaque bearer": 'Authorization: Bearer $source_ticket',
     "immutable source verifier": "devstudio/scripts/verify_source_bundle.py",
     "npm lifecycle scripts disabled on host": "npm ci --ignore-scripts",
-    "project npm credentials quarantined": 'mv "$work/source/.npmrc" "$work/project.npmrc.private"',
+    "project npm credentials quarantined": 'mv "$work/build/.npmrc" "$work/project.npmrc.private"',
+    "dependency install confined to disposable copy": '--prefix "$work/build"',
     "host npm environment scrubbed": 'env -i PATH="$PATH"',
     "pinned Node sandbox image": "node@sha256:7d44e1134e45410e9d513b5b0ca605e0d5b2140eee40fcf77e85f3dded87e4ce",
     "network-isolated build": "--network=none",
@@ -28,7 +33,8 @@ required = {
     "unprivileged sandbox user": "--user=1000:1000",
     "bounded sandbox process count": "--pids-limit=256",
     "bounded sandbox memory": "--memory=5g",
-    "explicit source mount": '-v "$work/source:/workspace:rw"',
+    "disposable build copy mount": '-v "$work/build:/workspace:rw"',
+    "verified source kept separate": 'cp -a "$work/source/." "$work/build/"',
     "post-build artifact ticket": '"ticket_kind":"artifact-upload"',
     "private artifact endpoint": "/internal/runner/artifact-upload",
     "separate failure ticket": '["failure_ticket"]',
@@ -54,6 +60,24 @@ for label, pattern in forbidden.items():
     if re.search(pattern, text):
         print(f"FAIL: forbidden {label} detected", file=sys.stderr)
         raise SystemExit(1)
+
+failure_step = text.find("name: Report failed or cancelled staging job using its separate failure ticket")
+cleanup_step = text.find("name: Delete all ephemeral source, tickets, dependency cache, and build output")
+if failure_step < 0 or cleanup_step < 0 or failure_step >= cleanup_step:
+    raise SystemExit("FAIL: failure reporting must precede unconditional ephemeral cleanup")
+failure_block = text[failure_step:cleanup_step]
+if "if: ${{ failure() || cancelled() }}" not in failure_block:
+    raise SystemExit("FAIL: failure callback must run for failed or cancelled jobs")
+for label, needle in {
+    "failure ticket header": '"x-runner-ticket: $failure_ticket"',
+    "failure callback payload": '{"failure_code":"build_failed"}',
+    "failure endpoint": '/internal/runner/job-failure',
+}.items():
+    if needle not in failure_block:
+        raise SystemExit(f"FAIL: {label} missing from failure callback")
+cleanup_block = text[cleanup_step:]
+if "if: ${{ always() }}" not in cleanup_block:
+    raise SystemExit("FAIL: ephemeral cleanup must run even after failure or cancellation")
 
 if "npm run lint && npm test && npm run build" not in text:
     raise SystemExit("FAIL: expected build commands are not contained in the sandbox invocation")

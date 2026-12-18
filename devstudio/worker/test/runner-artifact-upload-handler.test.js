@@ -73,6 +73,8 @@ test("uploads readback-verified APK then atomically consumes ticket, completes j
  assert.equal(payload.artifact_sha256,digest);
  assert.equal(storedArgs.expectedSha256,digest);
  assert.equal(storedArgs.objectName,"devstudio/artifacts/"+row.project_id+"/"+row.job_id+"/run-"+claims.runId+"-attempt-1-"+digest+".apk");
+ const lookup=DB.calls.find(call=>call.kind==="first");
+ assert.match(lookup.sql,/ticket_kind='artifact-upload'/);
  const batch=DB.calls.find(call=>call.kind==="batch");
  assert.equal(batch.statements.length,3);
 });
@@ -87,6 +89,8 @@ test("runner failure callback atomically fails the running staging job and audit
   verifyOidc:async()=>({ok:true,value:claims})});
  assert.equal(response.status,200);
  assert.equal((await response.json()).status,"failed");
+ const lookup=DB.calls.find(call=>call.kind==="first");
+ assert.match(lookup.sql,/ticket_kind='job-failure'/);
  const batch=DB.calls.find(call=>call.kind==="batch");
  assert.equal(batch.statements.length,3);
 });

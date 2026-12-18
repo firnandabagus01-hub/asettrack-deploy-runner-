@@ -183,7 +183,7 @@ async function handleReview({ request, env, session, slug, changeId }) {
 
 async function handleReadPatch({ request, env, session, slug, changeId, vaultFactory = createB2WorkspaceVault }) {
   if (!["admin", "operator", "reviewer"].includes(session.role)) return json(403, { error: "forbidden" });
-  if (env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED !== "true" || !env.DB ||
+  if ((env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED !== "true" && env.DEVSTUDIO_API_ENABLED !== "true") || !env.DB ||
       !env.B2_WORKSPACE_KEY_ID || !env.B2_WORKSPACE_APPLICATION_KEY ||
       !env.B2_SOURCE_EXPECTED_BUCKET_ID || !env.API_RATE_LIMITER)
     return json(503, { error: "workspace_configuration_unavailable" });

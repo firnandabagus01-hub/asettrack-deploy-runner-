@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleProjectArtifactDownload } from "../src/project-artifact-download-handler.js";
+
+const sha = "a".repeat(64);
+const bytes = new Uint8Array([0x50,0x4b,0x03,0x04,1,2,3]);
+const row = {
+  project_id:"project-1", job_id:"job-123", target:"website", status:"succeeded",
+  artifact_object_key:"devstudio/artifacts/project-1/job-123/987654-attempt-1-"+sha+".zip",
+  artifact_sha256:sha, environment_name:"staging"
+};
+function harness({dbRow=row,artifact={bytes,storedBytes:bytes.byteLength,sha256:sha,readbackVerified:true}}={}) {
+  let vaultCalls=0;
+  const env={
+    DEVSTUDIO_API_ENABLED:"true", DB:{prepare(sql){return {bind(...args){return {first:async()=>dbRow,args}}}}},
+    API_RATE_LIMITER:{limit:async()=>({success:true})},
+    B2_ARTIFACT_APPLICATION_KEY_ID:"key-id",B2_ARTIFACT_APPLICATION_KEY:"key",
+    B2_ARTIFACT_EXPECTED_BUCKET_ID:"a".repeat(24),B2_ARTIFACT_EXPECTED_BUCKET_NAME:"palapa-devstudio-vault"
+  };
+  const vaultFactory=async config=>{
+    assert.equal(config.requiredNamePrefix,"devstudio/artifacts/");
+    vaultCalls++;
+    return {getImmutable:async input=>{
+      assert.equal(input.objectName,row.artifact_object_key);
+      assert.equal(input.expectedSha256,sha);
+      assert.equal(input.maximumBytes,50*1024*1024);
+      return artifact;
+    }};
+  };
+  const request=new Request("https://example.workers.dev/api/v1/projects/web/jobs/job-123/artifact",{
+    headers:{"cf-connecting-ip":"203.0.113.10"}
+  });
+  return {request,env,session:{uid:"member-1"},slug:"web",jobId:"job-123",vaultFactory,
+    get vaultCalls(){return vaultCalls}};
+}
+
+test("serves a verified staging artifact to a project member",async()=>{
+  const h=harness();
+  const response=await handleProjectArtifactDownload(h);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("content-type"),"application/zip");
+  assert.equal(response.headers.get("x-artifact-sha256"),sha);
+  assert.match(response.headers.get("content-disposition"),/\.zip"/);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()),bytes);
+  assert.equal(h.vaultCalls,1);
+});
+
+test("does not reveal or fetch artifacts for a non-member project",async()=>{
+  const h=harness({dbRow:null});
+  const response=await handleProjectArtifactDownload(h);
+  assert.equal(response.status,404);
+  assert.equal(h.vaultCalls,0);
+});
+
+test("rejects an artifact whose B2 read-back checksum does not match metadata",async()=>{
+  const h=harness({artifact:{bytes,storedBytes:bytes.byteLength,sha256:"b".repeat(64),readbackVerified:true}});
+  const response=await handleProjectArtifactDownload(h);
+  assert.equal(response.status,503);
+});
+
+test("rejects a stored object key outside the requested project/job identity",async()=>{
+  const h=harness({dbRow:{...row,artifact_object_key:"devstudio/artifacts/other-project/job-123/x-attempt-1-"+sha+".zip"}});
+  const response=await handleProjectArtifactDownload(h);
+  assert.equal(response.status,503);
+  assert.equal(h.vaultCalls,0);
+});
+
+test("rejects unfinished or non-staging jobs without reading B2",async()=>{
+  const h=harness({dbRow:{...row,status:"running"}});
+  const response=await handleProjectArtifactDownload(h);
+  assert.equal(response.status,404);
+  assert.equal(h.vaultCalls,0);
+});

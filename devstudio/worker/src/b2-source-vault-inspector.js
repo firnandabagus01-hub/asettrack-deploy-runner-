@@ -79,8 +79,17 @@ export async function createB2SourceVaultInspector({
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string")
     throw new Error("b2_inspector_auth_response_rejected");
-  if (!Array.isArray(capabilities) || capabilities.length !== 2 ||
-      !capabilities.includes("listFiles") || !capabilities.includes("readFiles"))
+  // Backblaze's built-in Read Only preset may include extra non-mutating metadata capabilities.
+  // Accept only this explicit read-only allow-list; all mutation, sharing, key-management,
+  // governance-bypass and unknown capabilities remain rejected.
+  const readOnlyCapabilities = new Set([
+    "listFiles", "readFiles", "readBucketEncryption", "readBucketLifecycle",
+    "readBucketReplication", "readBucketNotifications", "readBucketLogging",
+    "readBucketAccess", "readFileRetentions", "readFileLegalHolds"
+  ]);
+  if (!Array.isArray(capabilities) ||
+      !capabilities.includes("listFiles") || !capabilities.includes("readFiles") ||
+      capabilities.some(capability => !readOnlyCapabilities.has(capability)))
     throw new Error("b2_inspector_capabilities_rejected");
   if (!Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId || allowed.buckets[0]?.name !== expectedBucketName)

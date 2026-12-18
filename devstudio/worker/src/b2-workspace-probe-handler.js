@@ -23,7 +23,7 @@ export async function handleB2WorkspaceProbe({ request, env, session,
   if (request.headers.get("origin") !== env.APP_ORIGIN ||
       request.headers.get("x-csrf-token") !== session.csrf)
     return json(403, { error: "forbidden" });
-  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB ||
+  if (env.WORKSPACE_VAULT_PROBE_ENABLED !== "true" || !env.DB ||
       !env.B2_WORKSPACE_KEY_ID || !env.B2_WORKSPACE_APPLICATION_KEY ||
       !env.B2_SOURCE_EXPECTED_BUCKET_ID ||
       typeof env.API_RATE_LIMITER?.limit !== "function")

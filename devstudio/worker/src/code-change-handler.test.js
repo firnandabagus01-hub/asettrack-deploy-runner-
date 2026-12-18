@@ -16,6 +16,8 @@ function environment() {
     prepare(sql) {
       return { sql, args: [], bind(...args) { this.args = args; return this; },
         async first() {
+          if (this.sql.includes("SELECT c.project_id,c.requested_by,c.status,p.slug,m.role"))
+            return { project_id: "project-1", requested_by: "owner-uid", status: "draft", slug: "asettrack-website", role: "admin" };
           if (this.sql.includes("SELECT p.project_id")) return { project_id: "project-1", role: "admin" };
           if (this.sql.includes("SELECT r.revision_id")) return { revision_id: "rev-1" };
           if (this.sql.includes("SELECT c.patch_object_key")) return { patch_object_key: "devstudio/workspace/patches/change.json", patch_sha256: "b".repeat(64), base_revision_id: "rev-1", status: "submitted", requested_by: "other-user" };
@@ -117,4 +119,48 @@ test("reads a SHA-verified patch for an authorized project member", async () => 
   const body = await response.json();
   assert.equal(body.patch.files[0].content, "new source");
   assert.equal(body.files[0].before_sha256, "a".repeat(64));
+});
+
+test("submits an owned draft for review", async () => {
+  const env = environment();
+  const response = await handleCodeChangeRequest({
+    request: request("/api/v1/projects/asettrack-website/code-changes/change_12345678/submit", {}),
+    env, session
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { change: { change_id: "change_12345678", status: "submitted" } });
+});
+
+test("reports an existing draft in a different project", async () => {
+  const env = environment();
+  const originalPrepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = sql => {
+    const statement = originalPrepare(sql);
+    if (sql.includes("SELECT c.project_id,c.requested_by,c.status,p.slug,m.role"))
+      statement.first = async () => ({ project_id: "project-1", requested_by: "owner-uid", status: "draft", slug: "asettrack-android", role: "admin" });
+    return statement;
+  };
+  const response = await handleCodeChangeRequest({
+    request: request("/api/v1/projects/asettrack-website/code-changes/change_12345678/submit", {}),
+    env, session
+  });
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "draft_project_mismatch");
+});
+
+test("reports a draft that is no longer in draft state", async () => {
+  const env = environment();
+  const originalPrepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = sql => {
+    const statement = originalPrepare(sql);
+    if (sql.includes("SELECT c.project_id,c.requested_by,c.status,p.slug,m.role"))
+      statement.first = async () => ({ project_id: "project-1", requested_by: "owner-uid", status: "submitted", slug: "asettrack-website", role: "admin" });
+    return statement;
+  };
+  const response = await handleCodeChangeRequest({
+    request: request("/api/v1/projects/asettrack-website/code-changes/change_12345678/submit", {}),
+    env, session
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "draft_state_conflict", status: "submitted" });
 });

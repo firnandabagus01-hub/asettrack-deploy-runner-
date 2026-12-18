@@ -17,7 +17,7 @@ test("dashboard displays API lock and quota blockers without simulating success"
   assert.match(app,/tidak ada data simulasi/i);
   assert.match(app,/Artefak build terverifikasi/);
   assert.match(app,/x-artifact-sha256/);
-  assert.match(app,/jobs\\/.*artifact/);
+  assert.match(app,/jobs.*artifact/);
   assert.match(app,/Tidak ada operasi upload atau restore/);
   assert.match(app,/hanya-baca/);
 });

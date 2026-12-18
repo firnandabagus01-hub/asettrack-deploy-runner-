@@ -65,7 +65,7 @@ test("scoped inspector accepts the explicit read-only capability allow-list", as
     ["readFiles", "listFiles"],
     ["listBuckets", "readBuckets", "listFiles", "readFiles"],
     ["listFiles", "readFiles", "readBucketEncryption", "readBucketLifecycle",
-      "readBucketReplication", "readBucketNotifications", "readBucketLogging",
+      "readBucketReplications", "readBucketNotifications", "readBucketLogging",
       "readBucketAccess", "readBucketLifecycleRules", "readFileRetentions",
       "readFileLegalHolds", "shareFiles", "readBucketRetentions",
       "readBucketReplications", "listKeys", "listAllBucketNames", "readBuckets"]

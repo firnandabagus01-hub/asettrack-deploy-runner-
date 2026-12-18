@@ -341,6 +341,42 @@ function renderWorkspaceData(){
   addProjectControls(buildPanel);
   const jobRows=filterRows(allJobs).map(job=>({title:job.project_name+" · "+job.target+" · "+job.status,detail:job.environment+" · "+dateLabel(job.created_at)+" · "+job.job_id}));
   appendRows(buildPanel,jobRows,"Belum ada riwayat build untuk filter ini.");
+  const downloadableJobs=filterRows(allJobs).filter(job=>job.artifact_available===true&&job.artifact_sha256);
+  if(downloadableJobs.length){
+    const artifacts=element("section","review-queue");
+    artifacts.append(element("h3","","Artefak build terverifikasi"));
+    artifacts.append(element("p","live-empty","Unduhan hanya tersedia untuk job staging yang berhasil dan keanggotaan proyek yang sah. Worker memeriksa ulang SHA-256 dari B2 sebelum mengirim file."));
+    for(const job of downloadableJobs){
+      const card=element("article","live-row");
+      card.append(element("b","","Unduh "+job.target.toUpperCase()+" · "+job.job_id));
+      card.append(element("span","","SHA-256: "+job.artifact_sha256));
+      const button=element("button","button-primary","Unduh artefak");
+      button.type="button";
+      button.addEventListener("click",async()=>{
+        button.disabled=true;button.textContent="Memverifikasi dan mengunduh…";
+        try{
+          const response=await fetch("/api/v1/projects/"+encodeURIComponent(job.project_slug)+
+            "/jobs/"+encodeURIComponent(job.job_id)+"/artifact",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/octet-stream"}});
+          if(response.status===401){location.replace("/login");throw Error("Sesi berakhir. Silakan masuk kembali.")}
+          if(!response.ok)throw Error("Unduhan ditolak ("+response.status+"). Artefak belum tersedia atau pemeriksaan keamanan gagal.");
+          const digest=response.headers.get("x-artifact-sha256");
+          if(digest!==job.artifact_sha256)throw Error("Checksum respons tidak cocok dengan metadata job; file tidak disimpan.");
+          const blob=await response.blob();
+          if(!blob.size)throw Error("Artefak kosong; file tidak disimpan.");
+          const objectUrl=URL.createObjectURL(blob);
+          const link=element("a");
+          link.href=objectUrl;
+          link.download="palapa-"+job.target+"-"+job.job_id+(job.target==="android-group"?".apk":".zip");
+          document.body.append(link);link.click();link.remove();
+          setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
+          toast("Checksum cocok. Unduhan dimulai.");
+        }catch(error){toast(String(error?.message||"Unduhan gagal."))}
+        finally{button.disabled=false;button.textContent="Unduh artefak"}
+      });
+      card.append(button);artifacts.append(card);
+    }
+    buildPanel.append(artifacts);
+  }
   renderBuildRequestForm(buildPanel);
   const releaseRows=[...workspaceState.releaseCandidates.values()].flat().map(item=>({
     title:item.target+" · "+item.status,

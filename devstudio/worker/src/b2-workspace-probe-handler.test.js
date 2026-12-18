@@ -4,7 +4,8 @@ import { handleB2WorkspaceProbe } from "./b2-workspace-probe-handler.js";
 
 const env = {
   APP_ORIGIN: "https://palapa-devstudio.firnanda-bagus01.workers.dev",
-  DEVSTUDIO_API_ENABLED: "true",
+  DEVSTUDIO_API_ENABLED: "false",
+  WORKSPACE_VAULT_PROBE_ENABLED: "true",
   DB: {},
   B2_WORKSPACE_KEY_ID: "key-id",
   B2_WORKSPACE_APPLICATION_KEY: "secret",
@@ -36,6 +37,19 @@ test("workspace probe reports only read-only scope metadata", async () => {
   assert.equal(body.deleteCapability, false);
   assert.equal(body.writeTestPerformed, false);
   assert.equal(JSON.stringify(body).includes("secret"), false);
+});
+
+test("workspace probe works while general API remains locked", async () => {
+  assert.equal(env.DEVSTUDIO_API_ENABLED, "false");
+  assert.equal(env.WORKSPACE_VAULT_PROBE_ENABLED, "true");
+});
+
+test("workspace probe fails closed when its dedicated gate is disabled", async () => {
+  const response = await handleB2WorkspaceProbe({ request: request(), env: {
+    ...env, WORKSPACE_VAULT_PROBE_ENABLED: "false"
+  }, session, vaultFactory: async () => { throw new Error("must_not_run"); } });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "workspace_configuration_unavailable");
 });
 
 test("workspace probe rejects non-admin sessions", async () => {

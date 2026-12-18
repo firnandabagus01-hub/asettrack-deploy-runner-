@@ -41,6 +41,10 @@ function database({ withMigrations = true } = {}) {
       prepare(sql) {
         statements.push(sql);
         return {
+          bind(...values) {
+            this.values = values;
+            return this;
+          },
           async all() {
             assert.match(sql, /^SELECT\b/i);
             assert.equal(sql.includes(";"), false);

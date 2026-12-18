@@ -23,16 +23,18 @@ function renderPlainLanguageGuide(page){
  const section=document.querySelector('[data-view="'+page+'"]');if(!section)return;
  const guide=plainLanguageGuides[page];if(!guide)return;
  let panel=section.querySelector('[data-plain-guide]');
- if(!panel){panel=element("aside","plain-guide");panel.dataset.plainGuide="true";const anchor=section.querySelector(".page-title")||section.querySelector(".hero")||section.firstElementChild;if(anchor)anchor.after(panel);else section.prepend(panel)}
+ if(!panel){panel=element("details","plain-guide");panel.dataset.plainGuide="true";const anchor=section.querySelector(".page-title")||section.querySelector(".hero")||section.firstElementChild;if(anchor)anchor.after(panel);else section.prepend(panel)}
  panel.replaceChildren();
- const head=element("div","plain-guide-heading");const icon=element("span","plain-guide-icon","?");const intro=element("div","");intro.append(element("b","","Panduan singkat"),element("p","",guide.intro));head.append(icon,intro);panel.append(head);
+ const summary=element("summary","plain-guide-summary");
+ summary.append(element("span","plain-guide-icon","?"),element("b","","Bantuan & cara menggunakan halaman ini"),element("span","plain-guide-hint","Buka jika diperlukan"));
+ panel.append(summary);
+ const body=element("div","plain-guide-body");
+ body.append(element("p","plain-guide-intro",guide.intro));
  const columns=element("div","plain-guide-columns");
- const flow=element("div","plain-guide-block");flow.append(element("h3","","Cara kerja"));const ol=element("ol","plain-guide-steps");guide.steps.forEach(step=>ol.append(element("li","",step)));flow.append(ol);columns.append(flow);
- const terms=element("div","plain-guide-block");terms.append(element("h3","","Arti istilah"),element("p","",guide.terms));columns.append(terms);
- if(Object.keys(guide.buttons||{}).length){const actions=element("div","plain-guide-actions");actions.append(element("h3","","Keterangan tombol"));for(const [name,description] of Object.entries(guide.buttons)){const item=element("div","plain-guide-action");item.append(element("b","",name),element("p","",description));actions.append(item)}columns.append(actions)}
- panel.append(columns);
+ const flow=element("div","plain-guide-block");flow.append(element("h3","","Langkah penggunaan"));const ol=element("ol","plain-guide-steps");guide.steps.forEach(step=>ol.append(element("li","",step)));flow.append(ol);columns.append(flow);
+ const terms=element("div","plain-guide-block");terms.append(element("h3","","Istilah penting"),element("p","",guide.terms));columns.append(terms);
+ body.append(columns);panel.append(body);
 }
-
 function navigate(page){if(!titles[page])page="dashboard";views.forEach(v=>{const active=v.dataset.view===page;v.classList.toggle("active",active);v.setAttribute("aria-hidden",String(!active))});nav.forEach(n=>{const active=n.dataset.page===page;n.classList.toggle("active",active);if(active)n.setAttribute("aria-current","page");else n.removeAttribute("aria-current")});$("crumb").textContent=titles[page];document.title=titles[page]+" Â· PALAPA DevStudio";history.replaceState(null,"","#"+page);renderPlainLanguageGuide(page);closeMenu();$("content").focus({preventScroll:true});window.scrollTo({top:0,behavior:"smooth"})}
 async function loadSession(){try{const response=await fetch("/whoami",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});if(!response.ok)throw Error("NO_SESSION");const data=await response.json();if(!data.authenticated||!data.csrf_token||!data.expires_at)throw Error("INVALID_SESSION");session=data;const email=String(data.email||"Akun PALAPA");$("email").textContent=email;$("avatar").textContent=(email[0]||"P").toUpperCase();$("role").textContent=String(data.role||"viewer").replaceAll("_"," ");$("today").textContent=new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());expiry=setTimeout(()=>{toast("Sesi berakhir. Silakan masuk kembali.");setTimeout(()=>location.replace("/login"),850)},Math.max(0,data.expires_at*1000-Date.now()));const page=location.hash.slice(1);navigate(titles[page]?page:"dashboard");loadWorkspaceData();loadSecurityStatus()}catch{location.replace("/login")}}
 async function logout(){const button=$("logout");if(!session)return location.replace("/login");button.disabled=true;try{const response=await fetch("/logout",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"x-csrf-token":session.csrf_token}});if(!response.ok)throw Error("LOGOUT_FAILED");clearTimeout(expiry);session=null;location.replace("/login")}catch{button.disabled=false;toast("Tidak dapat mengakhiri sesi. Periksa koneksi lalu coba kembali.")}}
@@ -661,33 +663,33 @@ function renderWorkspaceData(){
     {title:"Restore verification · LOCAL PASS",detail:"Restore test lokal sebelumnya lulus: Android 125 file dan Website 178 file. Source B2 tetap menjadi sumber utama; local folders hanya backup."},
     ...restoreRows
   ],"Belum ada permintaan restore. Revisi terverifikasi akan tampil sebagai restore point.");
+
+  const backupActions=element("div","backup-actions");
+  const refreshBackup=element("button","button-secondary","Muat ulang status");
+  refreshBackup.type="button";
+  refreshBackup.addEventListener("click",async()=>{refreshBackup.disabled=true;refreshBackup.textContent="Memuat…";try{await loadWorkspaceData();toast("Status Backup & Restore diperbarui.")}finally{refreshBackup.disabled=false;refreshBackup.textContent="Muat ulang status"}});
+  backupActions.append(refreshBackup);
   if(session?.role==="admin"){
-    const snapshotLink=element("a","button-primary","Unduh snapshot B2 terenkripsi terbaru");
+    const snapshotLink=element("a","button-secondary","Unduh snapshot terenkripsi");
     snapshotLink.href="/api/v1/admin/source-vault/download";
     snapshotLink.download="CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
-    snapshotLink.rel="noreferrer";
-    backup.append(snapshotLink);
-    backup.append(element("p","live-empty","7.731.064 byte · SHA-256 0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772. Unggah file hasil unduhan ke /DevStudio-Backups dengan nama yang sama; salinan lama tidak ditimpa."));
-  }
-  if(session?.role==="admin"){
-    const registerButton=element("button","button-primary","Validasi & daftarkan revisi awal dari B2");
-    const registerStatus=element("pre","live-empty",sourceRegistrationStatus);
+    snapshotLink.rel="noreferrer";backupActions.append(snapshotLink);
+    const registerButton=element("button","button-primary","Validasi & daftarkan revisi B2");
+    const registerStatus=element("pre","backup-registration-status",sourceRegistrationStatus);
     registerButton.type="button";
     registerButton.addEventListener("click",async()=>{
-      registerButton.disabled=true;registerButton.textContent="Memvalidasi dan mendaftarkan…";
-      sourceRegistrationStatus="Membaca bundle B2, memeriksa ZIP, lalu menyimpan manifest immutable untuk Android dan Website…";
-      registerStatus.textContent=sourceRegistrationStatus;
+      registerButton.disabled=true;registerButton.textContent="Memvalidasi…";
+      sourceRegistrationStatus="Memeriksa bundle B2 dan mendaftarkan manifest Android serta Website…";registerStatus.textContent=sourceRegistrationStatus;
       try{
         const result=await apiPost("/api/v1/admin/source-vault/register-revisions",{confirm:"REGISTER_B2_SOURCE_REVISIONS"});
-        sourceRegistrationStatus=JSON.stringify(result,null,2);
-        registerStatus.textContent=sourceRegistrationStatus;
-        toast("Revisi source B2 terdaftar. Build tetap terkunci sampai runner verifier lulus.");
-        await loadWorkspaceData();
+        sourceRegistrationStatus=JSON.stringify(result,null,2);registerStatus.textContent=sourceRegistrationStatus;
+        toast("Revisi source B2 terdaftar. Build tetap terkunci sampai runner verifier lulus.");await loadWorkspaceData();
       }catch(error){sourceRegistrationStatus="Registrasi gagal: "+apiFailureMessage(error)+" ("+String(error.message||"unknown")+")";registerStatus.textContent=sourceRegistrationStatus}
-      finally{registerButton.disabled=false;registerButton.textContent="Ulangi registrasi source B2"}
+      finally{registerButton.disabled=false;registerButton.textContent="Ulangi registrasi B2"}
     });
-    backup.append(registerButton,registerStatus);
+    backupActions.append(registerButton,registerStatus);
   }
+  backup.append(backupActions);
   const restoreForm=element("form","restore-request-form");
   const restoreLabel=element("label","","Minta pemulihan revisi terverifikasi");
   const revisionSelect=element("select","build-control");revisionSelect.required=true;

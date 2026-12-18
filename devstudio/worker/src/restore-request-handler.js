@@ -28,7 +28,7 @@ async function limit(request, session, env, scope) {
 async function listRequests({ request, env, session, slug }) {
   if (!["admin", "operator", "reviewer", "viewer", "production_approver"].includes(session.role))
     return json(403, { error: "forbidden" });
-  if (env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER)
+  if ((env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED !== "true" && env.DEVSTUDIO_API_ENABLED !== "true") || !env.DB || !env.API_RATE_LIMITER)
     return json(503, { error: "service_unavailable" });
   const limited = await limit(request, session, env, "restore-list");
   if (limited === "limited") return json(429, { error: "rate_limited" });

@@ -95,7 +95,7 @@ async function apiPost(path,payload){
     body:JSON.stringify(payload)});
   if(response.status===401){location.replace("/login");throw Object.assign(Error("unauthorized"),{status:401})}
   let data={};try{data=await response.json()}catch{}
-  if(!response.ok)throw Object.assign(Error(data.error||"request_failed"),{status:response.status});
+  if(!response.ok)throw Object.assign(Error(data.error||"request_failed"),{status:response.status,code:data.error||"request_failed",missing:Array.isArray(data.missing)?data.missing:[]});
   return data;
 }
 function renderBuildRequestForm(panel){
@@ -280,7 +280,11 @@ async function saveWorkspacePatch(path, beforeContent, afterContent, button) {
     toast("Patch tersimpan di B2 dan diajukan untuk review: " + created.change.change_id);
     await loadWorkspaceData();
   } catch (error) {
-    toast("Patch belum tersimpan: " + apiFailureMessage(error));
+    const detail = error.status === 503
+      ? (error.missing && error.missing.length ? "Konfigurasi belum lengkap: " + error.missing.join(", ") : "Layanan penyimpanan patch belum tersedia (" + (error.code || "503") + ").")
+      : error.status === 429 ? "Batas permintaan tercapai. Coba lagi sebentar."
+      : error.code || error.message || "Terjadi kesalahan saat menyimpan patch.";
+    toast("Patch belum tersimpan: " + detail);
   } finally {
     button.disabled = false;
     button.textContent = originalLabel;

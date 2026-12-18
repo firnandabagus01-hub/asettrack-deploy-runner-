@@ -56,6 +56,8 @@ jobs:
         run: python3 devstudio/scripts/test_source_intake_ledger.py
       - name: Test offline source bundle verifier and bounded extraction
         run: python3 -m unittest devstudio/scripts/test_source_bundle_verifier.py
+      - name: Test ATB1 encrypted source bundle compatibility and tamper rejection
+        run: node --test devstudio/scripts/test_source_bundle_crypto.mjs
       - name: Test one-time OIDC-bound source access ticket ledger
         run: python3 devstudio/scripts/test_source_access_tickets.py
       - name: Test disabled source verification workflow security

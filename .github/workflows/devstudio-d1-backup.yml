@@ -79,6 +79,15 @@ jobs:
           npx --yes wrangler@4.173.1 d1 export palapa-devstudio-meta --remote --config "$config" --output "$output"
           test -s "$output" || { echo "::error::D1 export is empty."; exit 1; }
           grep -q 'CREATE TABLE' "$output" || { echo "::error::D1 export lacks schema statements."; exit 1; }
+          # Restore the export into an isolated local SQLite database before publishing it.
+          command -v sqlite3 >/dev/null || { echo "::error::sqlite3 is unavailable; restoreability was not tested."; exit 1; }
+          restore_db="$RUNNER_TEMP/devstudio-d1-restore-check.sqlite"
+          sqlite3 "$restore_db" < "$output"
+          integrity="$(sqlite3 "$restore_db" 'PRAGMA integrity_check;')"
+          test "$integrity" = "ok" || { echo "::error::D1 SQL export failed SQLite integrity_check: $integrity"; exit 1; }
+          foreign_keys="$(sqlite3 "$restore_db" 'PRAGMA foreign_key_check;')"
+          test -z "$foreign_keys" || { echo "::error::D1 SQL export has foreign-key violations after restore."; exit 1; }
+          echo "Restoreability check: PASS (isolated SQLite import, integrity_check=ok, no foreign-key violations)."
           sha="$(sha256sum "$output" | awk '{print $1}')"
           bytes="$(wc -c < "$output" | tr -d ' ')"
           echo "D1 export created; bytes=$bytes sha256=$sha"
@@ -100,4 +109,4 @@ jobs:
           name: palapa-devstudio-meta-pre-migration-sql
           path: palapa-devstudio-meta-pre-migration.sql
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7

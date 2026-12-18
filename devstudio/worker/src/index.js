@@ -260,12 +260,51 @@ async function handleLogout(request, config, session) {
   return json({ logged_out: true }, 200, { "set-cookie": clearCookie() });
 }
 
+async function handleWorkspaceDiagnostic(request, session, env) {
+  if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+  if (session.role !== "admin") return forbidden();
+  const configuration = {
+    workspaceReadApiEnabled: env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED === "true",
+    projectReadApiEnabled: env.DEVSTUDIO_PROJECT_READ_API_ENABLED === "true",
+    globalApiEnabled: env.DEVSTUDIO_API_ENABLED === "true",
+    databaseBound: Boolean(env.DB),
+    rateLimiterBound: Boolean(env.API_RATE_LIMITER)
+  };
+  const checks = { configuration: configuration.workspaceReadApiEnabled || configuration.projectReadApiEnabled || configuration.globalApiEnabled,
+    database: "not_checked", rateLimiter: "not_checked" };
+  if (env.API_RATE_LIMITER) {
+    try {
+      const ip = request.headers.get("cf-connecting-ip");
+      if (!ip || ip.length > 64) throw new Error("client_ip_unavailable");
+      const result = await env.API_RATE_LIMITER.limit({ key: "workspace-diagnostic:" + session.uid + ":" + ip });
+      checks.rateLimiter = result?.success === true ? "ok" : result?.success === false ? "limited" : "unavailable";
+    } catch { checks.rateLimiter = "error"; }
+  }
+  if (env.DB) {
+    try {
+      const result = await env.DB.prepare("SELECT 1 AS ready").first();
+      checks.database = result?.ready === 1 ? "ok" : "unexpected_result";
+    } catch (error) {
+      checks.database = "error";
+      console.error("[DevStudio workspace diagnostic]", JSON.stringify({
+        stage: "database_probe",
+        errorName: typeof error?.name === "string" ? error.name.slice(0, 40) : "Error",
+        errorCode: typeof error?.message === "string" && /^[a-zA-Z0-9_:-]{1,100}$/.test(error.message)
+          ? error.message : "unclassified_error"
+      }));
+    }
+  }
+  return json({ diagnostic: "workspace_metadata", configuration, checks });
+}
+
 async function listAuthorizedProjects(request, session, env) {
   // Fail closed, but record only configuration presence (never values or user data).
   if ((env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED !== "true" && env.DEVSTUDIO_PROJECT_READ_API_ENABLED !== "true" && env.DEVSTUDIO_API_ENABLED !== "true") || !env.DB || !env.API_RATE_LIMITER) {
     console.error("[DevStudio projects diagnostic]", JSON.stringify({
       stage: "configuration_guard",
+      workspaceReadApiEnabled: env.DEVSTUDIO_WORKSPACE_READ_API_ENABLED === "true",
       projectReadApiEnabled: env.DEVSTUDIO_PROJECT_READ_API_ENABLED === "true",
+      globalApiEnabled: env.DEVSTUDIO_API_ENABLED === "true",
       databaseBound: Boolean(env.DB),
       rateLimiterBound: Boolean(env.API_RATE_LIMITER)
     }));
@@ -771,6 +810,8 @@ export default {
         csrf_token: session.csrf, expires_at: session.exp });
     if (url.pathname === "/api/v1/admin/d1-readonly-audit")
       return handleD1ReadonlyAudit({ request, env, session });
+    if (url.pathname === "/api/v1/admin/workspace-diagnostic")
+      return handleWorkspaceDiagnostic(request, session, env);
     if (url.pathname === "/api/v1/security/status") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
       return getSecurityPosture(request, session, env);

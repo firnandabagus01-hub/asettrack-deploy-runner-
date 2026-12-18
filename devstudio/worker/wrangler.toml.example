@@ -12,6 +12,8 @@ not_found_handling = "single-page-application"
 
 [vars]
 APP_ENV = "development"
+DEVSTUDIO_API_ENABLED = "false"
+SOURCE_VAULT_REGISTRATION_ENABLED = "false"
 VAULT_RECONCILIATION_ENABLED = "false"
 # Exact dedicated workers.dev origin only. Never use an AsetTrack production origin.
 APP_ORIGIN = "https://palapa-devstudio-api.<account-subdomain>.workers.dev"

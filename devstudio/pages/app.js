@@ -175,6 +175,27 @@ function renderWorkspaceFailure(error){
   for(const view of ["dashboard","android","website","build","code","generator","staging","backup","activity","release"]){
     const panel=workspacePanel(view,"Koneksi metadata belum aktif",message);
     if(panel)panel.dataset.state="locked";
+    if(view==="backup" && panel){
+      const actions=element("div","backup-actions");
+      const refresh=element("button","button-secondary","Muat ulang status");
+      refresh.type="button";
+      refresh.addEventListener("click",async()=>{
+        refresh.disabled=true;refresh.textContent="Memuat…";
+        try{await loadWorkspaceData()}finally{refresh.disabled=false;refresh.textContent="Muat ulang status"}
+      });
+      actions.append(refresh);
+      if(session?.role==="admin"){
+        const snapshot=element("a","button-secondary","Unduh snapshot terenkripsi");
+        snapshot.href="/api/v1/admin/source-vault/download";
+        snapshot.download="CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
+        snapshot.rel="noreferrer";
+        actions.append(snapshot);
+      }
+      panel.append(actions);
+      if(session?.role==="admin"){
+        panel.append(element("p","live-empty","Pendaftaran revisi B2 dan permintaan restore memerlukan koneksi metadata aktif. Saat API terkunci, tidak ada penulisan manifest, revisi, atau pemulihan file."));
+      }
+    }
   }
 }
 function dateLabel(value){if(!value)return "Waktu belum tersedia";const date=new Date(value);return Number.isNaN(date.getTime())?String(value):new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short"}).format(date)}

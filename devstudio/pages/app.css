@@ -95,7 +95,7 @@ button:focus-visible,a:focus-visible{outline-offset:4px}
 .plain-guide-columns{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(200px,.8fr);gap:10px}
 .plain-guide-block{background:var(--surface-soft,#f7f9f7);border:1px solid var(--line,#e4ebe5);border-radius:10px;padding:12px;min-width:0}
 .plain-guide-block h3{font-size:11px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted,#607168);margin:0 0 7px}
-.plain-guide-steps{margin:0;padding-left:19px;color:var(--text,#405448);font-size:12px;line-height:1.55}
+.plain-guide-steps{margin:0;padding-left:19px;color:#405448;font-size:12px;line-height:1.55}.plain-guide-steps li{color:#405448}
 .plain-guide-steps li{padding:1px 0 3px}
 .plain-guide-block p{margin:0;color:var(--muted,#58685e);font-size:12px;line-height:1.6}
 .backup-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:14px 0 18px;padding:12px;border:1px solid var(--line,#e2e9e3);border-radius:12px;background:var(--surface-soft,#f8faf8)}

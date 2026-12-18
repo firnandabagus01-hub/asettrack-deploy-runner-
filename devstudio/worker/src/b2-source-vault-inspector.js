@@ -55,8 +55,8 @@ function objectName(value) {
   return value;
 }
 /**
- * Scoped inspector. It only exposes list/read operations and never calls B2 write/delete APIs.
- * The supplied B2 key may have writeFiles permission; bucket and prefix scope are verified.
+ * Scoped inspector. It only accepts a key with exactly listFiles and readFiles.
+ * Write/delete-capable keys are rejected before any source-vault operation.
  */
 export async function createB2SourceVaultInspector({
   applicationKeyId, applicationKey, expectedBucketId, expectedBucketName,
@@ -78,12 +78,8 @@ export async function createB2SourceVaultInspector({
   const capabilities = allowed?.capabilities;
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
-      !Array.isArray(capabilities) ||
+      !Array.isArray(capabilities) || capabilities.length !== 2 ||
       !capabilities.includes("listFiles") || !capabilities.includes("readFiles") ||
-      capabilities.some(capability => !["listFiles", "readFiles", "writeFiles", "deleteFiles"].includes(capability)) ||
-      // Backblaze may bundle deleteFiles into the owner-created scoped key preset.
-      // This inspector accepts that known capability only because it never exposes or calls
-      // any delete/hide API; the exact bucket and devstudio/source/ prefix remain mandatory.
       !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId || allowed.buckets[0]?.name !== expectedBucketName ||
       allowed.namePrefix !== "devstudio/source/")

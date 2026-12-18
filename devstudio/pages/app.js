@@ -193,7 +193,16 @@ function renderWorkspaceFailure(error){
       }
       panel.append(actions);
       if(session?.role==="admin"){
-        panel.append(element("p","live-empty","Pendaftaran revisi B2 dan permintaan restore memerlukan koneksi metadata aktif. Saat API terkunci, tidak ada penulisan manifest, revisi, atau pemulihan file."));
+        panel.append(element("p","backup-lock-note","Pendaftaran revisi B2 dan pemulihan memerlukan koneksi metadata aktif. Source B2 tetap aman dan tidak disentuh selama API terkunci."));
+        const restoreForm=element("section","restore-request-form restore-locked");
+        restoreForm.append(element("h3","","Pemulihan source (Restore)"));
+        restoreForm.append(element("p","live-empty","Belum ada daftar revisi dari D1, sehingga target pemulihan belum dapat dipilih. Tidak ada file yang akan ditimpa."));
+        const revisionSelect=element("select","build-control");revisionSelect.disabled=true;
+        const placeholder=element("option","","Daftar revisi tersedia setelah metadata aktif");placeholder.value="";revisionSelect.append(placeholder);
+        const restoreButton=element("button","button-secondary","Ajukan permintaan restore");restoreButton.type="button";restoreButton.disabled=true;
+        restoreForm.append(revisionSelect,restoreButton);
+        restoreForm.append(element("p","restore-locked-hint","Terkunci · tombol akan aktif setelah koneksi metadata, daftar revisi, dan pemeriksaan izin tersedia."));
+        panel.append(restoreForm);
       }
     }
   }

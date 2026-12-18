@@ -102,3 +102,38 @@ test("reads a SHA-verified patch for an authorized project member", async () => 
   assert.equal(body.patch.files[0].content, "new source");
   assert.equal(body.files[0].before_sha256, "a".repeat(64));
 });
+
+test("creates a new generated documentation file as an immutable draft", async () => {
+  const env = environment();
+  let storedPatch = null;
+  const response = await handleCodeChangeRequest({
+    request: request("/api/v1/projects/asettrack-website/code-changes", {
+      base_revision_id: "rev-1",
+      files: [{
+        path: "WEBSITE/02_WORKING/docs/generated/README-20261218T000000Z.md",
+        operation: "create",
+        before_sha256: null,
+        content: "# AsetTrack Website\\n\\nGenerated documentation draft.\\n"
+      }]
+    }),
+    env, session,
+    vaultFactory: async () => ({
+      putImmutable: async input => {
+        storedPatch = JSON.parse(new TextDecoder().decode(input.bytes));
+        return {
+          objectName: "devstudio/workspace/patches/generated-doc.json",
+          storedBytes: input.bytes.byteLength,
+          sha256: input.expectedSha256,
+          readbackVerified: true
+        };
+      }
+    })
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.change.status, "draft");
+  assert.equal(body.change.readback_verified, true);
+  assert.equal(storedPatch.files[0].operation, "create");
+  assert.equal(storedPatch.files[0].content, "# AsetTrack Website\\n\\nGenerated documentation draft.\\n");
+  assert.equal(env.statements.length, 2);
+});

@@ -59,10 +59,10 @@ test("scoped inspector fully reads and hashes immutable B2 objects using only li
   assert.equal(reads[1].headers.range, undefined);
 });
 
-test("scoped inspector accepts least-privilege read-only keys and optional writeFiles without delete", async () => {
+test("scoped inspector accepts only the exact least-privilege list/read capability set", async () => {
   for (const capabilities of [
     ["listFiles", "readFiles"],
-    ["listFiles", "readFiles", "writeFiles"]
+    ["readFiles", "listFiles"]
   ]) {
     const p = provider(capabilities);
     const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
@@ -70,23 +70,19 @@ test("scoped inspector accepts least-privilege read-only keys and optional write
   }
 });
 
-test("scoped inspector tolerates the provider-bundled deleteFiles capability but rejects unrelated capabilities", async () => {
+test("scoped inspector rejects every write, delete, missing, or unrelated capability", async () => {
   for (const capabilities of [
+    ["listFiles", "readFiles", "writeFiles"],
+    ["listFiles", "readFiles", "deleteFiles"],
     ["listFiles", "readFiles", "writeFiles", "deleteFiles"],
-    ["listFiles", "readFiles", "writeFiles", "writeBuckets"],
+    ["listFiles", "readFiles", "writeBuckets"],
     ["readFiles", "writeFiles"],
-    ["listFiles"]
+    ["listFiles"],
+    ["listFiles", "readFiles", "readBuckets"]
   ]) {
     const p = provider(capabilities);
-    if (capabilities.includes("listFiles") && capabilities.includes("readFiles") &&
-        capabilities.every(capability => ["listFiles", "readFiles", "writeFiles", "deleteFiles"].includes(capability))) {
-      const inspector = await createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl });
-      assert.deepEqual(inspector.capabilities, ["listFiles", "readFiles"]);
-      assert.equal("delete" in inspector, false);
-    } else {
-      await assert.rejects(() => createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl }),
-        /b2_inspector_key_scope_or_capabilities_rejected/);
-    }
+    await assert.rejects(() => createB2SourceVaultInspector({ ...config, fetchImpl: p.fetchImpl }),
+      /b2_inspector_key_scope_or_capabilities_rejected/);
   }
 });
 

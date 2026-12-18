@@ -493,7 +493,7 @@ function renderWorkspaceData(){
 
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
 
-  const codePanel=workspacePanel("code","Editor, patch, dan review Code Studio","Source asli B2 tetap immutable. Perubahan dikirim sebagai patch baru di prefix workspace dan menunggu review independen.");
+  const codePanel=workspacePanel("code","Editor, patch, dan review Code Studio","Source asli B2 tetap immutable. Pemilik DevStudio dapat memutuskan patch miliknya sendiri; keputusan tetap tercatat dalam audit.");
   addProjectControls(codePanel);
   const revisionRows=filterRows(allRevisions).map(revision=>({title:revision.project_name+" · Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"BUILD VERIFIED":revision.source_validated===true?"B2 SOURCE VALIDATED · BUILD LOCKED":"BELUM DIVERIFIKASI")+" · Source SHA-256: "+revision.source_sha256+" · Manifest: "+revision.manifest_sha256+" · "+dateLabel(revision.created_at)}));
   const changeRows=filterRows(allChanges).map(change=>({title:change.project_name+" · Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
@@ -533,7 +533,7 @@ function renderWorkspaceData(){
           }
           detail.append(fileCard);
         }
-        if(change.requested_by!==session?.uid && ["admin","reviewer"].includes(session?.role)){
+        if((change.requested_by!==session?.uid || session?.is_owner===true) && ["admin","reviewer"].includes(session?.role)){
           const reason=element("textarea","build-control");reason.rows=3;reason.maxLength=1000;reason.placeholder="Alasan keputusan review (wajib)…";
           const actions=element("div","live-controls");
           for(const [decision,label] of [["approved","Setujui patch"],["rejected","Tolak patch"]]){
@@ -547,7 +547,7 @@ function renderWorkspaceData(){
             actions.append(button);
           }
           detail.append(reason,actions);
-        }else detail.append(element("p","live-empty","Keputusan hanya dapat diberikan reviewer independen; pemohon tidak dapat menyetujui patch sendiri."));
+        }else detail.append(element("p","live-empty",session?.is_owner===true?"Akun pemilik memiliki hak keputusan review untuk patch ini.":"Keputusan patch sendiri hanya tersedia bagi pemilik DevStudio yang terverifikasi."));
       }catch(error){detail.append(element("p","live-empty","Patch belum dapat dibaca: "+apiFailureMessage(error)))}
       finally{inspect.disabled=false;inspect.textContent="Muat ulang patch"}
     });

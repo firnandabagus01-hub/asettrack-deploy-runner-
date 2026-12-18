@@ -9,6 +9,7 @@ async function loadSession(){try{const response=await fetch("/whoami",{credentia
 async function logout(){const button=$("logout");if(!session)return location.replace("/login");button.disabled=true;try{const response=await fetch("/logout",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"x-csrf-token":session.csrf_token}});if(!response.ok)throw Error("LOGOUT_FAILED");clearTimeout(expiry);session=null;location.replace("/login")}catch{button.disabled=false;toast("Tidak dapat mengakhiri sesi. Periksa koneksi lalu coba kembali.")}}
 
 const workspaceState={projects:[],loadedProjects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),codeChanges:new Map(),restoreRequests:new Map(),selectedProject:"all",api:"pending"};
+let sourceRegistrationStatus="Belum dijalankan. Source utama tetap read-only; proses ini hanya menulis manifest immutable dan metadata revisi ke prefix workspace.";
 function element(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=String(text);return node}
 function sourceProjectForPath(path){
   const android=/^ANDROID\//i.test(String(path));
@@ -641,17 +642,19 @@ function renderWorkspaceData(){
   }
   if(session?.role==="admin"){
     const registerButton=element("button","button-primary","Validasi & daftarkan revisi awal dari B2");
-    const registerStatus=element("pre","live-empty","Belum dijalankan. Source utama tetap read-only; proses ini hanya menulis manifest immutable dan metadata revisi ke prefix workspace.");
+    const registerStatus=element("pre","live-empty",sourceRegistrationStatus);
     registerButton.type="button";
     registerButton.addEventListener("click",async()=>{
       registerButton.disabled=true;registerButton.textContent="Memvalidasi dan mendaftarkan…";
-      registerStatus.textContent="Membaca bundle B2, memeriksa ZIP, lalu menyimpan manifest immutable untuk Android dan Website…";
+      sourceRegistrationStatus="Membaca bundle B2, memeriksa ZIP, lalu menyimpan manifest immutable untuk Android dan Website…";
+      registerStatus.textContent=sourceRegistrationStatus;
       try{
         const result=await apiPost("/api/v1/admin/source-vault/register-revisions",{confirm:"REGISTER_B2_SOURCE_REVISIONS"});
-        registerStatus.textContent=JSON.stringify(result,null,2);
+        sourceRegistrationStatus=JSON.stringify(result,null,2);
+        registerStatus.textContent=sourceRegistrationStatus;
         toast("Revisi source B2 terdaftar. Build tetap terkunci sampai runner verifier lulus.");
         await loadWorkspaceData();
-      }catch(error){registerStatus.textContent="Registrasi gagal: "+apiFailureMessage(error)+" ("+String(error.message||"unknown")+")"}
+      }catch(error){sourceRegistrationStatus="Registrasi gagal: "+apiFailureMessage(error)+" ("+String(error.message||"unknown")+")";registerStatus.textContent=sourceRegistrationStatus}
       finally{registerButton.disabled=false;registerButton.textContent="Ulangi registrasi source B2"}
     });
     backup.append(registerButton,registerStatus);

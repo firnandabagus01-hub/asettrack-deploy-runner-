@@ -63,6 +63,7 @@ test("scoped inspector accepts the explicit read-only capability allow-list", as
   for (const capabilities of [
     ["listFiles", "readFiles"],
     ["readFiles", "listFiles"],
+    ["listBuckets", "readBuckets", "listFiles", "readFiles"],
     ["listFiles", "readFiles", "readBucketEncryption", "readBucketLifecycle",
       "readBucketReplication", "readBucketNotifications", "readBucketLogging",
       "readBucketAccess", "readFileRetentions", "readFileLegalHolds"]

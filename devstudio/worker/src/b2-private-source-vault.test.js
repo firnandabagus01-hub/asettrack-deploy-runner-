@@ -208,3 +208,36 @@ test("rejects source inspection limits outside strict bounds", async () => {
   await assert.rejects(vault.inspectPrefix({ maximumObjects: 11 }), /b2_source_inspection_limits_rejected/);
 });
 
+
+
+test("accepts the dedicated artifact prefix only when the B2 key is scoped to it", async () => {
+  let listRequest = null;
+  const vault = await createB2PrivateSourceVault({
+    applicationKeyId: "artifact-key-id",
+    applicationKey: "artifact-key",
+    expectedBucketId: bucketId,
+    expectedBucketName: bucketName,
+    requiredNamePrefix: "devstudio/artifacts/",
+    fetchImpl: async (input, init = {}) => {
+      const url = String(input);
+      if (url.includes("b2_authorize_account")) return authResponse(
+        ["listFiles", "readFiles", "writeFiles"], "devstudio/artifacts/"
+      );
+      if (url.includes("b2_list_file_names")) {
+        listRequest = JSON.parse(init.body);
+        return new Response(JSON.stringify({ files: [] }), {
+          status: 200, headers: { "content-type": "application/json" }
+        });
+      }
+      throw new Error("artifact_prefix_probe_must_not_read_or_mutate_objects");
+    }
+  });
+
+  assert.deepEqual(vault.capabilities, ["listFiles", "readFiles", "writeFiles"]);
+  assert.deepEqual(await vault.probe(), { connected: true, prefixScoped: true });
+  assert.deepEqual(listRequest, {
+    bucketId, prefix: "devstudio/artifacts/", maxFileCount: 1
+  });
+  assert.equal("delete" in vault, false);
+  assert.equal("deleteFile" in vault, false);
+});

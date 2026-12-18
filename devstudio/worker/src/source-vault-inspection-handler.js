@@ -42,6 +42,7 @@ export async function handleSourceVaultInspection({ request, env, session }) {
 
   const ip = request.headers.get("cf-connecting-ip");
   if (!ip || ip.length > 64) return json(503, { error: "service_unavailable" });
+  let diagnosticStage = "rate_limit";
   try {
     const [uidLimit, ipLimit] = await Promise.all([
       env.API_RATE_LIMITER.limit({ key: "source-vault-inspect:uid:" + session.uid }),
@@ -52,12 +53,14 @@ export async function handleSourceVaultInspection({ request, env, session }) {
     if (!uidLimit?.success || !ipLimit?.success)
       return json(503, { error: "service_unavailable" });
 
+    diagnosticStage = "b2_authorize_and_scope";
     const inspector = await createB2SourceVaultInspector({
       applicationKeyId: env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID,
       applicationKey: env.B2_SOURCE_INSPECTION_APPLICATION_KEY,
       expectedBucketId: env.B2_SOURCE_EXPECTED_BUCKET_ID,
       expectedBucketName: env.B2_SOURCE_EXPECTED_BUCKET_NAME
     });
+    diagnosticStage = "b2_list_and_verify_objects";
     const result = await inspector.inspectPrefix({
       maximumObjects: MAX_OBJECTS,
       maximumTotalBytes: MAX_TOTAL_BYTES
@@ -70,7 +73,18 @@ export async function handleSourceVaultInspection({ request, env, session }) {
       totalBytes: result.totalBytes,
       objects: result.objects
     });
-  } catch {
-    return json(503, { error: "source_vault_inspection_failed" });
+  } catch (error) {
+    const errorCode = typeof error?.message === "string" &&
+      /^b2_inspector_[a-z0-9_]{1,80}$/.test(error.message)
+      ? error.message : "provider_or_runtime_error";
+    console.error("[DevStudio B2 inspector diagnostic]", JSON.stringify({
+      stage: diagnosticStage,
+      errorCode,
+      errorType: typeof error?.name === "string" ? error.name.slice(0, 48) : "Error"
+    }));
+    return json(503, {
+      error: "source_vault_inspection_failed",
+      diagnostic: { stage: diagnosticStage, code: errorCode }
+    });
   }
 }

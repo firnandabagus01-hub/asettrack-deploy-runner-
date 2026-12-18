@@ -87,10 +87,20 @@ export async function createB2SourceVaultInspector({
     "readBucketReplication", "readBucketNotifications", "readBucketLogging",
     "readBucketAccess", "readFileRetentions", "readFileLegalHolds"
   ]);
-  if (!Array.isArray(capabilities) ||
-      !capabilities.includes("listFiles") || !capabilities.includes("readFiles") ||
-      capabilities.some(capability => !readOnlyCapabilities.has(capability)))
-    throw new Error("b2_inspector_capabilities_rejected");
+  if (!Array.isArray(capabilities))
+    throw new Error("b2_inspector_capabilities_not_array");
+  if (!capabilities.includes("listFiles"))
+    throw new Error("b2_inspector_missing_listfiles");
+  if (!capabilities.includes("readFiles"))
+    throw new Error("b2_inspector_missing_readfiles");
+  const unsupported = [...new Set(capabilities.filter(capability =>
+    typeof capability !== "string" || !readOnlyCapabilities.has(capability)
+  ).map(capability => typeof capability === "string" && /^[A-Za-z][A-Za-z0-9]{0,48}$/.test(capability)
+    ? capability.toLowerCase() : "malformed"))].sort();
+  if (unsupported.length) {
+    const safeName = unsupported[0].replace(/[^a-z0-9]/g, "").slice(0, 40) || "unknown";
+    throw new Error("b2_inspector_unsupported_capability_" + safeName);
+  }
   if (!Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId || allowed.buckets[0]?.name !== expectedBucketName)
     throw new Error("b2_inspector_bucket_scope_rejected");
@@ -140,8 +150,6 @@ export async function createB2SourceVaultInspector({
             head.headers?.get?.("x-bz-file-id") !== file.fileId ||
             (sha1 !== "none" && !/^[a-f0-9]{40}$/i.test(sha1)))
           throw new Error("b2_inspector_provider_metadata_rejected");
-        // Download the exact immutable file ID in full, under the already-checked
-        // per-object and aggregate byte bounds. This is read-only and never returns bytes.
         const response = await fetchImpl(url.toString(), {
           method: "GET", headers: { authorization: token },
           signal: AbortSignal.timeout(timeoutMs)

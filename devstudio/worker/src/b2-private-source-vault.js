@@ -95,12 +95,8 @@ export async function createB2PrivateSourceVault({
   const capabilities = allowed?.capabilities;
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
-      !Array.isArray(capabilities) ||
+      !Array.isArray(capabilities) || capabilities.length !== 3 ||
       !["listFiles", "readFiles", "writeFiles"].every(capability => capabilities.includes(capability)) ||
-      // Existing owner-managed key also carries deleteFiles. The adapter deliberately
-      // tolerates that known capability for compatibility, but never exposes or calls
-      // a delete operation. This is not equivalent to a least-privilege B2 key.
-      capabilities.some(capability => !["listFiles", "readFiles", "writeFiles", "deleteFiles"].includes(capability)) ||
       !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId ||
       allowed.buckets[0]?.name !== expectedBucketName ||

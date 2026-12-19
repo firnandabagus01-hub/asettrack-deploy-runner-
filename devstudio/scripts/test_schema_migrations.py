@@ -161,7 +161,6 @@ def main():
                 manifest_object_key,manifest_sha256,repository_id,owner_id,workflow_sha,
                 workflow_ref,environment,run_id,run_attempt,expires_at)
                VALUES(?,?,'verify-download',?,?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,'2099-12-31T23:59:59.000Z')""",
-                      'refs/heads/main','staging',?,1,'2099-12-31T23:59:59.000Z')""",
             ("ticket-" + revision_id, "d" * 64, "registration-" + revision_id,
              project_id, revision_id, target, "devstudio/source/bundle.enc", "c" * 64,
              1024, "a" * 64, 2048, "devstudio/workspace/manifests/" + revision_id + ".json",
@@ -175,7 +174,6 @@ def main():
                 manifest_object_key,manifest_sha256,repository_id,owner_id,workflow_sha,
                 workflow_ref,environment,run_id,run_attempt,expires_at)
                VALUES(?,?,'verify-download',?,?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,'2099-12-31T23:59:59.000Z')""",
-                      'refs/heads/main','staging',?,1,'2099-12-31T23:59:59.000Z')""",
             ("bad-ticket-" + revision_id, "f" * 64, "registration-" + revision_id,
              project_id, revision_id, target, "devstudio/source/other.enc", "c" * 64,
              1024, "a" * 64, 2048, "devstudio/workspace/manifests/" + revision_id + ".json",

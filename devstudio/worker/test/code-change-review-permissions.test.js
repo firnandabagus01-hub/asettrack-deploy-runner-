@@ -34,7 +34,8 @@ function makeRequest() {
     headers: {
       origin: "https://devstudio.example",
       "content-type": "application/json",
-      "x-csrf-token": "csrf-token"
+      "x-csrf-token": "csrf-token",
+      "cf-connecting-ip": "203.0.113.10"
     },
     body: JSON.stringify({ decision: "rejected", reason: "Perlu perbaikan." })
   });

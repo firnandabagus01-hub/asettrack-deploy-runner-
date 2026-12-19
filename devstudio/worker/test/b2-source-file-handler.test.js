@@ -106,6 +106,25 @@ test("per-file reader fails closed on missing path and corrupted file checksum",
   assert.equal(response.status, 422);
   assert.deepEqual(await response.json(), { error: "source_file_integrity_failed" });
 });
+test("operator with project membership can read B2 source as granted by source.read capability", async () => {
+  const zip = makeZip("ANDROID/README.md", "operator-readable source");
+  const archiveSha = await digest(zip);
+  const DB = { prepare(sql) { return { bind() { return this; }, async first() {
+    if (sql.includes("SELECT p.project_id,p.slug")) return { project_id: "project-android", slug: "asettrack-android" };
+    return { container_object_key: "devstudio/source/base.enc",
+      container_sha256: "0".repeat(64), container_bytes: 7731064, archive_sha256: archiveSha };
+  }}; }};
+  const response = await handleB2SourceFile({
+    request: request("ANDROID/README.md", "asettrack-android", "registered-1"),
+    env: env({ DB }), session: { ...SESSION, role: "operator" }, ...dependencies(zip),
+    loadDeltaChain: async () => []
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.content, "operator-readable source");
+  assert.equal(body.revisionId, "registered-1");
+});
+
 test("serves the selected revision with approved immutable patch overlays", async () => {
   const zip = makeZip("ANDROID/README.md", "base content");
   const archiveSha = await digest(zip);

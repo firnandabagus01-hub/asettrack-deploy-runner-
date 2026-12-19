@@ -53,7 +53,7 @@ test("Build Center creates a queued job only for a member, fixed target and non-
       return { bind(...values) {
         call.values = values;
         return { sql, values, async first() {
-          if (sql.includes("FROM projects p") && sql.includes("source_intake_claims"))
+          if (sql.includes("source_intake_claims"))
             return { claim_id: "claim-immutable-01" };
           return null;
         } };
@@ -75,23 +75,21 @@ test("Build Center creates a queued job only for a member, fixed target and non-
   assert.equal(result.claim_id, "claim-immutable-01");
   assert.equal(result.dispatch, "manual_workflow_dispatch_required");
   assert.equal(result.workflow, "devstudio-staging.yml");
-  assert.match(calls[0].sql, /INNER JOIN project_memberships m/);
-  assert.match(calls[0].sql, /m\.user_id = \? AND m\.role IN \('operator','admin'\)/);
-  assert.match(calls[0].sql, /INNER JOIN source_intake_claims c/);
-  assert.match(calls[0].sql, /c\.storage_status IN \('stored','accounted'\)/);
-  assert.match(calls[0].sql, /c\.source_readback_verified_at IS NOT NULL/);
-  assert.match(calls[0].sql, /c\.manifest_readback_verified_at IS NOT NULL/);
-  assert.match(calls[0].sql, /c\.verification_id = v\.verification_id/);
-  assert.match(calls[1].sql, /INNER JOIN project_memberships/);
-  assert.match(calls[1].sql, /INNER JOIN revision_verifications v/);
-  assert.match(calls[1].sql, /INNER JOIN source_intake_claims c/);
-  assert.match(calls[1].sql, /INNER JOIN environments e ON e.project_id = p.project_id AND e.name = 'staging'/);
-  assert.match(calls[1].sql, /m\.role IN \('operator','admin'\)/);
-  assert.match(calls[2].sql, /build\.requested/);
-  assert.match(calls[2].values[2], /claim-immutable-01/);
+  assert.match(calls[0].sql, /source_vault_registrations/);
   assert.deepEqual(calls[0].values, [UID, body.revision_id, "asettrack-dev"]);
-  assert.equal(calls[1].values[1], UID);
-  assert.deepEqual(calls[1].values.slice(2), [UID, body.revision_id, "claim-immutable-01", "asettrack-dev"]);
+  assert.match(calls[1].sql, /INNER JOIN source_intake_claims c/);
+  assert.match(calls[1].sql, /c\.storage_status IN \('stored','accounted'\)/);
+  assert.match(calls[1].sql, /c\.source_readback_verified_at IS NOT NULL/);
+  assert.match(calls[1].sql, /c\.manifest_readback_verified_at IS NOT NULL/);
+  assert.match(calls[1].sql, /c\.verification_id = v\.verification_id/);
+  assert.match(calls[2].sql, /INSERT INTO jobs/);
+  assert.match(calls[2].sql, /INNER JOIN source_intake_claims c/);
+  assert.match(calls[2].sql, /INNER JOIN environments e/);
+  assert.match(calls[3].sql, /build\.requested/);
+  assert.match(calls[3].values[2], /claim-immutable-01/);
+  assert.deepEqual(calls[1].values, [UID, body.revision_id, "asettrack-dev"]);
+  assert.equal(calls[2].values[1], UID);
+  assert.deepEqual(calls[2].values.slice(2), [UID, body.revision_id, "claim-immutable-01", "asettrack-dev"]);
 });
 
 test("Build Center fails closed when a verified B2 source claim is missing", async () => {

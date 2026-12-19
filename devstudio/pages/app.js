@@ -216,6 +216,18 @@ async function loadTeam(){
   }catch(error){root.replaceChildren(element("p","live-empty","Daftar akun belum dapat dimuat: "+String(error.message||"service_unavailable")))}
 }
 $("team-refresh")?.addEventListener("click",loadTeam);
+$("team-invite-create")?.addEventListener("click",async()=>{
+  const button=$("team-invite-create"),email=$("team-invite-email")?.value.trim().toLowerCase(),output=$("team-invite-result");
+  if(!email){if(output)output.textContent="Masukkan email teknisi.";return}
+  button.disabled=true;if(output)output.textContent="Membuat undangan aman…";
+  try{
+    const data=await apiPost("/api/v1/team/invites",{email,role:"technician"});
+    const link=location.origin+"/login?invite="+encodeURIComponent(data.invite.token);
+    if(output){output.replaceChildren(element("span","","Undangan siap. Kirim tautan ini hanya kepada pemilik email tujuan: "),element("a","","Buka tautan undangan"));const anchor=output.querySelector("a");anchor.href=link;anchor.target="_blank";anchor.rel="noopener noreferrer"}
+    toast("Undangan teknisi berhasil dibuat.");
+  }catch(error){if(output)output.textContent="Gagal membuat undangan: "+String(error.message||"request_failed")}
+  finally{button.disabled=false}
+});
 function renderWorkspaceFailure(error){
   workspaceState.api="locked";
   const message=apiFailureMessage(error);

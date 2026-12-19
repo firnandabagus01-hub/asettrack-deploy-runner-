@@ -148,21 +148,27 @@ test("reports an existing draft in a different project", async () => {
   assert.equal((await response.json()).error, "draft_project_mismatch");
 });
 
-test("reports a draft that is no longer in draft state", async () => {
+test("retries an already-submitted owned draft idempotently", async () => {
   const env = environment();
   const originalPrepare = env.DB.prepare.bind(env.DB);
+  let updates = 0;
   env.DB.prepare = sql => {
     const statement = originalPrepare(sql);
     if (sql.includes("SELECT c.project_id,c.requested_by,c.status,p.slug,m.role"))
       statement.first = async () => ({ project_id: "project-1", requested_by: "owner-uid", status: "submitted", slug: "asettrack-website", role: "admin" });
+    if (sql.includes("UPDATE code_change_requests SET status='submitted'"))
+      statement.run = async () => { updates++; return { meta: { changes: 1 } }; };
     return statement;
   };
   const response = await handleCodeChangeRequest({
     request: request("/api/v1/projects/asettrack-website/code-changes/change_12345678/submit", {}),
     env, session
   });
-  assert.equal(response.status, 409);
-  assert.deepEqual(await response.json(), { error: "draft_state_conflict", status: "submitted" });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    change: { change_id: "change_12345678", status: "submitted" }, idempotent: true
+  });
+  assert.equal(updates, 0, "retry must not mutate an already-submitted row");
 });
 
 

@@ -164,7 +164,8 @@ def main():
             ("ticket-" + revision_id, "d" * 64, "registration-" + revision_id,
              project_id, revision_id, target, "devstudio/source/bundle.enc", "c" * 64,
              1024, "a" * 64, 2048, "devstudio/workspace/manifests/" + revision_id + ".json",
-             "b" * 64, "1488826638", "352497178", "e" * 40, "100000000001"),
+             "b" * 64, "1488826638", "352497178", "e" * 40,
+             "100000000001" if target == "android-group" else "100000000002"),
         )
         rejected(
             db,
@@ -177,7 +178,8 @@ def main():
             ("bad-ticket-" + revision_id, "f" * 64, "registration-" + revision_id,
              project_id, revision_id, target, "devstudio/source/other.enc", "c" * 64,
              1024, "a" * 64, 2048, "devstudio/workspace/manifests/" + revision_id + ".json",
-             "b" * 64, "1488826638", "352497178", "e" * 40, "100000000002"),
+             "b" * 64, "1488826638", "352497178", "e" * 40,
+             "100000000003" if target == "android-group" else "100000000004"),
             "B2 ticket with a mismatched encrypted container object key",
         )
         db.execute(

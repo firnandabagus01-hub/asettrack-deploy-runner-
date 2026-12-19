@@ -106,9 +106,13 @@ test("B2 source tree overlays approved delta revisions for the selected project"
 });
 test("B2 source tree is admin-only and rate-limited", async () => {
   const denied = await handleB2SourceTree({
-    request: request(), env: env(), session: { ...SESSION, role: "operator" }
+    request: request(), env: env(), session: { ...SESSION, role: "viewer" }
   });
   assert.equal(denied.status, 403);
+  const technician = await handleB2SourceTree({
+    request: request(), env: env(), session: { ...SESSION, role: "operator" }
+  });
+  assert.equal(technician.status, 503, "technicians pass role authorization but missing B2 configuration remains fail-closed");
   const limited = await handleB2SourceTree({
     request: request(), env: env({ API_RATE_LIMITER: { limit: async () => ({ success: false }) } }),
     session: SESSION

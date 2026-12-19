@@ -67,7 +67,7 @@ test("B2 artifact vault rejects wrong prefix, delete-capable keys, and non-artif
   const vault=await createB2ArtifactVault({applicationKeyId:"k",applicationKey:"s",
     expectedBucketId:bucketId,expectedBucketName:bucketName,
     fetchImpl:async()=>Response.json(authPayload)});
-  await assert.rejects(()=>vault.putImmutable({jobId:"job-website-123",
+  await assert.rejects(()=>vault.putImmutable({projectId:"project-website",jobId:"job-website-123",runId:"100000000001",runAttempt:1,
     bytes:new Uint8Array([1]),expectedSha256:"a".repeat(64),contentType:"text/html"}),
     /b2_artifact_content_type_rejected/);
 });

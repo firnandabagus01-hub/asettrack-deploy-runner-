@@ -7,14 +7,17 @@ import sys
 path=Path(".github/workflows/devstudio-b2-website-staging.yml")
 text=path.read_text(encoding="utf-8")
 trigger=text.split("permissions:",1)[0]
-if "workflow_dispatch:" not in trigger:
-    raise SystemExit("FAIL: B2 Website staging must be manual-only")
-for forbidden in ("push:","pull_request:","schedule:","release:","workflow_run:"):
+if "workflow_dispatch:" not in trigger or "schedule:" not in trigger:
+    raise SystemExit("FAIL: B2 Website staging must support manual runs and scheduled queue polling")
+for forbidden in ("push:","pull_request:","release:","workflow_run:"):
     if forbidden in trigger:
         raise SystemExit("FAIL: automatic trigger forbidden: "+forbidden)
 
 required={
     "default-off repository gate":"if: vars.DEVSTUDIO_B2_WEBSITE_STAGING_ENABLED == 'true'",
+    "five-minute queue poll":"- cron: '*/5 * * * *'",
+    "fixed queue concurrency":"group: devstudio-b2-website-staging-queue",
+    "OIDC queue endpoint":"/internal/b2-revision-runner/next-job",
     "hosted ephemeral runner":"runs-on: ubuntu-24.04",
     "staging environment":"environment: staging",
     "read-only repository permission":"contents: read",
@@ -75,7 +78,8 @@ if text.index("npm run lint && npm test && npm run build") > text.index("/intern
 if text.index("/internal/b2-revision-runner/job-failure") > text.index("Delete all ephemeral"):
     raise SystemExit("FAIL: failure callback must precede cleanup")
 
-print("PASS: B2 Website staging is manual-only, default-off, OIDC-bound, and revision-pinned")
+print("PASS: B2 Website staging supports manual dispatch and authenticated five-minute queue polling")
+print("PASS: the runner uses a single concurrency lane and remains default-off")
 print("PASS: source is read from B2 and verified before isolated offline execution")
 print("PASS: no runner credentials or network are exposed to project code")
 print("PASS: artifacts require B2 upload and Worker-side SHA-256 read-back")

@@ -71,6 +71,7 @@ export async function handleTeamManagement({ request, env, session, pathname }) 
   const accountsPath = "/api/v1/team/accounts";
   const invitePath = "/api/v1/team/invites";
   if (pathname === accountsPath && request.method === "GET") {
+    if (!canManageTeam(session, env)) return forbidden();
     try {
       const rows = await env.DB.prepare(
         "SELECT user_id,email,display_name,status,role,permission_overrides_json,created_at,approved_at,last_login_at " +

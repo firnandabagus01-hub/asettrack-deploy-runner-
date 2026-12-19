@@ -34,7 +34,8 @@ function canManageTeam(session, env) {
     session.permissions?.includes("team.manage") === true;
 }
 function canInvite(session, env) {
-  return configuredOwner(session, env) || session.permissions?.includes("team.invite") === true;
+  return configuredOwner(session, env) || session.role === "admin" ||
+    session.permissions?.includes("team.invite") === true;
 }
 function effectivePermissions(account) {
   const defaults = account.role === "owner" ? [...CAPABILITIES] :

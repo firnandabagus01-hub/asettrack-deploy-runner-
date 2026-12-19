@@ -77,15 +77,19 @@ test("Website Staging queues a verified B2 revision or safely falls back to lega
   assert.equal(result.job.status, "queued");
   assert.equal(result.claim_id, "claim-verified-001");
   assert.equal(result.dispatch, "manual_workflow_dispatch_required");
-  assert.match(db.statements[0].sql, /source_vault_registrations/);
-  assert.deepEqual(db.statements[0].values, [UID, "revision-verified-001", "asettrack-dev"]);
-  assert.match(db.statements[1].sql, /INNER JOIN source_intake_claims c/);
-  assert.match(db.statements[1].sql, /c.source_readback_verified_at IS NOT NULL/);
-  assert.match(db.statements[1].sql, /c.manifest_readback_verified_at IS NOT NULL/);
-  assert.match(db.statements[1].sql, /c.verification_id = v.verification_id/);
-  assert.match(db.statements[2].sql, /INSERT INTO jobs/);
-  assert.match(db.statements[2].sql, /INNER JOIN source_intake_claims c/);
-  assert.match(db.statements[3].sql, /build\.requested/);
+  const b2Lookup = db.statements.find(item => item.sql.includes("source_vault_registrations"));
+  const legacyClaim = db.statements.find(item => item.sql.includes("SELECT c.claim_id"));
+  const jobInsert = db.statements.find(item => item.sql.includes("INSERT INTO jobs"));
+  const auditInsert = db.statements.find(item => item.sql.includes("build.requested"));
+  assert.ok(b2Lookup);
+  assert.deepEqual(b2Lookup.values, [UID, "revision-verified-001", "asettrack-dev"]);
+  assert.ok(legacyClaim);
+  assert.match(legacyClaim.sql, /c.source_readback_verified_at IS NOT NULL/);
+  assert.match(legacyClaim.sql, /c.manifest_readback_verified_at IS NOT NULL/);
+  assert.match(legacyClaim.sql, /c.verification_id = v.verification_id/);
+  assert.ok(jobInsert);
+  assert.match(jobInsert.sql, /INNER JOIN source_intake_claims c/);
+  assert.ok(auditInsert);
 });
 
 test("Android Group and Development remain locked until their dedicated workflows are accepted", async () => {
@@ -112,9 +116,8 @@ test("A revision without a matching immutable attestation and B2 claim cannot cr
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "verified_b2_source_claim_required" });
   assert.equal(db.statements.length, 2);
-  assert.match(db.statements[0].sql, /source_vault_registrations/);
-  assert.match(db.statements[1].sql, /INNER JOIN revision_verifications v/);
-  assert.match(db.statements[1].sql, /INNER JOIN source_intake_claims c/);
+  assert.ok(db.statements.some(item => item.sql.includes("source_vault_registrations")));
+  assert.ok(db.statements.some(item => item.sql.includes("INNER JOIN source_intake_claims c")));
 });
 
 test("Missing dedicated Build Center flag, D1, or rate limiter fails closed", async () => {

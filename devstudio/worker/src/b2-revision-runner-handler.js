@@ -211,8 +211,8 @@ export async function handleB2RevisionRunnerRequest({
     return unavailable();
   if (url.pathname === BUILD_ARTIFACT_PATH &&
       (env.B2_ARTIFACT_UPLOAD_ENABLED !== "true" ||
-       typeof env.B2_WORKSPACE_KEY_ID !== "string" || !env.B2_WORKSPACE_KEY_ID ||
-       typeof env.B2_WORKSPACE_APPLICATION_KEY !== "string" || !env.B2_WORKSPACE_APPLICATION_KEY))
+       typeof env.B2_ARTIFACT_APPLICATION_KEY_ID !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY_ID ||
+       typeof env.B2_ARTIFACT_APPLICATION_KEY !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY))
     return unavailable();
 
   if (url.pathname === NEXT_JOB_PATH) {
@@ -433,16 +433,16 @@ export async function handleB2RevisionRunnerRequest({
       if (consumed?.success===false || Number(consumed?.meta?.changes)!==1)
         return reject("b2_artifact_ticket_already_consumed",409);
       const vault=await artifactVaultFactory({
-        applicationKeyId:env.B2_WORKSPACE_KEY_ID,
-        applicationKey:env.B2_WORKSPACE_APPLICATION_KEY,
-        expectedBucketId:env.B2_SOURCE_EXPECTED_BUCKET_ID,
-        expectedBucketName:env.B2_SOURCE_EXPECTED_BUCKET_NAME
+        applicationKeyId:env.B2_ARTIFACT_APPLICATION_KEY_ID,
+        applicationKey:env.B2_ARTIFACT_APPLICATION_KEY,
+        expectedBucketId:env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
+        expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
       });
-      const receipt=await vault.putImmutable({jobId:row.job_id,bytes,
-        expectedSha256:sourceSha,contentType});
+      const receipt=await vault.putImmutable({projectId:row.project_id,jobId:row.job_id,runId:claims.runId,
+        runAttempt:Number(claims.runAttempt),bytes,expectedSha256:sourceSha,contentType});
       if (receipt?.readbackVerified!==true || receipt.immutable!==true ||
           receipt.sha256!==sourceSha || receipt.storedBytes!==bytes.byteLength ||
-          !receipt.objectName?.startsWith("devstudio/workspace/artifacts/"))
+          !receipt.objectName?.startsWith("devstudio/artifacts/"))
         return reject("b2_artifact_readback_not_verified",503);
       const artifactId=crypto.randomUUID();
       const verifiedAt=new Date().toISOString();

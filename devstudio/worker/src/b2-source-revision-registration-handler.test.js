@@ -80,8 +80,8 @@ test("registers separate B2-validated Website and Android baselines without buil
   assert.equal(body.build_eligible, false);
   assert.ok(body.registrations.every(item => item.source_validated === true && item.build_eligible === false));
   assert.ok(calls.some(call => call.batch === 2));
-  assert.ok(calls.some(call => call.prepared.includes("WHERE slug=? AND status='active'")));
-  assert.ok(!calls.some(call => call.prepared.includes("lower(slug) LIKE")));
+  assert.ok(calls.some(call => call.prepared?.includes("WHERE slug=? AND status='active'")));
+  assert.ok(!calls.some(call => call.prepared?.includes("lower(slug) LIKE")));
 });
 test("requires explicit admin confirmation and does not register on invalid confirmation", async () => {
   const { env } = makeEnv();

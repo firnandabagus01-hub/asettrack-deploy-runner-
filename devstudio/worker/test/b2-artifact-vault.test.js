@@ -10,7 +10,7 @@ const authPayload={
     apiUrl:"https://api1.backblazeb2.com",
     downloadUrl:"https://f001.backblazeb2.com",
     allowed:{capabilities:["listFiles","readFiles","writeFiles"],
-      buckets:[{id:bucketId,name:bucketName}],namePrefix:"devstudio/artifacts/"}
+      buckets:[{id:bucketId,name:bucketName}],namePrefix:"devstudio/workspace/"}
   }}
 };
 
@@ -52,7 +52,7 @@ test("B2 artifact vault enforces exact artifact prefix and verifies upload by SH
 
 test("B2 artifact vault rejects wrong prefix, delete-capable keys, and non-artifact content types",async()=>{
   const wrongPrefix={...authPayload,apiInfo:{storageApi:{...authPayload.apiInfo.storageApi,
-    allowed:{...authPayload.apiInfo.storageApi.allowed,namePrefix:"devstudio/workspace/"}}}};
+    allowed:{...authPayload.apiInfo.storageApi.allowed,namePrefix:"devstudio/source/"}}}};
   await assert.rejects(()=>createB2ArtifactVault({applicationKeyId:"k",applicationKey:"s",
     expectedBucketId:bucketId,expectedBucketName:bucketName,
     fetchImpl:async()=>Response.json(wrongPrefix)}),/b2_artifact_key_scope_or_capabilities_rejected/);

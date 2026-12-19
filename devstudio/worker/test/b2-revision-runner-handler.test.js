@@ -11,7 +11,7 @@ const claims = {
 const env = {
   B2_REVISION_RUNNER_ENABLED: "true",
   SOURCE_REVISION_ACCESS_TICKETS_READY: "true",
-  B2_SOURCE_DECRYPT_CHECK_ENABLED: "true",
+  B2_SOURCE_VAULT_DECRYPT_CHECK_ENABLED: "true",
   DEVSTUDIO_OIDC_AUDIENCE: "palapa-devstudio-staging",
   DEVSTUDIO_GITHUB_REPOSITORY: claims.repository,
   DEVSTUDIO_GITHUB_REPOSITORY_ID: claims.repositoryId,

@@ -166,7 +166,7 @@ test("source bundle verifies B2 container, decrypted ZIP, manifest, and writes o
   })();
   const db = dbWith({
     first: async sql => sql.includes("FROM source_revision_access_tickets") ? ({
-      ticket_id: "ticket-1", project_id: "project-asettrack-website",
+      ticket_id: "22222222-2222-4222-8222-222222222222", project_id: "project-asettrack-website",
       revision_id: "b2-revision-website", target: "website",
       container_object_key: "devstudio/source/bundle.enc", container_sha256: "c".repeat(64),
       container_bytes: 1024, source_sha256: sourceHash, archive_bytes: archiveBytes.byteLength,

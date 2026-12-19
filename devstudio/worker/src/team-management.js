@@ -26,7 +26,11 @@ function configuredOwner(session, env) {
     String(session.email || "").trim().toLowerCase() === ownerEmail;
 }
 function canManageTeam(session, env) {
-  return configuredOwner(session, env) || session.role === "admin";
+  return configuredOwner(session, env) || session.role === "admin" ||
+    session.permissions?.includes("team.manage") === true;
+}
+function canInvite(session, env) {
+  return configuredOwner(session, env) || session.permissions?.includes("team.invite") === true;
 }
 function effectivePermissions(account) {
   const defaults = account.role === "owner" ? [...CAPABILITIES] :
@@ -88,7 +92,7 @@ export async function handleTeamManagement({ request, env, session, pathname }) 
     } catch { return unavailable(); }
   }
   if (pathname === invitePath && request.method === "POST") {
-    if (!canManageTeam(session, env)) return forbidden();
+    if (!canInvite(session, env)) return forbidden();
     const parsed = await bodyJson(request);
     if (parsed.error) return parsed.error;
     const body = parsed.value;

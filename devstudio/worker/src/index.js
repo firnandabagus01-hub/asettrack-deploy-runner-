@@ -29,6 +29,51 @@ const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const VALID_ROLES = new Set(["viewer", "operator", "reviewer", "production_approver", "admin", "tester_readonly"]);
+const TECHNICIAN_CAPABILITIES = [
+  "projects.read", "projects.manage", "source.read", "source.edit", "revisions.manage",
+  "patches.submit", "patches.review", "builds.request", "staging.manage",
+  "backup.read", "backup.request_restore", "backup.review_restore", "activity.read",
+  "team.read", "security.read"
+];
+const ADMIN_CAPABILITIES = [...TECHNICIAN_CAPABILITIES, "team.invite", "team.manage"];
+const ALL_CAPABILITIES = [...ADMIN_CAPABILITIES];
+function accountCapabilities(role, overridesJson) {
+  const defaults = role === "owner" ? ALL_CAPABILITIES :
+    role === "admin" ? ADMIN_CAPABILITIES : TECHNICIAN_CAPABILITIES;
+  const result = new Set(defaults);
+  let overrides = {};
+  try { overrides = JSON.parse(overridesJson || "{}"); } catch {}
+  for (const [capability, enabled] of Object.entries(overrides)) {
+    if ([...ALL_CAPABILITIES].includes(capability) && typeof enabled === "boolean")
+      enabled ? result.add(capability) : result.delete(capability);
+  }
+  return [...result];
+}
+function requiredCapability(pathname, method) {
+  const parts = pathname.split("/");
+  if (pathname === "/api/v1/projects") return "projects.read";
+  if (parts[1] === "api" && parts[2] === "v1" && parts[3] === "projects") {
+    const action = parts[5];
+    if (action === "jobs" || action === "revisions" || action === "audit-events") return "projects.read";
+    if (action === "code-changes") {
+      if (parts[6] === "review") return "patches.review";
+      if (parts[6] === "patch") return "source.read";
+      return method === "POST" ? "patches.submit" : "source.read";
+    }
+    if (action === "restore-requests") {
+      if (parts[6] === "review") return "backup.review_restore";
+      return method === "POST" ? "backup.request_restore" : "backup.read";
+    }
+    if (action === "release-candidates") return "projects.read";
+  }
+  if (pathname === "/api/v1/source-intake") return "source.edit";
+  if (pathname === "/api/v1/admin/source-vault/tree" || pathname === "/api/v1/admin/source-vault/file" ||
+      pathname === "/api/v1/admin/source-vault/download") return "source.read";
+  if (pathname === "/api/v1/admin/source-vault/register-revisions") return "revisions.manage";
+  if (pathname === "/api/v1/admin/d1-readonly-audit") return "activity.read";
+  if (pathname === "/api/v1/security/status") return "security.read";
+  return null;
+}
 let jwksCache = null;
 let jwksExpiresAt = 0;
 
@@ -125,7 +170,7 @@ async function verifyAuthorizedSession(request, config, env) {
   if (!session || !env.DB || session.accountManaged !== true) return session;
   try {
     const account = await env.DB.prepare(
-      "SELECT status,role FROM devstudio_accounts WHERE user_id=?"
+      "SELECT status,role,permission_overrides_json FROM devstudio_accounts WHERE user_id=?"
     ).bind(session.uid).first();
     if (!account) return session;
     if (account.status !== "active") return null;
@@ -133,6 +178,7 @@ async function verifyAuthorizedSession(request, config, env) {
       account.role === "owner" || account.role === "admin" ? "admin" : null;
     if (!role) return null;
     session.role = role;
+    session.permissions = accountCapabilities(account.role, account.permission_overrides_json);
     return session;
   } catch {
     return null;
@@ -263,6 +309,8 @@ async function createSession(request, config, env) {
   const claims = verification.claims;
   let access = null;
   let accountManaged = false;
+  let accountRoleForSession = null;
+  let accountOverridesForSession = "{}";
   // D1 is authoritative after the account migration. Before that binding is
   // present, preserve the existing Firestore allow-list login path.
   if (!env.DB) {
@@ -275,10 +323,12 @@ async function createSession(request, config, env) {
   } else {
     try {
       const account = await env.DB.prepare(
-        "SELECT user_id,email,status,role FROM devstudio_accounts WHERE user_id=?"
+        "SELECT user_id,email,status,role,permission_overrides_json FROM devstudio_accounts WHERE user_id=?"
       ).bind(claims.sub).first();
       if (account) {
         accountManaged = true;
+        accountRoleForSession = account.role;
+        accountOverridesForSession = account.permission_overrides_json || "{}";
         if (account.status !== "active") return unauthorized();
         access = { role: account.role === "technician" ? "operator" :
           account.role === "owner" || account.role === "admin" ? "admin" : null };
@@ -288,6 +338,7 @@ async function createSession(request, config, env) {
         ).bind(claims.sub).run();
       } else if (String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase() === claims.email.toLowerCase()) {
         accountManaged = true;
+        accountRoleForSession = "owner";
         // Bootstrap only the verified identity matching the configured owner email.
         await env.DB.prepare(
           "INSERT INTO devstudio_accounts(user_id,email,status,role,approved_by,approved_at) VALUES(?,?,'active','owner',?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
@@ -312,6 +363,7 @@ async function createSession(request, config, env) {
   }
   const now = Math.floor(Date.now() / 1000);
   const session = { uid: claims.sub, email: claims.email, role: access.role,
+    ...(accountManaged ? { permissions: accountCapabilities(accountRoleForSession, accountOverridesForSession) } : {}),
     accountManaged, iat: now, exp: now + SESSION_SECONDS,
     csrf: base64url(crypto.getRandomValues(new Uint8Array(32))) };
   const signed = await signSession(session, config.sessionSecret);
@@ -833,11 +885,13 @@ export default {
     if (url.pathname === "/api/v1/admin/workspace-vault/probe")
       return handleB2WorkspaceProbe({ request, env, session });
     if (request.method === "GET" && url.pathname === "/whoami")
-      return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
+      return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role, permissions: session.permissions || [],
         csrf_token: session.csrf, expires_at: session.exp,
         is_owner: session.role === "admin" &&
           String(session.email || "").trim().toLowerCase() === String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase() &&
           !!String(env.DEVSTUDIO_OWNER_EMAIL || "").trim() });
+    const capability = requiredCapability(url.pathname, request.method);
+    if (capability && Array.isArray(session.permissions) && !session.permissions.includes(capability)) return forbidden();
     if (url.pathname.startsWith("/api/v1/team/")) {
       if (request.method !== "GET" &&
           (!sameOrigin(request, config.origin) || request.headers.get("x-csrf-token") !== session.csrf))

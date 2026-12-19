@@ -147,3 +147,70 @@ test("source bundle endpoint rejects a ticket from a different OIDC run", async 
   assert.equal(response.status, 403);
   assert.equal((await response.json()).error, "b2_revision_ticket_workflow_identity_mismatch");
 });
+
+test("source bundle verifies B2 container, decrypted ZIP, manifest, and writes one-time attestation", async () => {
+  const archiveBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]);
+  const sourceHash = await (async () => {
+    const digest = await crypto.subtle.digest("SHA-256", archiveBytes);
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  })();
+  const manifestValue = {
+    archive_size: archiveBytes.byteLength, manifest_version: 1,
+    project_slug: "asettrack-website", revision_id: "b2-revision-website",
+    source_sha256: sourceHash, target: "website"
+  };
+  const manifestBytes = new TextEncoder().encode(JSON.stringify(manifestValue));
+  const manifestHash = await (async () => {
+    const digest = await crypto.subtle.digest("SHA-256", manifestBytes);
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  })();
+  const db = dbWith({
+    first: async sql => sql.includes("FROM source_revision_access_tickets") ? ({
+      ticket_id: "ticket-1", project_id: "project-asettrack-website",
+      revision_id: "b2-revision-website", target: "website",
+      container_object_key: "devstudio/source/bundle.enc", container_sha256: "c".repeat(64),
+      container_bytes: 1024, source_sha256: sourceHash, archive_bytes: archiveBytes.byteLength,
+      manifest_object_key: "devstudio/workspace/manifests/website.json",
+      manifest_sha256: manifestHash, repository_id: claims.repositoryId,
+      owner_id: claims.ownerId, workflow_sha: claims.workflowSha,
+      workflow_ref: claims.workflowRef, environment: "staging",
+      run_id: claims.runId, run_attempt: 1, expires_at: "2099-01-01T00:00:00.000Z",
+      validation_level: "archive_safety_required_paths", slug: "asettrack-website"
+    }) : null
+  });
+  let batchCount = 0;
+  db.batch = async statements => {
+    batchCount = statements.length;
+    return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+  };
+  const ticket = "t".repeat(43);
+  const response = await handleB2RevisionRunnerRequest({
+    request: new Request("https://devstudio.invalid/internal/b2-revision-runner/source-bundle", {
+      method: "GET", headers: { authorization: "Bearer " + OIDC_TOKEN,
+        "x-b2-revision-ticket": ticket, "cf-connecting-ip": "192.0.2.10" }
+    }),
+    env: { ...env, DB: db }, verifyOidc,
+    inspectorFactory: async () => ({
+      readImmutable: async () => ({
+        readbackVerified: true, storedBytes: 1024, bytes: new Uint8Array(1024)
+      })
+    }),
+    workspaceFactory: async () => ({
+      readImmutable: async () => ({ readbackVerified: true, bytes: manifestBytes })
+    }),
+    decrypt: async () => archiveBytes,
+    inspectZip: () => ({
+      ok: true, value: { entryCount: 3, entries: [
+        "WEBSITE/02_WORKING/package.json",
+        "WEBSITE/02_WORKING/package-lock.json",
+        "WEBSITE/02_WORKING/src/App.jsx"
+      ] }
+    })
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("x-source-sha256"), sourceHash);
+  assert.equal(response.headers.get("x-manifest-sha256"), manifestHash);
+  assert.match(response.headers.get("x-b2-verification-id"), /^[0-9a-f-]{36}$/);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), archiveBytes);
+  assert.equal(batchCount, 3);
+});

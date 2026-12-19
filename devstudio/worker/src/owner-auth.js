@@ -44,7 +44,7 @@ async function readBody(request) {
   try {
     const body = JSON.parse(bounded.text);
     if (!body || typeof body !== "object" || Array.isArray(body) ||
-        Object.keys(body).some(key => !["username", "password", "newEmail"].includes(key)))
+        Object.keys(body).some(key => !["username", "password", "newEmail", "displayName"].includes(key)))
       return { response: json({ error: "invalid_request" }, 400) };
     return { body };
   } catch { return { response: json({ error: "invalid_request" }, 400) }; }
@@ -93,7 +93,7 @@ async function firebaseRequest(config, action, body) {
 
 export async function handleOwnerAuthRequest({ request, env, config, action, createSession }) {
   if (request.headers.get("origin") !== config.origin) return forbidden();
-  if (!new Set(["login", "resend-verification", "password-reset", "change-email"]).has(action))
+  if (!new Set(["login", "register", "resend-verification", "password-reset", "change-email"]).has(action))
     return json({ error: "not_found" }, 404);
   const rate = await rateLimit(request, env, action);
   if (rate === "limited") return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
@@ -113,6 +113,41 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
     authServiceDiagnostic(isOwner ? "owner_email_secret_missing_or_invalid" : "login_identity_invalid");
     return unavailable();
   }
+  if (action === "register") {
+    if (isOwner || typeof body.username !== "string" ||
+        !/^[^\\s@]{1,128}@[^\\s@]{1,190}\\.[A-Za-z]{2,}$/.test(body.username.trim()) ||
+        typeof body.password !== "string" || body.password.length < 8 || body.password.length > 256 ||
+        (body.displayName !== undefined && (typeof body.displayName !== "string" || body.displayName.trim().length > 100)) ||
+        Object.keys(body).some(key => !["username", "password", "displayName"].includes(key)))
+      return json({ error: "invalid_registration" }, 400);
+    if (!env.DB) return unavailable();
+    const registrationEmail = body.username.trim().toLowerCase();
+    const created = await firebaseRequest(config, "signUp", {
+      email: registrationEmail, password: body.password, returnSecureToken: true
+    });
+    if (!created.ok || typeof created.data?.localId !== "string" || !created.data.localId)
+      return json({ error: "registration_rejected" }, 400);
+    try {
+      await env.DB.prepare(
+        "INSERT INTO devstudio_accounts(user_id,email,display_name,status,role) VALUES(?,?,?,'pending','technician')"
+      ).bind(created.data.localId, registrationEmail, String(body.displayName || "").trim()).run();
+      await env.DB.prepare(
+        "INSERT INTO devstudio_account_audit(event_id,actor_id,target_user_id,action,details_json) VALUES(?,?,?,?,?)"
+      ).bind(crypto.randomUUID(), created.data.localId, created.data.localId, "account.registration.pending",
+        JSON.stringify({ email: registrationEmail, role: "technician" })).run();
+    } catch {
+      authServiceDiagnostic("registration_account_record_failed");
+      return unavailable();
+    }
+    const verification = await firebaseRequest(config, "sendOobCode", {
+      requestType: "VERIFY_EMAIL", idToken: created.data.idToken
+    });
+    if (!verification.ok) authServiceDiagnostic("registration_verification_email_failed", {
+      providerReason: safeFirebaseProviderReason(verification.data)
+    });
+    return json({ registered: true, status: "pending", verification_sent: verification.ok }, 201);
+  }
+
   // Only the owner may use owner-specific account-management operations.
   if ((action === "password-reset" || action === "change-email") && !isOwner) return unauthorized();
 

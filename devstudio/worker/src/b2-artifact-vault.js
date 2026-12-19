@@ -1,5 +1,6 @@
 const AUTH_URL = "https://api.backblazeb2.com/b2api/v4/b2_authorize_account";
-const PREFIX = "devstudio/artifacts/";
+const PREFIX = "devstudio/workspace/artifacts/";
+const KEY_PREFIX = "devstudio/workspace/";
 const MAX_BYTES = 50 * 1024 * 1024;
 const SHA256 = /^[a-f0-9]{64}$/;
 
@@ -56,7 +57,7 @@ function safeId(value) {
 
 /**
  * Least-privilege B2 artifact writer. Requires exactly one bucket and the
- * devstudio/artifacts/ prefix, with exactly list/read/write capabilities.
+ * devstudio/workspace/artifacts/ prefix within the existing workspace-scoped key, with exactly list/read/write capabilities.
  * Exposes immutable create + read-back only; no overwrite, hide, or delete API.
  */
 export async function createB2ArtifactVault({
@@ -94,7 +95,7 @@ export async function createB2ArtifactVault({
       !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId ||
       allowed.buckets[0]?.name !== expectedBucketName ||
-      allowed.namePrefix !== PREFIX)
+      allowed.namePrefix !== KEY_PREFIX)
     throw new Error("b2_artifact_key_scope_or_capabilities_rejected");
 
   const apiBase = apiOrigin(storage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);

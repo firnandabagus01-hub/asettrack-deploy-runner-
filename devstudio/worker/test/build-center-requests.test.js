@@ -210,8 +210,10 @@ test("Build Center queues a verified B2-native Website revision without a legacy
   const e=enabled(DB);
   e.B2_WEBSITE_STAGING_RUNNER_ENABLED="true";
   e.B2_ARTIFACT_UPLOAD_ENABLED="true";
-  e.B2_WORKSPACE_KEY_ID="workspace-key-id";
-  e.B2_WORKSPACE_APPLICATION_KEY="workspace-key-secret";
+  e.B2_ARTIFACT_APPLICATION_KEY_ID="artifact-key-id";
+  e.B2_ARTIFACT_APPLICATION_KEY="artifact-key-secret";
+  e.B2_ARTIFACT_EXPECTED_BUCKET_ID="14e9650daea37a5dad2a021d";
+  e.B2_ARTIFACT_EXPECTED_BUCKET_NAME="palapa-devstudio-vault";
   const response=await worker.fetch(request(body,{cookie:await cookie()},"asettrack-website"),e);
   assert.equal(response.status,202);
   const value=await response.json();

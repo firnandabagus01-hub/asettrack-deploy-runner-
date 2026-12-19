@@ -225,7 +225,7 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
   });
   let sessionResponse;
   try {
-    sessionResponse = await createSession(sessionRequest, config);
+    sessionResponse = await createSession(sessionRequest, config, env);
   } catch {
     // Session creation can throw when Firebase token verification or the
     // Firestore allow-list request is unreachable. Log only a fixed reason.

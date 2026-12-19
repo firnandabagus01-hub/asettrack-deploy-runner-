@@ -207,7 +207,7 @@ test("configured DevStudio owner may review their own submitted patch with an au
   env.DB.prepare = sql => {
     const statement = originalPrepare(sql);
     if (sql.includes("SELECT c.change_id,c.project_id,c.requested_by")) {
-      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid" });
+      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid", status: "submitted", membership_role: null });
     }
     if (sql.includes("UPDATE code_change_requests SET status")) {
       statement.run = async () => { updates.push(statement.args); return { meta: { changes: 1 } }; };
@@ -235,7 +235,7 @@ test("configured owner can review own patch when project membership is operator"
   env.DB.prepare = sql => {
     const statement = originalPrepare(sql);
     if (sql.includes("SELECT c.change_id,c.project_id,c.requested_by")) {
-      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid" });
+      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid", status: "submitted", membership_role: "operator" });
       const originalBind = statement.bind.bind(statement);
       statement.bind = (...args) => { originalBind(...args); statement.args = args; return statement; };
     }
@@ -264,7 +264,7 @@ test("non-owner admin cannot self-review a submitted patch", async () => {
   env.DB.prepare = sql => {
     const statement = originalPrepare(sql);
     if (sql.includes("SELECT c.change_id,c.project_id,c.requested_by"))
-      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid" });
+      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid", status: "submitted", membership_role: "reviewer" });
     return statement;
   };
   const response = await handleCodeChangeRequest({

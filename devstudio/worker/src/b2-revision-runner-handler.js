@@ -105,7 +105,8 @@ function configured(env) {
     typeof env.B2_SOURCE_EXPECTED_BUCKET_ID === "string" &&
     typeof env.B2_SOURCE_EXPECTED_BUCKET_NAME === "string" &&
     Object.entries(expected).every(([key, value]) => key === "workflowSha" ||
-      (typeof value === "string" && value.length > 0));
+      (key === "eventNames" ? Array.isArray(value) && value.length > 0 :
+        (typeof value === "string" && value.length > 0)));
 }
 async function authenticate(request, env, verifyOidc, expected = expectedOidc(env)) {
   const token = bearer(request);

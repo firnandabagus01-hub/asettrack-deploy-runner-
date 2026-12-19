@@ -54,14 +54,16 @@ function requiredCapability(pathname, method) {
   if (pathname === "/api/v1/projects") return "projects.read";
   if (parts[1] === "api" && parts[2] === "v1" && parts[3] === "projects") {
     const action = parts[5];
-    if (action === "jobs" || action === "revisions" || action === "audit-events") return "projects.read";
+    if (action === "jobs") return method === "POST" ? "builds.request" : "projects.read";
+    if (action === "revisions") return method === "POST" ? "revisions.manage" : "projects.read";
+    if (action === "audit-events") return "activity.read";
     if (action === "code-changes") {
-      if (parts[6] === "review") return "patches.review";
-      if (parts[6] === "patch") return "source.read";
+      if (parts[7] === "review") return "patches.review";
+      if (parts[7] === "patch") return "source.read";
       return method === "POST" ? "patches.submit" : "source.read";
     }
     if (action === "restore-requests") {
-      if (parts[6] === "review") return "backup.review_restore";
+      if (parts[7] === "review") return "backup.review_restore";
       return method === "POST" ? "backup.request_restore" : "backup.read";
     }
     if (action === "release-candidates") return "projects.read";

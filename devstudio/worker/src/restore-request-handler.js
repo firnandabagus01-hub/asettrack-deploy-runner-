@@ -47,7 +47,7 @@ async function listRequests({ request, env, session, slug }) {
   } catch { return json(503, { error: "service_unavailable" }); }
 }
 async function createRequest({ request, env, session, slug }) {
-  if (!["admin", "operator"].includes(session.role)) return json(403, { error: "forbidden" });
+  if (!["admin", "operator", "reviewer"].includes(session.role)) return json(403, { error: "forbidden" });
   if (!csrfOk(request, env, session)) return json(403, { error: "forbidden" });
   if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER)
     return json(503, { error: "service_unavailable" });
@@ -78,7 +78,7 @@ async function createRequest({ request, env, session, slug }) {
       "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 " +
       "LEFT JOIN source_revision_deltas d ON d.project_id=r.project_id AND d.revision_id=r.revision_id " +
       "AND d.patch_sha256=r.source_sha256 AND d.manifest_sha256=r.manifest_sha256 " +
-      "WHERE p.slug=? AND p.status='active' AND m.user_id=? AND m.role IN ('operator','admin') " +
+      "WHERE p.slug=? AND p.status='active' AND m.user_id=? AND m.role IN ('operator','admin','reviewer') " +
       "AND r.revision_id=? AND r.manifest_sha256=? AND (v.verification_id IS NOT NULL OR s.registration_id IS NOT NULL OR d.delta_id IS NOT NULL)"
     ).bind(restoreId, destinationId, session.uid, slug, session.uid, body.revision_id, body.manifest_sha256).run();
     if (Number(result?.meta?.changes ?? 0) !== 1) return json(409, { error: "verified_restore_point_not_found" });
@@ -88,7 +88,7 @@ async function createRequest({ request, env, session, slug }) {
   } catch { return json(503, { error: "restore_request_write_failed" }); }
 }
 async function reviewRequest({ request, env, session, slug, restoreId }) {
-  if (!["admin", "reviewer"].includes(session.role)) return json(403, { error: "forbidden" });
+  if (!["admin", "reviewer", "operator"].includes(session.role)) return json(403, { error: "forbidden" });
   if (!csrfOk(request, env, session)) return json(403, { error: "forbidden" });
   if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER)
     return json(503, { error: "service_unavailable" });

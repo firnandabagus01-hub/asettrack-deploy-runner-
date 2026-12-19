@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleB2RevisionRunnerRequest } from "../src/b2-revision-runner-handler.js";
 
+const OIDC_TOKEN = "v".repeat(120);
 const claims = {
   repository: "firnandabagus01-hub/asettrack-deploy-runner-",
   repositoryId: "1488826638", ownerId: "352497178",
@@ -28,10 +29,10 @@ const env = {
   API_RATE_LIMITER: { limit: async () => ({ success: true }) }
 };
 const verifyOidc = async ({ token, expected }) => ({
-  ok: token === "valid-oidc-token" && expected.audience === env.DEVSTUDIO_OIDC_AUDIENCE,
+  ok: token === OIDC_TOKEN && expected.audience === env.DEVSTUDIO_OIDC_AUDIENCE,
   value: claims
 });
-function request(path, { method = "POST", body, authorization = "Bearer valid-oidc-token" } = {}) {
+function request(path, { method = "POST", body, authorization = "Bearer " + OIDC_TOKEN } = {}) {
   return new Request("https://devstudio.invalid" + path, {
     method,
     headers: {
@@ -136,7 +137,7 @@ test("source bundle endpoint rejects a ticket from a different OIDC run", async 
   const ticket = "t".repeat(43);
   const response = await handleB2RevisionRunnerRequest({
     request: new Request("https://devstudio.invalid/internal/b2-revision-runner/source-bundle", {
-      method: "GET", headers: { authorization: "Bearer valid-oidc-token",
+      method: "GET", headers: { authorization: "Bearer " + OIDC_TOKEN,
         "x-b2-revision-ticket": ticket, "cf-connecting-ip": "192.0.2.10" }
     }),
     env: { ...env, DB: db }, verifyOidc,

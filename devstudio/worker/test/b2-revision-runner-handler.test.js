@@ -135,7 +135,7 @@ test("source bundle endpoint rejects a ticket from a different OIDC run", async 
   });
   const ticket = "t".repeat(43);
   const response = await handleB2RevisionRunnerRequest({
-    new Request("https://devstudio.invalid/internal/b2-revision-runner/source-bundle", {
+    request: new Request("https://devstudio.invalid/internal/b2-revision-runner/source-bundle", {
       method: "GET", headers: { authorization: "Bearer valid-oidc-token",
         "x-b2-revision-ticket": ticket, "cf-connecting-ip": "192.0.2.10" }
     }),

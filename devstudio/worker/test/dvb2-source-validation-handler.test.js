@@ -22,7 +22,7 @@ function env(overrides = {}) {
   return {
     APP_ORIGIN: "https://devstudio.example",
     SOURCE_VAULT_DECRYPT_CHECK_ENABLED: "true",
-    B2_SOURCE_BUNDLE_PASSPHRASE: "synthetic-only-passphrase",
+    B2_SOURCE_BUNDLE_DERIVED_KEY_B64: Buffer.alloc(64, 7).toString("base64"),
     B2_SOURCE_INSPECTION_APPLICATION_KEY_ID: "synthetic-key-id",
     B2_SOURCE_INSPECTION_APPLICATION_KEY: "synthetic-key",
     B2_SOURCE_EXPECTED_BUCKET_ID: "0123456789abcdef01234567",
@@ -48,7 +48,7 @@ test("admin DVB2 validation reads fixed B2 object and returns metadata only", as
       }};
     },
     decrypt: async args => {
-      assert.equal(args.passphrase, "synthetic-only-passphrase");
+      assert.equal(args.derivedKeyBase64, Buffer.alloc(64, 7).toString("base64"));
       assert.deepEqual(args.containerBytes, CONTAINER);
       return new Uint8Array(ZIP);
     },

@@ -84,7 +84,7 @@ function configured(env) {
   const expected = expectedOidc(env);
   return env.B2_REVISION_RUNNER_ENABLED === "true" &&
     env.SOURCE_REVISION_ACCESS_TICKETS_READY === "true" &&
-    env.B2_SOURCE_DECRYPT_CHECK_ENABLED === "true" &&
+    env.B2_SOURCE_VAULT_DECRYPT_CHECK_ENABLED === "true" &&
     env.DB && typeof env.DB.prepare === "function" && typeof env.DB.batch === "function" &&
     typeof env.API_RATE_LIMITER?.limit === "function" &&
     typeof env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID === "string" &&

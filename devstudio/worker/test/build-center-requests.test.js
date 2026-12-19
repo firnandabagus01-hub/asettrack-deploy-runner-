@@ -91,6 +91,18 @@ test("Build Center creates a queued job only for a member, fixed target and non-
   assert.deepEqual(calls[1].values.slice(2), [UID, body.revision_id, "claim-immutable-01", "asettrack-dev"]);
 });
 
+test("Build Center fails closed when a verified B2 source claim is missing", async () => {
+  let batchCalled = false;
+  const DB = {
+    prepare(sql) { return { bind(...values) { return { sql, values, async first() { return null; } }; } }; },
+    async batch() { batchCalled = true; throw new Error("must not insert a job"); }
+  };
+  const response = await worker.fetch(request(body, { cookie: await cookie() }), enabled(DB));
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "verified_b2_source_claim_required" });
+  assert.equal(batchCalled, false);
+});
+
 test("Build Center refuses Android and Development until dedicated staging workflows exist", async () => {
   const session = await cookie();
   const noDb = enabled({ batch() { throw new Error("must not execute"); } });
@@ -117,14 +129,17 @@ test("Build Center rejects arbitrary targets, extra fields, malformed JSON and o
   const DB = { batch() { throw new Error("must not write invalid request"); } };
   const e = enabled(DB);
   for (const invalid of [
-    { ...body, target: "arbitrary-shell" },
-    { ...body, target: "infrastructure-check" },
     { ...body, workflow: "user-supplied.yml" },
     { ...body, environment: "production" },
     { ...body, revision_id: "" }
   ]) {
     const response = await worker.fetch(request(invalid, { cookie: await cookie() }), e);
     assert.equal(response.status, 400);
+  }
+  for (const target of ["arbitrary-shell", "infrastructure-check"]) {
+    const response = await worker.fetch(request({ ...body, target }, { cookie: await cookie() }), e);
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "build_target_not_available" });
   }
 });
 
@@ -137,7 +152,9 @@ test("Build Center rate limits and fails closed if atomic audit/job batch fails"
   }));
   assert.equal(rateLimited.status, 429);
   const failed = await worker.fetch(request(body, { cookie: session }), enabled({
-    prepare() { return { bind() { return {}; } }; },
+    prepare(sql) { return { bind(...values) { return { sql, values, async first() {
+      return { claim_id: "claim-immutable-01" };
+    } }; } }; },
     async batch() { throw new Error("private database failure"); }
   }));
   assert.equal(failed.status, 503);

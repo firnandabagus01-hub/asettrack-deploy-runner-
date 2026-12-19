@@ -889,6 +889,8 @@ export default {
         return new Response(null, { status: 302, headers: { location: config.origin + "/login", "cache-control": "no-store" } });
       return unauthorized();
     }
+    const capability = requiredCapability(url.pathname, request.method);
+    if (capability && Array.isArray(session.permissions) && !session.permissions.includes(capability)) return forbidden();
     if (url.pathname === "/api/v1/source-intake")
       return handleSourceIntakeRequest({ request, env, session });
     if (url.pathname === "/api/v1/admin/source-vault/inspect")
@@ -911,8 +913,6 @@ export default {
         is_owner: session.role === "admin" &&
           String(session.email || "").trim().toLowerCase() === String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase() &&
           !!String(env.DEVSTUDIO_OWNER_EMAIL || "").trim() });
-    const capability = requiredCapability(url.pathname, request.method);
-    if (capability && Array.isArray(session.permissions) && !session.permissions.includes(capability)) return forbidden();
     if (url.pathname.startsWith("/api/v1/team/")) {
       if (request.method !== "GET" &&
           (!sameOrigin(request, config.origin) || request.headers.get("x-csrf-token") !== session.csrf))

@@ -157,8 +157,9 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
         if (Number(consumed?.meta?.changes ?? 0) !== 1) throw new Error("invite_already_used");
         await env.DB.prepare(
           "INSERT OR IGNORE INTO project_memberships(project_id,user_id,role,granted_by) " +
-          "SELECT project_id,?,'reviewer',? FROM projects WHERE status='active'"
-        ).bind(created.data.localId, acceptedInvite.created_by).run();
+          "SELECT project_id,?,?,? FROM projects WHERE status='active'"
+        ).bind(created.data.localId, acceptedInvite.role === "admin" ? "admin" : "reviewer",
+          acceptedInvite.created_by).run();
       }
       await env.DB.prepare(
         "INSERT INTO devstudio_account_audit(event_id,actor_id,target_user_id,action,details_json) VALUES(?,?,?,?,?)"

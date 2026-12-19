@@ -293,6 +293,8 @@ test("Website build admission requires verified staging job and binds exact OIDC
   assert.equal(response.status, 201);
   const value = await response.json();
   assert.equal(value.ticket_kind, "build-download");
+  assert.match(value.artifact_ticket, /^[A-Za-z0-9_-]{43}$/);
+  assert.match(value.failure_ticket, /^[A-Za-z0-9_-]{43}$/);
   assert.equal(value.job_id, "job-website-01");
   assert.equal(value.revision_id, "b2-revision-website");
   assert.equal(value.source_sha256, "a".repeat(64));
@@ -300,7 +302,9 @@ test("Website build admission requires verified staging job and binds exact OIDC
     "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-website-staging.yml@refs/heads/main");
   assert.match(batchSql[0], /INSERT INTO b2_revision_build_tickets/);
   assert.match(batchSql[1], /UPDATE jobs SET status='running',runner_run_id=/);
-  assert.match(batchSql[2], /INSERT INTO audit_events/);
+  assert.match(batchSql[2], /INSERT INTO b2_revision_build_tickets/);
+  assert.match(batchSql[3], /INSERT INTO b2_revision_build_tickets/);
+  assert.match(batchSql[4], /INSERT INTO audit_events/);
 });
 
 test("Website build admission rejects non-Website or malformed job request", async () => {

@@ -590,7 +590,7 @@ function renderWorkspaceData(){
   const codePanel=workspacePanel("code","Editor, patch, dan review Code Studio","Source asli B2 tetap immutable. Pemilik DevStudio dapat memutuskan patch miliknya sendiri; keputusan tetap tercatat dalam audit.");
   addProjectControls(codePanel);
   const revisionRows=filterRows(allRevisions).map(revision=>({title:revision.project_name+" · Revisi "+revision.revision_id,detail:"Status: "+(revision.verified===true?"BUILD VERIFIED":revision.source_validated===true?"B2 SOURCE VALIDATED · BUILD LOCKED":"BELUM DIVERIFIKASI")+" · Source SHA-256: "+revision.source_sha256+" · Manifest: "+revision.manifest_sha256+" · "+dateLabel(revision.created_at)}));
-  const changeRows=filterRows(allChanges).map(change=>({title:change.project_name+" · Perubahan "+change.change_id+" · "+change.status,detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
+  const changeStatusLabel=status=>({submitted:"Menunggu review",approved:"Disetujui",rejected:"Ditolak",draft:"Draft"}[status]||status);\n  const changeRows=filterRows(allChanges).map(change=>({title:change.project_name+" · Perubahan "+change.change_id+" · "+changeStatusLabel(change.status),detail:"Base: "+change.base_revision_id+" · Patch SHA-256: "+change.patch_sha256+" · Diff SHA-256: "+change.diff_sha256+" · Pemohon: "+change.requested_by+" · Reviewer: "+(change.reviewed_by||"Belum ada")+" · "+dateLabel(change.created_at)}));
   appendRows(codePanel,revisionRows.concat(changeRows),"Belum ada revisi terverifikasi atau permintaan patch untuk proyek yang dipilih.");
   const reviewQueue=element("section","review-queue");
   reviewQueue.append(element("h3","","Antrean review patch"));
@@ -637,33 +637,43 @@ function renderWorkspaceData(){
               if(reason.value.trim().length<3){toast("Isi alasan review minimal 3 karakter.");return}
               button.disabled=true;button.textContent="Menyimpan keputusan…";
               actions.querySelectorAll("button").forEach(item=>{item.disabled=true});
+              let saveError=null;
               try{
                 await apiPost("/api/v1/projects/"+encodeURIComponent(change.project_slug)+"/code-changes/"+encodeURIComponent(change.change_id)+"/review",{decision,reason:reason.value.trim()});
-                // The decision is committed. Update local state immediately so a
-                // stale submitted card cannot offer a second decision.
-                const current=workspaceState.codeChanges.get(change.project_slug)||[];
-                workspaceState.codeChanges.set(change.project_slug,current.map(item=>
-                  item.change_id===change.change_id?{...item,status:decision}:item
-                ));
-                renderWorkspaceData();
-                toast("Keputusan review tercatat.");
-                // Refresh only this project's queue; the full workspace reload
-                // fans out across many endpoints and may silently retain stale data.
-                try{
-                  const refreshed=await apiGet("/api/v1/projects/"+encodeURIComponent(change.project_slug)+"/code-changes");
-                  workspaceState.codeChanges.set(change.project_slug,Array.isArray(refreshed.changes)?refreshed.changes:[]);
-                  renderWorkspaceData();
-                }catch(refreshError){
-                  console.warn("[DevStudio review decision refresh]",JSON.stringify({
-                    project:change.project_slug,status:refreshError?.status||0,
-                    error:String(refreshError?.message||"refresh_failed").slice(0,80)
-                  }));
-                  toast("Keputusan berhasil disimpan. Antrean sudah diperbarui sementara; sinkronisasi server tertunda. Muat ulang antrean nanti.");
-                }
-              }catch(error){
-                toast("Review gagal: "+apiFailureMessage(error));
+              }catch(error){saveError=error}
+              if(saveError){
+                toast("Gagal menyimpan keputusan: "+apiFailureMessage(saveError));
                 actions.querySelectorAll("button").forEach(item=>{item.disabled=false});
                 button.textContent=label;
+                return;
+              }
+              // The server confirmed the decision. From this point onward, UI
+              // refresh/render errors must never be reported as save failures.
+              const current=workspaceState.codeChanges.get(change.project_slug)||[];
+              workspaceState.codeChanges.set(change.project_slug,current.map(item=>
+                item.change_id===change.change_id?{...item,status:decision}:item
+              ));
+              try{renderWorkspaceData()}catch(renderError){
+                console.error("[DevStudio review decision render]",renderError);
+              }
+              toast(decision==="approved"
+                ?"Patch berhasil disetujui. Keputusan tersimpan."
+                :"Patch berhasil ditolak. Keputusan tersimpan.");
+              // Reconcile only this project's metadata queue in the background.
+              try{
+                const refreshed=await apiGet("/api/v1/projects/"+encodeURIComponent(change.project_slug)+"/code-changes");
+                if(Array.isArray(refreshed.changes)){
+                  workspaceState.codeChanges.set(change.project_slug,refreshed.changes);
+                  renderWorkspaceData();
+                }else{
+                  throw Error("Respons antrean tidak memuat daftar changes yang valid.");
+                }
+              }catch(refreshError){
+                console.warn("[DevStudio review decision refresh]",JSON.stringify({
+                  project:change.project_slug,status:refreshError?.status||0,
+                  error:String(refreshError?.message||"refresh_failed").slice(0,80)
+                }));
+                toast("Keputusan sudah tersimpan dan antrean lokal diperbarui. Sinkronisasi server tertunda.");
               }
             });
             actions.append(button);

@@ -36,7 +36,7 @@ function renderPlainLanguageGuide(page){
  body.append(columns);panel.append(body);
 }
 function navigate(page){if(page==="team"&&!session?.is_owner&&!session?.permissions?.includes("team.read"))page="dashboard";if(!titles[page])page="dashboard";views.forEach(v=>{const active=v.dataset.view===page;v.classList.toggle("active",active);v.setAttribute("aria-hidden",String(!active))});nav.forEach(n=>{const active=n.dataset.page===page;n.classList.toggle("active",active);if(active)n.setAttribute("aria-current","page");else n.removeAttribute("aria-current")});$("crumb").textContent=titles[page];document.title=titles[page]+" Â· PALAPA DevStudio";history.replaceState(null,"","#"+page);renderPlainLanguageGuide(page);closeMenu();$("content").focus({preventScroll:true});window.scrollTo({top:0,behavior:"smooth"})}
-async function loadSession(){try{const response=await fetch("/whoami",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});if(!response.ok)throw Error("NO_SESSION");const data=await response.json();if(!data.authenticated||!data.csrf_token||!data.expires_at)throw Error("INVALID_SESSION");session=data;const teamNav=$("team-nav");if(teamNav)teamNav.hidden=!(data.is_owner||data.permissions?.includes("team.read"));const email=String(data.email||"Akun PALAPA");$("email").textContent=email;$("avatar").textContent=(email[0]||"P").toUpperCase();$("role").textContent=String(data.role||"viewer").replaceAll("_"," ");$("today").textContent=new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());const page=location.hash.slice(1);navigate(titles[page]?page:"dashboard");loadWorkspaceData();loadSecurityStatus()}catch{location.replace("/login")}}
+async function loadSession(){try{const response=await fetch("/whoami",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/json"}});if(!response.ok)throw Error("NO_SESSION");const data=await response.json();if(!data.authenticated||!data.csrf_token||!data.expires_at)throw Error("INVALID_SESSION");session=data;const teamNav=$("team-nav");if(teamNav)teamNav.hidden=!(data.is_owner||data.permissions?.includes("team.read"));const invitePanel=$("team-invite-panel");if(invitePanel)invitePanel.hidden=!(data.is_owner||data.permissions?.includes("team.invite"));const email=String(data.email||"Akun PALAPA");$("email").textContent=email;$("avatar").textContent=(email[0]||"P").toUpperCase();$("role").textContent=String(data.role||"viewer").replaceAll("_"," ");$("today").textContent=new Intl.DateTimeFormat("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());const page=location.hash.slice(1);navigate(titles[page]?page:"dashboard");loadWorkspaceData();loadSecurityStatus()}catch{location.replace("/login")}}
 async function logout(){const button=$("logout");if(!session)return location.replace("/login");button.disabled=true;try{const response=await fetch("/logout",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"x-csrf-token":session.csrf_token}});if(!response.ok)throw Error("LOGOUT_FAILED");session=null;location.replace("/login")}catch{button.disabled=false;toast("Tidak dapat mengakhiri sesi. Periksa koneksi lalu coba kembali.")}}
 
 const workspaceState={projects:[],loadedProjects:[],jobs:new Map(),revisions:new Map(),events:new Map(),eventCursors:new Map(),releaseCandidates:new Map(),codeChanges:new Map(),restoreRequests:new Map(),selectedProject:"all",api:"pending"};
@@ -187,7 +187,7 @@ async function loadTeam(){
   const root=$("team-account-list");if(!root)return;
   root.replaceChildren(element("p","live-empty","Memuat daftar akun…"));
   try{
-    const data=await apiGet("/api/v1/team/accounts"),accounts=Array.isArray(data.accounts)?data.accounts:[];
+    const data=await apiGet("/api/v1/team/accounts"),accounts=Array.isArray(data.accounts)?data.accounts:[],canManageTeam=session?.is_owner||session?.role==="admin"||session?.permissions?.includes("team.manage");
     root.replaceChildren();
     if(!accounts.length){root.append(element("p","live-empty","Belum ada akun terdaftar di D1."));return}
     for(const account of accounts){
@@ -197,11 +197,11 @@ async function loadTeam(){
       head.append(identity,state);card.append(head);
       card.append(element("p","live-empty","Peran: "+account.role+" · UID: "+account.user_id));
       if(Array.isArray(account.permissions))card.append(element("p","live-empty","Izin operasional: "+account.permissions.join(", ")));
-      if(account.status!=="active"){
+      if(account.status!=="active"&&canManageTeam){
         const approve=element("button","live-refresh","Setujui & aktifkan");
         approve.type="button";approve.addEventListener("click",async()=>{approve.disabled=true;try{await apiPatch("/api/v1/team/accounts/"+encodeURIComponent(account.user_id),{status:"active"});toast("Akun diaktifkan.");await loadTeam()}catch(error){toast("Gagal mengaktifkan akun: "+String(error.message||"request_failed"))}finally{approve.disabled=false}});
         card.append(approve);
-      }else if(account.role!=="owner"&&account.user_id!==session?.uid){
+      }else if(account.status==="active"&&canManageTeam&&account.role!=="owner"&&account.user_id!==session?.uid){
         const suspend=element("button","live-refresh","Tangguhkan akun");
         suspend.type="button";suspend.addEventListener("click",async()=>{if(!confirm("Tangguhkan akses akun "+account.email+"?"))return;suspend.disabled=true;try{await apiPatch("/api/v1/team/accounts/"+encodeURIComponent(account.user_id),{status:"suspended"});toast("Akses akun ditangguhkan.");await loadTeam()}catch(error){toast("Gagal menangguhkan akun: "+String(error.message||"request_failed"))}finally{suspend.disabled=false}});
         card.append(suspend);

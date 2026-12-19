@@ -596,6 +596,8 @@ async function createProjectJob(request, session, env, config, slug) {
     const claim = await env.DB.prepare(
       `SELECT c.claim_id
        FROM projects p
+       INNER JOIN project_memberships m
+         ON m.project_id = p.project_id AND m.user_id = ? AND m.role IN ('operator','admin')
        INNER JOIN revisions r ON r.project_id = p.project_id AND r.revision_id = ?
        INNER JOIN revision_verifications v
          ON v.project_id = r.project_id AND v.revision_id = r.revision_id
@@ -609,7 +611,7 @@ async function createProjectJob(request, session, env, config, slug) {
         AND c.manifest_readback_verified_at IS NOT NULL
         AND c.verification_id = v.verification_id
        WHERE p.slug = ? AND p.status = 'active' LIMIT 1`
-    ).bind(body.revision_id, slug).first();
+    ).bind(session.uid, body.revision_id, slug).first();
     if (!claim?.claim_id) return json({ error: "verified_b2_source_claim_required" }, 409);
 
     const jobId = crypto.randomUUID();

@@ -141,6 +141,7 @@ jobs:
           body="$(REVISION_ID="$REVISION_ID" JOB_ID="$JOB_ID" python3 -c \
             'import json,os; print(json.dumps({"revision_id":os.environ["REVISION_ID"],"job_id":os.environ["JOB_ID"],"target":"website"},separators=(",",":")))')"
           umask 077
+          touch "$work/admitted"
           status="$(curl --silent --show-error --max-time 30 --output "$work/ticket-response.json" --write-out '%{http_code}' \
             -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
             --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/build-tickets")"
@@ -168,7 +169,6 @@ jobs:
           path.write_text(json.dumps({"source_ticket":value["ticket"],"ticket_id":value["ticket_id"]}),encoding="utf-8")
           path.chmod(0o600)
           PY
-          touch "$work/admitted"
           echo "Verified B2 Website staging job admitted; source ticket is held only in private runner temp storage."
 
       - name: Download and statically verify the exact immutable B2 Website revision

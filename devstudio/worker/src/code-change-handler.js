@@ -292,6 +292,11 @@ async function handleSubmitForReview({ request, env, session, slug, changeId }) 
   if (!draft) return json(404, { error: "draft_not_found_or_not_owned" });
   if (draft.slug !== slug) return json(409, { error: "draft_project_mismatch" });
   if (!["operator", "admin"].includes(draft.role)) return json(403, { error: "project_access_denied" });
+  // Submission can be retried after the first request committed but its response
+  // was lost. Treat the same owner's already-submitted draft as success; never
+  // reopen or alter a reviewed (approved/rejected) change.
+  if (draft.status === "submitted")
+    return json(200, { change: { change_id: changeId, status: "submitted" }, idempotent: true });
   if (draft.status !== "draft") return json(409, { error: "draft_state_conflict", status: draft.status });
 
   const result = await env.DB.prepare(

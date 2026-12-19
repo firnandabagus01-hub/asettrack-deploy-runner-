@@ -206,7 +206,7 @@ export async function handleB2RevisionRunnerRequest({
       const ticketId = crypto.randomUUID();
       const ticketHash = await sha256Hex(new TextEncoder().encode(ticket));
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-      const result = await env.DB.prepare(
+      await env.DB.prepare(
         "INSERT INTO source_revision_access_tickets " +
         "(ticket_id,ticket_sha256,ticket_kind,registration_id,project_id,revision_id,target," +
         "container_object_key,container_sha256,container_bytes,source_sha256,archive_bytes," +
@@ -220,7 +220,22 @@ export async function handleB2RevisionRunnerRequest({
         claims.repositoryId, claims.ownerId, claims.workflowSha, claims.ref,
         claims.environment, claims.runId, Number(claims.runAttempt), expiresAt
       ).run();
-      if (result?.success === false || Number(result?.meta?.changes) !== 1)
+
+      // D1 result metadata can vary across runtime/API versions. The durable row is
+      // the authority: confirm the exact one-time ticket was persisted with every
+      // authenticated workflow and immutable revision field before releasing it.
+      const persistedTicket = await env.DB.prepare(
+        "SELECT ticket_id FROM source_revision_access_tickets " +
+        "WHERE ticket_id=? AND ticket_sha256=? AND registration_id=? AND project_id=? " +
+        "AND revision_id=? AND target=? AND repository_id=? AND owner_id=? AND workflow_sha=? " +
+        "AND workflow_ref=? AND environment=? AND run_id=? AND run_attempt=? " +
+        "AND consumed_at IS NULL AND expires_at=?"
+      ).bind(
+        ticketId, ticketHash, row.registration_id, row.project_id, row.revision_id,
+        target, claims.repositoryId, claims.ownerId, claims.workflowSha, claims.ref,
+        claims.environment, claims.runId, Number(claims.runAttempt), expiresAt
+      ).first();
+      if (persistedTicket?.ticket_id !== ticketId)
         return reject("b2_revision_ticket_issue_rejected", 409);
       return json(201, {
         ticket, ticket_id: ticketId, ticket_kind: "verify-download", revision_id: row.revision_id,

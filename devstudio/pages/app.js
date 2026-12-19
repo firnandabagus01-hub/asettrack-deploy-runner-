@@ -163,7 +163,9 @@ function renderBuildRequestForm(panel){
         revision_id:revision.value,target:target.value,environment:environment.value
       });
       toast("Permintaan Website Staging tercatat: "+result.job.job_id);
-      dispatchPanel.replaceChildren(
+      await loadWorkspaceData();
+      const activeDispatchPanel=document.querySelector(".build-dispatch")||dispatchPanel;
+      activeDispatchPanel.replaceChildren(
         element("h4","","Dispatch Website Staging"),
         element("p","live-empty","Antrean sudah tercatat. Jalankan workflow manual dengan dua nilai berikut. Workflow akan menolak klaim atau job yang tidak cocok.")
       );
@@ -172,8 +174,7 @@ function renderBuildRequestForm(panel){
       const workflowLink=element("a","button-secondary","Buka workflow Website Staging di GitHub");
       workflowLink.href="https://github.com/firnandabagus01-hub/asettrack-deploy-runner-/actions/workflows/devstudio-staging.yml";
       workflowLink.target="_blank";workflowLink.rel="noopener noreferrer";
-      dispatchPanel.append(jobLine,claimLine,workflowLink);
-      await loadWorkspaceData();
+      activeDispatchPanel.append(jobLine,claimLine,workflowLink);
     }catch(error){toast(apiFailureMessage(error))}
     finally{submit.disabled=false;submit.textContent="Masukkan ke antrean"}
   });

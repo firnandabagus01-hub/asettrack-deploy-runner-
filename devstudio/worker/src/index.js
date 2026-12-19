@@ -618,7 +618,8 @@ async function createProjectJob(request, session, env, config, slug) {
       // artifact read-back path are explicitly enabled on the Worker.
       if (env.B2_WEBSITE_STAGING_RUNNER_ENABLED!=="true" ||
           env.B2_ARTIFACT_UPLOAD_ENABLED!=="true" ||
-          !env.B2_WORKSPACE_KEY_ID || !env.B2_WORKSPACE_APPLICATION_KEY)
+          !env.B2_ARTIFACT_APPLICATION_KEY_ID || !env.B2_ARTIFACT_APPLICATION_KEY ||
+          !env.B2_ARTIFACT_EXPECTED_BUCKET_ID || !env.B2_ARTIFACT_EXPECTED_BUCKET_NAME)
         return unavailable();
       const jobId=crypto.randomUUID();
       const insertJob=env.DB.prepare(

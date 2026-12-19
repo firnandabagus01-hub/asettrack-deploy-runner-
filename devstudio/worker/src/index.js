@@ -348,6 +348,8 @@ async function createSession(request, config, env) {
             "INSERT OR IGNORE INTO project_memberships(project_id,user_id,role,granted_by) " +
             "SELECT project_id,?,'admin',? FROM projects WHERE status='active'"
           ).bind(claims.sub, claims.sub).run();
+          await env.DB.prepare("UPDATE project_memberships SET role='admin' WHERE user_id=?")
+            .bind(claims.sub).run();
         }
       } else if (String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase() === claims.email.toLowerCase()) {
         accountManaged = true;
@@ -360,6 +362,8 @@ async function createSession(request, config, env) {
           "INSERT OR IGNORE INTO project_memberships(project_id,user_id,role,granted_by) " +
           "SELECT project_id,?,'admin',? FROM projects WHERE status='active'"
         ).bind(claims.sub, claims.sub).run();
+        await env.DB.prepare("UPDATE project_memberships SET role='admin' WHERE user_id=?")
+          .bind(claims.sub).run();
         await env.DB.prepare(
           "INSERT INTO devstudio_account_audit(event_id,actor_id,target_user_id,action,details_json) VALUES(?,?,?,?,?)"
         ).bind(crypto.randomUUID(), claims.sub, claims.sub, "account.owner.bootstrapped",

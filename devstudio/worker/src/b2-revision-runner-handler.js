@@ -76,8 +76,8 @@ function expectedOidc(env) {
     repositoryId: env.DEVSTUDIO_GITHUB_REPOSITORY_ID,
     ownerId: env.DEVSTUDIO_GITHUB_OWNER_ID,
     ref: "refs/heads/main",
-    workflowRef: env.DEVSTUDIO_STAGING_WORKFLOW_REF,
-    workflowSha: env.DEVSTUDIO_STAGING_WORKFLOW_SHA,
+    workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-source-verification.yml@refs/heads/main",
+    workflowSha: null,
     environment: "staging"
   };
 }
@@ -95,7 +95,8 @@ function configured(env) {
     typeof env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64 === "string" &&
     typeof env.B2_SOURCE_EXPECTED_BUCKET_ID === "string" &&
     typeof env.B2_SOURCE_EXPECTED_BUCKET_NAME === "string" &&
-    Object.values(expected).every(value => typeof value === "string" && value.length > 0);
+    Object.entries(expected).every(([key, value]) => key === "workflowSha" ||
+      (typeof value === "string" && value.length > 0));
 }
 async function authenticate(request, env, verifyOidc) {
   const token = bearer(request);

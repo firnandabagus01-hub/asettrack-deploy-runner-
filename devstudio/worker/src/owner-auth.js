@@ -44,7 +44,7 @@ async function readBody(request) {
   try {
     const body = JSON.parse(bounded.text);
     if (!body || typeof body !== "object" || Array.isArray(body) ||
-        Object.keys(body).some(key => !["username", "password", "newEmail", "displayName"].includes(key)))
+        Object.keys(body).some(key => !["username", "password", "newEmail", "displayName", "inviteToken"].includes(key)))
       return { response: json({ error: "invalid_request" }, 400) };
     return { body };
   } catch { return { response: json({ error: "invalid_request" }, 400) }; }
@@ -118,23 +118,47 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
         !/^[^\\s@]{1,128}@[^\\s@]{1,190}\\.[A-Za-z]{2,}$/.test(body.username.trim()) ||
         typeof body.password !== "string" || body.password.length < 8 || body.password.length > 256 ||
         (body.displayName !== undefined && (typeof body.displayName !== "string" || body.displayName.trim().length > 100)) ||
-        Object.keys(body).some(key => !["username", "password", "displayName"].includes(key)))
+        (body.inviteToken !== undefined && (typeof body.inviteToken !== "string" || !/^[a-f0-9]{64}$/.test(body.inviteToken))) ||
+        Object.keys(body).some(key => !["username", "password", "displayName", "inviteToken"].includes(key)))
       return json({ error: "invalid_registration" }, 400);
     if (!env.DB) return unavailable();
     const registrationEmail = body.username.trim().toLowerCase();
+    let acceptedInvite = null;
+    if (body.inviteToken) {
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.inviteToken))),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+      acceptedInvite = await env.DB.prepare(
+        "SELECT invite_id,email,role,permission_overrides_json,created_by FROM devstudio_team_invites " +
+        "WHERE token_sha256=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(digest).first();
+      if (!acceptedInvite || acceptedInvite.email.toLowerCase() !== registrationEmail)
+        return json({ error: "invite_invalid_or_expired" }, 400);
+    }
     const created = await firebaseRequest(config, "signUp", {
       email: registrationEmail, password: body.password, returnSecureToken: true
     });
     if (!created.ok || typeof created.data?.localId !== "string" || !created.data.localId)
       return json({ error: "registration_rejected" }, 400);
     try {
+      const accountStatus = acceptedInvite ? "active" : "pending";
+      const accountRole = acceptedInvite ? acceptedInvite.role : "technician";
+      const overrides = acceptedInvite ? acceptedInvite.permission_overrides_json : "{}";
       await env.DB.prepare(
-        "INSERT INTO devstudio_accounts(user_id,email,display_name,status,role) VALUES(?,?,?,'pending','technician')"
-      ).bind(created.data.localId, registrationEmail, String(body.displayName || "").trim()).run();
+        "INSERT INTO devstudio_accounts(user_id,email,display_name,status,role,permission_overrides_json,invited_by,approved_by,approved_at) " +
+        "VALUES(?,?,?,?,?,?,?,?,CASE WHEN ?='active' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END)"
+      ).bind(created.data.localId, registrationEmail, String(body.displayName || "").trim(),
+        accountStatus, accountRole, overrides, acceptedInvite?.created_by || null,
+        acceptedInvite ? acceptedInvite.created_by : null, accountStatus).run();
+      if (acceptedInvite) {
+        await env.DB.prepare(
+          "UPDATE devstudio_team_invites SET used_by=?,used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE invite_id=? AND used_at IS NULL"
+        ).bind(created.data.localId, acceptedInvite.invite_id).run();
+      }
       await env.DB.prepare(
         "INSERT INTO devstudio_account_audit(event_id,actor_id,target_user_id,action,details_json) VALUES(?,?,?,?,?)"
-      ).bind(crypto.randomUUID(), created.data.localId, created.data.localId, "account.registration.pending",
-        JSON.stringify({ email: registrationEmail, role: "technician" })).run();
+      ).bind(crypto.randomUUID(), created.data.localId, created.data.localId,
+        acceptedInvite ? "account.invitation.accepted" : "account.registration.pending",
+        JSON.stringify({ email: registrationEmail, role: accountRole, invited: Boolean(acceptedInvite) })).run();
     } catch {
       authServiceDiagnostic("registration_account_record_failed");
       return unavailable();
@@ -145,7 +169,7 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
     if (!verification.ok) authServiceDiagnostic("registration_verification_email_failed", {
       providerReason: safeFirebaseProviderReason(verification.data)
     });
-    return json({ registered: true, status: "pending", verification_sent: verification.ok }, 201);
+    return json({ registered: true, status: acceptedInvite ? "active" : "pending", verification_sent: verification.ok }, 201);
   }
 
   // Only the owner may use owner-specific account-management operations.

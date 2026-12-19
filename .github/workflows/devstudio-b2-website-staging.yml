@@ -1,17 +1,19 @@
 name: DevStudio B2-native Website Staging Build
 
-run-name: DevStudio B2 website staging - ${{ inputs.job_id }}
+run-name: DevStudio B2 website staging - \${{ inputs.job_id || 'queue-poll' }}
 
 on:
+  schedule:
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       revision_id:
-        description: Immutable verified B2 source revision ID
-        required: true
+        description: Immutable verified B2 source revision ID (optional for queue polling)
+        required: false
         type: string
       job_id:
-        description: Queued staging job ID from DevStudio Build Center
-        required: true
+        description: Queued staging job ID from DevStudio Build Center (optional for queue polling)
+        required: false
         type: string
 
 permissions:
@@ -19,13 +21,78 @@ permissions:
   id-token: write
 
 concurrency:
-  group: devstudio-b2-website-staging-${{ inputs.job_id }}
+  group: devstudio-b2-website-staging-queue
   cancel-in-progress: false
 
 jobs:
+  resolve:
+    name: Resolve one queued B2 Website staging job
+    if: vars.DEVSTUDIO_B2_WEBSITE_STAGING_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 3
+    outputs:
+      has_job: \${{ steps.resolve.outputs.has_job }}
+      revision_id: \${{ steps.resolve.outputs.revision_id }}
+      job_id: \${{ steps.resolve.outputs.job_id }}
+    env:
+      WORKER_ORIGIN: https://palapa-devstudio.firnanda-bagus01.workers.dev
+      OIDC_AUDIENCE: palapa-devstudio-staging
+    steps:
+      - name: Resolve manual input or poll the authenticated B2 job queue
+        id: resolve
+        shell: bash
+        env:
+          INPUT_REVISION_ID: \${{ inputs.revision_id }}
+          INPUT_JOB_ID: \${{ inputs.job_id }}
+          EVENT_NAME: \${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            oidc_url="\${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=\${OIDC_AUDIENCE}"
+            oidc_response="$(curl --fail --silent --show-error --max-time 20 \
+              -H "Authorization: Bearer \${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+            oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+            unset oidc_response
+            status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/next-b2-job.json" --write-out '%{http_code}' \
+              -H "Authorization: Bearer $oidc_token" "$WORKER_ORIGIN/internal/b2-revision-runner/next-job")"
+            unset oidc_token
+            if [[ "$status" == "204" ]]; then
+              echo "has_job=false" >> "$GITHUB_OUTPUT"
+              echo "No verified B2 Website staging job is queued."
+              exit 0
+            fi
+            [[ "$status" == "200" ]] || { echo "::error::B2 staging queue poll failed (HTTP $status)."; exit 1; }
+            values="$(python3 - "$RUNNER_TEMP/next-b2-job.json" <<'PY'
+          import json,pathlib,re,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          job=value.get("job_id","")
+          revision=value.get("revision_id","")
+          if value.get("target")!="website" or not re.fullmatch(r"[A-Za-z0-9-]{16,64}",job):
+              raise SystemExit("Queued B2 job identity rejected.")
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",revision):
+              raise SystemExit("Queued B2 revision identity rejected.")
+          print(job)
+          print(revision)
+          PY
+          )"
+            JOB_ID="$(printf '%s\n' "$values" | sed -n '1p')"
+            REVISION_ID="$(printf '%s\n' "$values" | sed -n '2p')"
+          else
+            JOB_ID="$INPUT_JOB_ID"
+            REVISION_ID="$INPUT_REVISION_ID"
+            [[ "$JOB_ID" =~ ^[A-Za-z0-9-]{16,64}$ ]] || { echo "::error::Invalid staging job ID."; exit 2; }
+            [[ "$REVISION_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::Invalid B2 source revision ID."; exit 2; }
+          fi
+          echo "has_job=true" >> "$GITHUB_OUTPUT"
+          echo "job_id=$JOB_ID" >> "$GITHUB_OUTPUT"
+          echo "revision_id=$REVISION_ID" >> "$GITHUB_OUTPUT"
+          echo "Resolved one eligible B2 Website staging job."
+
   website-staging:
     name: Build verified website in isolated offline sandbox
-    if: vars.DEVSTUDIO_B2_WEBSITE_STAGING_ENABLED == 'true'
+    needs: resolve
+    if: vars.DEVSTUDIO_B2_WEBSITE_STAGING_ENABLED == 'true' && needs.resolve.outputs.has_job == 'true'
     runs-on: ubuntu-24.04
     environment: staging
     timeout-minutes: 35
@@ -33,6 +100,8 @@ jobs:
       WORKER_ORIGIN: https://palapa-devstudio.firnanda-bagus01.workers.dev
       OIDC_AUDIENCE: palapa-devstudio-staging
       NODE_SANDBOX_IMAGE: node@sha256:7d44e1134e45410e9d513b5b0ca605e0d5b2140eee40fcf77e85f3dded87e4ce
+      REVISION_ID: \${{ needs.resolve.outputs.revision_id }}
+      JOB_ID: \${{ needs.resolve.outputs.job_id }}
     steps:
       - name: Checkout automation repository only
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,8 +111,8 @@ jobs:
       - name: Validate staging job identifiers and create private temporary workspace
         shell: bash
         env:
-          REVISION_ID: ${{ inputs.revision_id }}
-          JOB_ID: ${{ inputs.job_id }}
+          REVISION_ID: ${{ needs.resolve.outputs.revision_id }}
+          JOB_ID: ${{ needs.resolve.outputs.job_id }}
         run: |
           set -euo pipefail
           [[ "$REVISION_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::Invalid B2 source revision ID."; exit 2; }
@@ -63,7 +132,6 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
-          if [ ! -f "$work/admitted" ]; then echo "No B2 staging job was admitted; no failure callback is needed."; exit 0; fi
           oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
           oidc_response="$(curl --fail --silent --show-error --max-time 20 \
             -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
@@ -304,6 +372,7 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
+          if [ ! -f "$work/admitted" ]; then echo "No staging job was admitted; failure callback skipped."; exit 0; fi
           if [ ! -f "$work/admitted" ]; then echo "No staging job was admitted; failure callback skipped."; exit 0; fi
           oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
           oidc_response="$(curl --fail --silent --show-error --max-time 20 \

@@ -10,7 +10,7 @@ const authPayload={
     apiUrl:"https://api1.backblazeb2.com",
     downloadUrl:"https://f001.backblazeb2.com",
     allowed:{capabilities:["listFiles","readFiles","writeFiles"],
-      buckets:[{id:bucketId,name:bucketName}],namePrefix:"devstudio/workspace/"}
+      buckets:[{id:bucketId,name:bucketName}],namePrefix:"devstudio/artifacts/"}
   }}
 };
 
@@ -25,6 +25,7 @@ test("B2 artifact vault enforces exact artifact prefix and verifies upload by SH
   const fetchImpl=async(url,options={})=>{
     calls.push({url:String(url),options});
     if(String(url).includes("b2_authorize_account")) return Response.json(authPayload);
+    if(String(url).includes("b2_list_file_names")) return Response.json({files:[]});
     if(String(url).includes("b2_get_upload_url")) return Response.json({
       uploadUrl:"https://pod-123.backblazeb2.com",authorizationToken:"upload-token"
     });
@@ -38,13 +39,14 @@ test("B2 artifact vault enforces exact artifact prefix and verifies upload by SH
   const vault=await createB2ArtifactVault({applicationKeyId:"artifact-key-id",
     applicationKey:"artifact-key-secret",expectedBucketId:bucketId,
     expectedBucketName:bucketName,fetchImpl});
-  const receipt=await vault.putImmutable({jobId:"job-website-123",bytes,
+  const receipt=await vault.putImmutable({projectId:"project-website",jobId:"job-website-123",runId:"100000000001",runAttempt:1,bytes,
     expectedSha256:expectedSha,contentType:"application/zip"});
   assert.equal(receipt.readbackVerified,true);
   assert.equal(receipt.immutable,true);
   assert.equal(receipt.sha256,expectedSha);
   assert.equal(receipt.storedBytes,bytes.byteLength);
-  assert.ok(receipt.objectName.startsWith("devstudio/workspace/artifacts/job-website-123/"));
+  assert.ok(receipt.objectName.startsWith("devstudio/artifacts/project-website/job-website-123/"));
+  assert.ok(receipt.objectName.includes("100000000001-attempt-1-"+expectedSha));
   assert.ok(receipt.objectName.endsWith(".zip"));
   const upload=calls.find(call=>call.url.startsWith("https://pod-123.backblazeb2.com"));
   assert.equal(upload.options.headers["content-type"],"application/zip");
@@ -53,7 +55,7 @@ test("B2 artifact vault enforces exact artifact prefix and verifies upload by SH
 
 test("B2 artifact vault rejects wrong prefix, delete-capable keys, and non-artifact content types",async()=>{
   const wrongPrefix={...authPayload,apiInfo:{storageApi:{...authPayload.apiInfo.storageApi,
-    allowed:{...authPayload.apiInfo.storageApi.allowed,namePrefix:"devstudio/source/"}}}};
+    allowed:{...authPayload.apiInfo.storageApi.allowed,namePrefix:"devstudio/workspace/"}}}};
   await assert.rejects(()=>createB2ArtifactVault({applicationKeyId:"k",applicationKey:"s",
     expectedBucketId:bucketId,expectedBucketName:bucketName,
     fetchImpl:async()=>Response.json(wrongPrefix)}),/b2_artifact_key_scope_or_capabilities_rejected/);

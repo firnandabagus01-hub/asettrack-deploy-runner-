@@ -635,9 +635,36 @@ function renderWorkspaceData(){
             const button=element("button",decision==="approved"?"button-primary":"button-secondary",label);button.type="button";
             button.addEventListener("click",async()=>{
               if(reason.value.trim().length<3){toast("Isi alasan review minimal 3 karakter.");return}
-              button.disabled=true;
-              try{await apiPost("/api/v1/projects/"+encodeURIComponent(change.project_slug)+"/code-changes/"+encodeURIComponent(change.change_id)+"/review",{decision,reason:reason.value.trim()});toast("Keputusan review tercatat.");await loadWorkspaceData()}
-              catch(error){toast("Review gagal: "+apiFailureMessage(error));button.disabled=false}
+              button.disabled=true;button.textContent="Menyimpan keputusan…";
+              actions.querySelectorAll("button").forEach(item=>{item.disabled=true});
+              try{
+                await apiPost("/api/v1/projects/"+encodeURIComponent(change.project_slug)+"/code-changes/"+encodeURIComponent(change.change_id)+"/review",{decision,reason:reason.value.trim()});
+                // The decision is committed. Update local state immediately so a
+                // stale submitted card cannot offer a second decision.
+                const current=workspaceState.codeChanges.get(change.project_slug)||[];
+                workspaceState.codeChanges.set(change.project_slug,current.map(item=>
+                  item.change_id===change.change_id?{...item,status:decision}:item
+                ));
+                renderWorkspaceData();
+                toast("Keputusan review tercatat.");
+                // Refresh only this project's queue; the full workspace reload
+                // fans out across many endpoints and may silently retain stale data.
+                try{
+                  const refreshed=await apiGet("/api/v1/projects/"+encodeURIComponent(change.project_slug)+"/code-changes");
+                  workspaceState.codeChanges.set(change.project_slug,Array.isArray(refreshed.changes)?refreshed.changes:[]);
+                  renderWorkspaceData();
+                }catch(refreshError){
+                  console.warn("[DevStudio review decision refresh]",JSON.stringify({
+                    project:change.project_slug,status:refreshError?.status||0,
+                    error:String(refreshError?.message||"refresh_failed").slice(0,80)
+                  }));
+                  toast("Keputusan berhasil disimpan. Antrean sudah diperbarui sementara; sinkronisasi server tertunda. Muat ulang antrean nanti.");
+                }
+              }catch(error){
+                toast("Review gagal: "+apiFailureMessage(error));
+                actions.querySelectorAll("button").forEach(item=>{item.disabled=false});
+                button.textContent=label;
+              }
             });
             actions.append(button);
           }

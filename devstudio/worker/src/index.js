@@ -562,7 +562,9 @@ async function createProjectJob(request, session, env, config, slug) {
   if (!sameOrigin(request, config.origin) || request.headers.get("x-csrf-token") !== session.csrf)
     return forbidden();
   if (!["operator", "admin"].includes(session.role)) return forbidden();
-  if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER ||
+  // Build Center has its own narrow feature flag; never require or enable the
+  // global private API switch just to admit an audited Website Staging request.
+  if (env.DEVSTUDIO_BUILD_CENTER_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER ||
       typeof env.DB.batch !== "function") return unavailable();
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json"))
     return json({ error: "invalid_content_type" }, 415);

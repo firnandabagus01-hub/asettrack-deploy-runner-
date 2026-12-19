@@ -151,11 +151,15 @@ export async function handleTeamManagement({ request, env, session, pathname }) 
         "WHERE user_id=?"
       ).bind(nextRole, nextStatus, nextName ?? null, nextOverrides ? JSON.stringify(nextOverrides) : null,
         nextStatus, session.uid, nextStatus, session.uid, targetUid).run();
-      if (nextStatus === "active" && target.status !== "active") {
+      if (nextStatus === "active" && (target.status !== "active" || nextRole !== target.role)) {
+        const projectRole = nextRole === "admin" ? "admin" : "reviewer";
         await env.DB.prepare(
           "INSERT OR IGNORE INTO project_memberships(project_id,user_id,role,granted_by) " +
-          "SELECT project_id,?,'reviewer',? FROM projects WHERE status='active'"
-        ).bind(targetUid, session.uid).run();
+          "SELECT project_id,?,?,? FROM projects WHERE status='active'"
+        ).bind(targetUid, projectRole, session.uid).run();
+        await env.DB.prepare(
+          "UPDATE project_memberships SET role=? WHERE user_id=?"
+        ).bind(projectRole, targetUid).run();
       }
       await audit(env, session.uid, targetUid, "team.account.updated", {
         fields: Object.keys(body), role: nextRole, status: nextStatus

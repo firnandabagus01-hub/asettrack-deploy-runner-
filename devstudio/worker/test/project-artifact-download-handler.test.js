@@ -12,7 +12,7 @@ const row = {
 function harness({dbRow=row,artifact={bytes,storedBytes:bytes.byteLength,sha256:sha,readbackVerified:true}}={}) {
   let vaultCalls=0;
   const env={
-    DEVSTUDIO_API_ENABLED:"true", DB:{prepare(sql){return {bind(...args){return {first:async()=>dbRow,args}}}}},
+    DEVSTUDIO_API_ENABLED:"false", DEVSTUDIO_BUILD_CENTER_ENABLED:"true", DB:{prepare(sql){return {bind(...args){return {first:async()=>dbRow,args}}}}},
     API_RATE_LIMITER:{limit:async()=>({success:true})},
     B2_ARTIFACT_APPLICATION_KEY_ID:"key-id",B2_ARTIFACT_APPLICATION_KEY:"key",
     B2_ARTIFACT_EXPECTED_BUCKET_ID:"a".repeat(24),B2_ARTIFACT_EXPECTED_BUCKET_NAME:"palapa-devstudio-vault"
@@ -69,5 +69,15 @@ test("rejects unfinished or non-staging jobs without reading B2",async()=>{
   const h=harness({dbRow:{...row,status:"running"}});
   const response=await handleProjectArtifactDownload(h);
   assert.equal(response.status,404);
+  assert.equal(h.vaultCalls,0);
+});
+
+
+test("artifact download follows the isolated Build Center flag rather than global API flag",async()=>{
+  const h=harness();
+  h.env.DEVSTUDIO_BUILD_CENTER_ENABLED="false";
+  h.env.DEVSTUDIO_API_ENABLED="true";
+  const response=await handleProjectArtifactDownload(h);
+  assert.equal(response.status,503);
   assert.equal(h.vaultCalls,0);
 });

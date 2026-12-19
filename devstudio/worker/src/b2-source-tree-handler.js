@@ -74,7 +74,7 @@ export async function handleB2SourceTree({ request, env, session,
       [...url.searchParams.keys()].some(key => !allowedKeys.includes(key)) ||
       url.searchParams.getAll("project_slug").length > 1 ||
       url.searchParams.getAll("revision_id").length > 1) return json(404, { error: "not_found" });
-  if (!["admin", "tester_readonly"].includes(session.role)) return json(403, { error: "forbidden" });
+  if (!["admin", "operator", "reviewer", "tester_readonly"].includes(session.role)) return json(403, { error: "forbidden" });
   if (session.role === "tester_readonly" && (url.searchParams.has("project_slug") || url.searchParams.has("revision_id")))
     return json(403, { error: "forbidden" });
   const projectSlug = url.searchParams.get("project_slug");

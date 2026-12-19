@@ -652,7 +652,7 @@ async function createProjectJob(request, session, env, config, slug) {
         return json({error:"verified_b2_revision_or_staging_environment_not_found"},409);
       return json({job:{job_id:jobId,revision_id:body.revision_id,target:"website",
         environment:"staging",status:"queued"},source:"b2",
-        dispatch:"manual_workflow_dispatch_required",
+        dispatch:"queued_for_runner_poll",
         workflow:"devstudio-b2-website-staging.yml"},202);
     }
 

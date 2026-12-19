@@ -217,7 +217,7 @@ export async function handleB2RevisionRunnerRequest({
         ticketId, ticketHash, row.registration_id, row.project_id, row.revision_id,
         target, row.container_object_key, row.container_sha256, row.container_bytes,
         row.archive_sha256, row.archive_bytes, row.manifest_object_key, row.manifest_sha256,
-        claims.repositoryId, claims.ownerId, claims.workflowSha, claims.workflowRef,
+        claims.repositoryId, claims.ownerId, claims.workflowSha, claims.ref,
         claims.environment, claims.runId, Number(claims.runAttempt), expiresAt
       ).run();
       if (result?.success === false || Number(result?.meta?.changes) !== 1)
@@ -256,7 +256,7 @@ export async function handleB2RevisionRunnerRequest({
       ).bind(ticketHash).first();
       if (!row) return reject("b2_revision_ticket_not_found_or_expired", 404);
       if (row.repository_id !== claims.repositoryId || row.owner_id !== claims.ownerId ||
-          row.workflow_sha !== claims.workflowSha || row.workflow_ref !== claims.workflowRef ||
+          row.workflow_sha !== claims.workflowSha || row.workflow_ref !== claims.ref ||
           row.environment !== claims.environment || row.run_id !== claims.runId ||
           Number(row.run_attempt) !== Number(claims.runAttempt))
         return reject("b2_revision_ticket_workflow_identity_mismatch", 403);
@@ -416,7 +416,7 @@ export async function handleB2RevisionRunnerRequest({
       ).bind(body.ticket_id).first();
       if (!row) return reject("b2_revision_ticket_not_consumed", 403);
       if (row.repository_id !== claims.repositoryId || row.owner_id !== claims.ownerId ||
-          row.workflow_sha !== claims.workflowSha || row.workflow_ref !== claims.workflowRef ||
+          row.workflow_sha !== claims.workflowSha || row.workflow_ref !== claims.ref ||
           row.environment !== claims.environment || row.run_id !== claims.runId ||
           Number(row.run_attempt) !== Number(claims.runAttempt))
         return reject("b2_revision_report_workflow_identity_mismatch", 403);

@@ -6,6 +6,7 @@ const OIDC_TOKEN = "e".repeat(120) + "." + "c".repeat(80) + "." + "s".repeat(120
 const claims = {
   repository: "firnandabagus01-hub/asettrack-deploy-runner-",
   repositoryId: "1488826638", ownerId: "352497178",
+  ref: "refs/heads/main",
   workflowSha: "a".repeat(40), workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-source-verification.yml@refs/heads/main",
   environment: "staging", runId: "10000000001", runAttempt: "1"
 };
@@ -115,6 +116,10 @@ test("ticket endpoint binds a B2 revision to the authenticated workflow run", as
   assert.match(insertedSql, /INSERT INTO source_revision_access_tickets/);
   assert.equal(insertedArgs[13], claims.repositoryId);
   assert.equal(insertedArgs[14], claims.ownerId);
+  // D1 column workflow_ref is intentionally constrained to the trusted branch ref;
+  // the full workflow path remains independently pinned by the OIDC verifier.
+  assert.equal(insertedArgs[16], "refs/heads/main");
+  assert.equal(claims.workflowRef, "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-source-verification.yml@refs/heads/main");
   assert.equal(insertedArgs[17], "staging");
 });
 test("source bundle endpoint rejects a ticket from a different OIDC run", async () => {
@@ -127,7 +132,7 @@ test("source bundle endpoint rejects a ticket from a different OIDC run", async 
       manifest_object_key: "devstudio/workspace/manifests/website.json",
       manifest_sha256: "b".repeat(64), repository_id: claims.repositoryId,
       owner_id: claims.ownerId, workflow_sha: claims.workflowSha,
-      workflow_ref: claims.workflowRef, environment: "staging",
+      workflow_ref: claims.ref, environment: "staging",
       run_id: "different-run", run_attempt: 1, expires_at: "2099-01-01T00:00:00.000Z",
       validation_level: "archive_safety_required_paths", slug: "asettrack-website"
     }) : null
@@ -171,7 +176,7 @@ test("source bundle verifies B2 container, decrypted ZIP, manifest, and writes o
       manifest_object_key: "devstudio/workspace/manifests/website.json",
       manifest_sha256: manifestHash, repository_id: claims.repositoryId,
       owner_id: claims.ownerId, workflow_sha: claims.workflowSha,
-      workflow_ref: claims.workflowRef, environment: "staging",
+      workflow_ref: claims.ref, environment: "staging",
       run_id: claims.runId, run_attempt: 1, expires_at: "2099-01-01T00:00:00.000Z",
       validation_level: "archive_safety_required_paths", slug: "asettrack-website"
     }) : null
@@ -234,7 +239,7 @@ test("offline verification report creates the attestation only after the ticket 
       project_id: "project-asettrack-website", revision_id: "b2-revision-website",
       target: "website", source_sha256: "a".repeat(64), manifest_sha256: "b".repeat(64),
       repository_id: claims.repositoryId, owner_id: claims.ownerId,
-      workflow_sha: claims.workflowSha, workflow_ref: claims.workflowRef,
+      workflow_sha: claims.workflowSha, workflow_ref: claims.ref,
       environment: "staging", run_id: claims.runId, run_attempt: 1,
       consumed_at: "2026-12-19T10:00:00.000Z", archive_bytes: 2048,
       slug: "asettrack-website"

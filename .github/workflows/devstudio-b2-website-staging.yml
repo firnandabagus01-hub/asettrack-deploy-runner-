@@ -304,6 +304,7 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
+          if [ ! -f "$work/admitted" ]; then echo "No staging job was admitted; failure callback skipped."; exit 0; fi
           oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
           oidc_response="$(curl --fail --silent --show-error --max-time 20 \
             -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"

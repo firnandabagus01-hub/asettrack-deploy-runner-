@@ -70,7 +70,9 @@ function requiredCapability(pathname, method) {
   }
   if (pathname === "/api/v1/source-intake") return "source.edit";
   if (pathname === "/api/v1/admin/source-vault/tree" || pathname === "/api/v1/admin/source-vault/file" ||
-      pathname === "/api/v1/admin/source-vault/download") return "source.read";
+      pathname === "/api/v1/admin/source-vault/download" || pathname === "/api/v1/admin/source-vault/inspect" ||
+      pathname === "/api/v1/admin/source-vault/validate-bundle" ||
+      pathname === "/api/v1/admin/workspace-vault/probe") return "source.read";
   if (pathname === "/api/v1/admin/source-vault/register-revisions") return "revisions.manage";
   if (pathname === "/api/v1/admin/d1-readonly-audit") return "activity.read";
   if (pathname === "/api/v1/security/status") return "security.read";

@@ -50,9 +50,9 @@ jobs:
           [[ "$JOB_ID" =~ ^[A-Za-z0-9-]{16,64}$ ]] || { echo "::error::Invalid staging job ID."; exit 2; }
           work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
           install -d -m 0700 "$work"
-          printf '%s\n' "$REVISION_ID" > "$work/claim-id"
+          printf '%s\n' "$REVISION_ID" > "$work/revision-id"
           printf '%s\n' "$JOB_ID" > "$work/job-id"
-          chmod 0600 "$work/claim-id" "$work/job-id"
+          chmod 0600 "$work/revision-id" "$work/job-id"
           echo "B2 revision and staging job identifiers accepted; immutable source remains in B2."
 
       - name: Atomically admit the verified B2 Website revision and obtain one-time source ticket
@@ -63,6 +63,7 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
+          if [ ! -f "$work/admitted" ]; then echo "No B2 staging job was admitted; no failure callback is needed."; exit 0; fi
           oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
           oidc_response="$(curl --fail --silent --show-error --max-time 20 \
             -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
@@ -295,7 +296,7 @@ jobs:
           echo "B2 artifact upload and independent SHA-256 read-back succeeded; Worker committed the immutable receipt and completed the job."
 
       - name: Record failed or cancelled B2 Website staging job
-        if: ${{ (failure() || cancelled()) && hashFiles(format('{0}/devstudio-b2-website-staging-{1}/admitted', runner.temp, github.run_id)) != '' }}
+        if: ${{ failure() || cancelled() }}
         shell: bash
         env:
           REVISION_ID: ${{ inputs.revision_id }}

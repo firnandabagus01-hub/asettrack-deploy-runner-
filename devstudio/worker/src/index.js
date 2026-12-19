@@ -74,6 +74,11 @@ function requiredCapability(pathname, method) {
   if (pathname === "/api/v1/admin/source-vault/register-revisions") return "revisions.manage";
   if (pathname === "/api/v1/admin/d1-readonly-audit") return "activity.read";
   if (pathname === "/api/v1/security/status") return "security.read";
+  if (pathname === "/api/v1/team/accounts" && method === "GET") return "team.read";
+  if (pathname === "/api/v1/team/invites" && method === "POST") return "team.invite";
+  if (pathname.startsWith("/api/v1/team/accounts/") && method === "PATCH") return "team.manage";
+  if (parts[1] === "api" && parts[2] === "v1" && parts[3] === "projects" &&
+      parts[5] === "code-changes" && parts[7] === "apply") return "source.edit";
   return null;
 }
 let jwksCache = null;

@@ -1,6 +1,7 @@
 import { verifyGitHubActionsOidcToken } from "./github-oidc-verifier.js";
 import { createB2SourceVaultInspector } from "./b2-source-vault-inspector.js";
 import { createB2WorkspaceVault } from "./b2-workspace-vault.js";
+import { createB2ArtifactVault } from "./b2-artifact-vault.js";
 import { decryptDvb2SourceBundle } from "./dvb2-source-decrypt.js";
 import { inspectSourceZip } from "./source-zip-safety.js";
 import { sha256Hex } from "./source-intake-contract.js";
@@ -10,6 +11,9 @@ const BUNDLE_PATH = "/internal/b2-revision-runner/source-bundle";
 const REPORT_PATH = "/internal/b2-revision-runner/verification-report";
 const BUILD_TICKET_PATH = "/internal/b2-revision-runner/build-tickets";
 const BUILD_BUNDLE_PATH = "/internal/b2-revision-runner/build-source-bundle";
+const BUILD_ARTIFACT_PATH = "/internal/b2-revision-runner/artifact-upload";
+const BUILD_FAILURE_PATH = "/internal/b2-revision-runner/job-failure";
+const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024;
 const MAX_CONTAINER_BYTES = 50 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 250 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 8 * 1024;
@@ -150,6 +154,30 @@ async function readBoundedJson(request, maximum) {
   try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
   catch { return null; }
 }
+async function readBoundedBytes(request, maximum) {
+  const declared = request.headers.get("content-length");
+  if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > maximum))
+    return null;
+  if (!request.body?.getReader) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const {done,value}=await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maximum) { await reader.cancel(); return null; }
+      chunks.push(value);
+    }
+  } catch { return null; }
+  finally { try { reader.releaseLock(); } catch {} }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk,offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
 function archiveHasTarget(entries, target) {
   const names = new Set(entries.map(name => String(name).toLowerCase()));
   const required = target.required.every(name => names.has(name.toLowerCase()));
@@ -325,6 +353,137 @@ export async function handleB2RevisionRunnerRequest({
       const reason = /^[A-Za-z0-9_]+$/.test(error?.message || "") ? error.message : "b2_revision_ticket_issue_failed";
       return reject(reason, 503);
     }
+  }
+
+  if (url.pathname === BUILD_ARTIFACT_PATH) {
+    if (request.method !== "POST") return reject("method_not_allowed",405);
+    const auth = await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-website-staging.yml"));
+    if (auth.response) return auth.response;
+    const ticket = ticketBearer(new Request(request.url,{headers:{
+      "x-b2-revision-ticket":request.headers.get("x-b2-build-ticket") || ""
+    }}));
+    if (!ticket) return reject("unauthorized",401);
+    const contentType=(request.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
+    const sourceSha=request.headers.get("x-artifact-sha256")||"";
+    const manifestSha=request.headers.get("x-manifest-sha256")||"";
+    if (contentType!=="application/zip" || !/^[a-f0-9]{64}$/.test(sourceSha) ||
+        !/^[a-f0-9]{64}$/.test(manifestSha))
+      return reject("invalid_b2_artifact_metadata");
+    const bytes=await readBoundedBytes(request,MAX_ARTIFACT_BYTES);
+    if (!bytes || bytes.byteLength<1) return reject("b2_artifact_body_invalid_or_too_large",413);
+    try {
+      const actualSha=await sha256Hex(bytes);
+      if (actualSha!==sourceSha) return reject("b2_artifact_sha256_mismatch",422);
+      const claims=auth.claims;
+      const ticketHash=await sha256Hex(new TextEncoder().encode(ticket));
+      const row=await env.DB.prepare(
+        "SELECT t.ticket_id,t.project_id,t.revision_id,t.job_id,t.target,t.source_sha256,t.manifest_sha256,"+
+        "t.repository_id,t.owner_id,t.workflow_sha,t.workflow_ref,t.environment,t.run_id,t.run_attempt,"+
+        "j.status AS job_status,j.runner_run_id,v.source_sha256 AS verified_source_sha256,"+
+        "v.manifest_sha256 AS verified_manifest_sha256 "+
+        "FROM b2_revision_build_tickets t INNER JOIN jobs j ON j.job_id=t.job_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=t.project_id AND v.revision_id=t.revision_id "+
+        "WHERE t.ticket_sha256=? AND t.ticket_kind='artifact-upload' AND t.consumed_at IS NULL "+
+        "AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(ticketHash).first();
+      if (!row) return reject("b2_artifact_ticket_not_found_or_expired",404);
+      if (row.repository_id!==claims.repositoryId || row.owner_id!==claims.ownerId ||
+          row.workflow_sha!==claims.workflowSha || row.workflow_ref!==claims.ref ||
+          row.environment!==claims.environment || row.run_id!==claims.runId ||
+          Number(row.run_attempt)!==Number(claims.runAttempt))
+        return reject("b2_artifact_ticket_workflow_identity_mismatch",403);
+      if (row.target!=="website" || row.job_status!=="running" || row.runner_run_id!==claims.runId ||
+          row.source_sha256!==row.verified_source_sha256 ||
+          row.manifest_sha256!==row.verified_manifest_sha256 || row.manifest_sha256!==manifestSha)
+        return reject("b2_artifact_job_or_revision_identity_mismatch",409);
+      const consumed=await env.DB.prepare(
+        "UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id=? AND consumed_at IS NULL "+
+        "AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(new Date().toISOString(),row.ticket_id).run();
+      if (consumed?.success===false || Number(consumed?.meta?.changes)!==1)
+        return reject("b2_artifact_ticket_already_consumed",409);
+      const vault=await createB2ArtifactVault({
+        applicationKeyId:env.B2_ARTIFACTS_KEY_ID,
+        applicationKey:env.B2_ARTIFACTS_APPLICATION_KEY,
+        expectedBucketId:env.B2_SOURCE_EXPECTED_BUCKET_ID,
+        expectedBucketName:env.B2_SOURCE_EXPECTED_BUCKET_NAME
+      });
+      const receipt=await vault.putImmutable({jobId:row.job_id,bytes,
+        expectedSha256:sourceSha,contentType});
+      if (receipt?.readbackVerified!==true || receipt.immutable!==true ||
+          receipt.sha256!==sourceSha || receipt.storedBytes!==bytes.byteLength ||
+          !receipt.objectName?.startsWith("devstudio/artifacts/"))
+        return reject("b2_artifact_readback_not_verified",503);
+      const artifactId=crypto.randomUUID();
+      const verifiedAt=new Date().toISOString();
+      const inserted=await env.DB.prepare(
+        "INSERT INTO b2_build_artifacts (artifact_id,job_id,project_id,revision_id,target,object_key,"+
+        "sha256,manifest_sha256,byte_length,content_type,file_name,run_id,run_attempt,readback_verified_at) "+
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+      ).bind(artifactId,row.job_id,row.project_id,row.revision_id,row.target,receipt.objectName,
+        sourceSha,manifestSha,bytes.byteLength,contentType,"website-staging.zip",
+        claims.runId,Number(claims.runAttempt),verifiedAt).run();
+      if (inserted?.success===false || Number(inserted?.meta?.changes)!==1)
+        return reject("b2_artifact_receipt_persistence_failed",503);
+      return json(201,{status:"succeeded",artifact_id:artifactId,job_id:row.job_id,
+        revision_id:row.revision_id,object_key:receipt.objectName,sha256:sourceSha,
+        byte_length:bytes.byteLength,readback_verified:true,finished_at:verifiedAt});
+    } catch(error) {
+      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"b2_artifact_upload_failed";
+      console.error("[DevStudio B2 artifact runner]",JSON.stringify({errorCode:reason}));
+      return reject(reason,503);
+    } finally { bytes.fill(0); }
+  }
+
+  if (url.pathname === BUILD_FAILURE_PATH) {
+    if (request.method!=="POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-website-staging.yml"));
+    if (auth.response) return auth.response;
+    const ticket=ticketBearer(new Request(request.url,{headers:{
+      "x-b2-revision-ticket":request.headers.get("x-b2-build-ticket")||""
+    }}));
+    if (!ticket) return reject("unauthorized",401);
+    const body=await readBoundedJson(request,2048);
+    if (!body || typeof body!=="object" || Array.isArray(body) ||
+        Object.keys(body).join(",")!=="reason_code" ||
+        typeof body.reason_code!=="string" || !/^[a-z0-9_]{1,80}$/.test(body.reason_code))
+      return reject("invalid_b2_build_failure_report");
+    try {
+      const claims=auth.claims;
+      const hash=await sha256Hex(new TextEncoder().encode(ticket));
+      const row=await env.DB.prepare(
+        "SELECT ticket_id,project_id,job_id,repository_id,owner_id,workflow_sha,workflow_ref,"+
+        "environment,run_id,run_attempt FROM b2_revision_build_tickets "+
+        "WHERE ticket_sha256=? AND ticket_kind='job-failure' AND consumed_at IS NULL "+
+        "AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(hash).first();
+      if (!row) return reject("b2_failure_ticket_not_found_or_expired",404);
+      if (row.repository_id!==claims.repositoryId || row.owner_id!==claims.ownerId ||
+          row.workflow_sha!==claims.workflowSha || row.workflow_ref!==claims.ref ||
+          row.environment!==claims.environment || row.run_id!==claims.runId ||
+          Number(row.run_attempt)!==Number(claims.runAttempt))
+        return reject("b2_failure_ticket_workflow_identity_mismatch",403);
+      const now=new Date().toISOString();
+      const results=await env.DB.batch([
+        env.DB.prepare("UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id=? "+
+          "AND consumed_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(now,row.ticket_id),
+        env.DB.prepare("UPDATE jobs SET status='failed',finished_at=? WHERE job_id=? "+
+          "AND status='running' AND runner_run_id=?").bind(now,row.job_id,claims.runId),
+        env.DB.prepare("INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) "+
+          "VALUES(?,?,?,?,?,?,?)").bind("b2-build-failed:"+row.ticket_id,
+          "github-actions:"+claims.repositoryId+":"+claims.runId+":"+claims.runAttempt,
+          "build.b2_revision_job.failed","job",row.job_id,row.project_id,
+          JSON.stringify({reason_code:body.reason_code,run_id:claims.runId,
+            run_attempt:Number(claims.runAttempt)}))
+      ]);
+      if (!Array.isArray(results) || results.length!==3 ||
+          results.some(result=>result?.success===false) ||
+          results.some(result=>Number(result?.meta?.changes)!==1))
+        return reject("b2_build_failure_record_rejected",409);
+      return json(200,{status:"failed",job_id:row.job_id,reason_code:body.reason_code,finished_at:now});
+    } catch { return unavailable(); }
   }
 
   if (url.pathname === BUILD_BUNDLE_PATH) {

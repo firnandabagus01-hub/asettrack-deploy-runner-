@@ -14,8 +14,10 @@ const env = {
   B2_REVISION_RUNNER_ENABLED: "true",
   B2_WEBSITE_STAGING_RUNNER_ENABLED: "true",
   B2_ARTIFACT_UPLOAD_ENABLED: "true",
-  B2_ARTIFACTS_KEY_ID: "artifact-key-id",
-  B2_ARTIFACTS_APPLICATION_KEY: "artifact-key-secret",
+  B2_ARTIFACT_APPLICATION_KEY_ID: "artifact-key-id",
+  B2_ARTIFACT_APPLICATION_KEY: "artifact-key-secret",
+  B2_ARTIFACT_EXPECTED_BUCKET_ID: "14e9650daea37a5dad2a021d",
+  B2_ARTIFACT_EXPECTED_BUCKET_NAME: "palapa-devstudio-vault",
   SOURCE_REVISION_ACCESS_TICKETS_READY: "true",
   SOURCE_VAULT_DECRYPT_CHECK_ENABLED: "true",
   DEVSTUDIO_OIDC_AUDIENCE: "palapa-devstudio-staging",
@@ -451,9 +453,12 @@ test("Website staging artifact endpoint requires scoped ticket and verified B2 r
     env:{...env,DB:db},verifyOidc,
     artifactVaultFactory:async()=>({putImmutable:async input=>{
       uploaded=true;
+      assert.equal(input.projectId,"project-asettrack-website");
       assert.equal(input.jobId,"job-website-01");
+      assert.equal(input.runId,claims.runId);
+      assert.equal(input.runAttempt,1);
       assert.equal(input.expectedSha256,artifactSha);
-      return {objectName:"devstudio/workspace/artifacts/job-website-01/unique.zip",
+      return {objectName:"devstudio/artifacts/project-asettrack-website/job-website-01/100000000001-attempt-1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.zip",
         storedBytes:artifact.byteLength,sha256:artifactSha,readbackVerified:true,immutable:true};
     }})
   });

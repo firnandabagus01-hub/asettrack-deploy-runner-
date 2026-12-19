@@ -12,6 +12,12 @@ const claims = {
 };
 const env = {
   B2_REVISION_RUNNER_ENABLED: "true",
+  B2_WEBSITE_STAGING_RUNNER_ENABLED: "true",
+  B2_ARTIFACT_UPLOAD_ENABLED: "true",
+  B2_ARTIFACT_APPLICATION_KEY_ID: "artifact-key-id",
+  B2_ARTIFACT_APPLICATION_KEY: "artifact-key-secret",
+  B2_ARTIFACT_EXPECTED_BUCKET_ID: "14e9650daea37a5dad2a021d",
+  B2_ARTIFACT_EXPECTED_BUCKET_NAME: "palapa-devstudio-vault",
   SOURCE_REVISION_ACCESS_TICKETS_READY: "true",
   SOURCE_VAULT_DECRYPT_CHECK_ENABLED: "true",
   DEVSTUDIO_OIDC_AUDIENCE: "palapa-devstudio-staging",
@@ -263,4 +269,303 @@ test("offline verification report creates the attestation only after the ticket 
   assert.equal(response.status, 201);
   assert.equal((await response.json()).status, "verified");
   assert.equal(batchCount, 2);
+});
+
+
+test("Website build admission requires verified staging job and binds exact OIDC workflow", async () => {
+  let expectedWorkflow = null;
+  let batchSql = [];
+  const db = dbWith({
+    first: async (sql, args) => sql.includes("FROM jobs j") ? ({
+      job_id: "job-website-01", project_id: "project-asettrack-website",
+      revision_id: "b2-revision-website", target: "website",
+      source_sha256: "a".repeat(64), manifest_sha256: "b".repeat(64)
+    }) : null,
+    batch: async statements => {
+      batchSql = statements.map(statement => statement.sql);
+      return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+    }
+  });
+  const verifyBuildOidc = async ({ token, expected }) => {
+    expectedWorkflow = expected.workflowRef;
+    return { ok: token === OIDC_TOKEN, value: claims };
+  };
+  const response = await handleB2RevisionRunnerRequest({
+    request: request("/internal/b2-revision-runner/build-tickets", {
+      body: { job_id: "job-website-01", revision_id: "b2-revision-website", target: "website" }
+    }),
+    env: { ...env, DB: db }, verifyOidc: verifyBuildOidc
+  });
+  assert.equal(response.status, 201);
+  const value = await response.json();
+  assert.equal(value.ticket_kind, "build-download");
+  assert.equal(value.job_id, "job-website-01");
+  assert.equal(value.revision_id, "b2-revision-website");
+  assert.equal(value.source_sha256, "a".repeat(64));
+  assert.equal(expectedWorkflow,
+    "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-website-staging.yml@refs/heads/main");
+  assert.match(batchSql[0], /INSERT INTO b2_revision_build_tickets/);
+  assert.match(batchSql[1], /UPDATE jobs SET status='running',runner_run_id=/);
+  assert.match(batchSql[2], /INSERT INTO audit_events/);
+});
+
+test("Website build admission rejects non-Website or malformed job request", async () => {
+  const response = await handleB2RevisionRunnerRequest({
+    request: request("/internal/b2-revision-runner/build-tickets", {
+      body: { job_id: "job-website-01", revision_id: "b2-revision-website", target: "android-group" }
+    }),
+    env: { ...env, DB: dbWith() }, verifyOidc
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "invalid_b2_build_ticket_request");
+});
+
+
+test("Website build source delivery rejects tickets bound to a different workflow run", async () => {
+  const db = dbWith({
+    first: async sql => sql.includes("FROM b2_revision_build_tickets") ? ({
+      ticket_id:"33333333-3333-4333-8333-333333333333",project_id:"project-asettrack-website",
+      revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
+      source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
+      repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+      workflow_ref:claims.ref,environment:"staging",run_id:"different-run",run_attempt:1,
+      expires_at:"2099-01-01T00:00:00.000Z",container_object_key:"devstudio/source/bundle.enc",
+      container_sha256:"c".repeat(64),container_bytes:100,archive_bytes:50,
+      manifest_object_key:"devstudio/workspace/manifests/website.json",
+      validation_level:"archive_safety_required_paths",slug:"asettrack-website",
+      job_status:"running",runner_run_id:"different-run"
+    }) : null
+  });
+  const ticket="t".repeat(43);
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/build-source-bundle",{
+      method:"GET",headers:{authorization:"Bearer "+OIDC_TOKEN,
+        "x-b2-revision-ticket":ticket,"cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:db},verifyOidc,
+    inspectorFactory:async()=>{throw new Error("must_not_read_source");}
+  });
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"b2_build_ticket_workflow_identity_mismatch");
+});
+
+test("Website build source delivery verifies B2 container, manifest, archive, and consumes ticket once", async () => {
+  const archive=new Uint8Array([1,2,3,4,5,6]);
+  const hash=async bytes=>{
+    const value=await crypto.subtle.digest("SHA-256",bytes);
+    return Array.from(new Uint8Array(value),b=>b.toString(16).padStart(2,"0")).join("");
+  };
+  const sourceSha=await hash(archive);
+  const manifestBytes=new TextEncoder().encode(JSON.stringify({
+    archive_size:archive.byteLength,manifest_version:1,project_slug:"asettrack-website",
+    revision_id:"b2-revision-website",source_sha256:sourceSha,target:"website"
+  }));
+  const manifestSha=await hash(manifestBytes);
+  const container=new Uint8Array([9,8,7]);
+  let consumedSql="";
+  const db=dbWith({
+    first:async sql=>sql.includes("FROM b2_revision_build_tickets")?({
+      ticket_id:"44444444-4444-4444-8444-444444444444",project_id:"project-asettrack-website",
+      revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
+      source_sha256:sourceSha,manifest_sha256:manifestSha,
+      repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+      workflow_ref:claims.ref,environment:"staging",run_id:claims.runId,run_attempt:1,
+      expires_at:"2099-01-01T00:00:00.000Z",container_object_key:"devstudio/source/bundle.enc",
+      container_sha256:"c".repeat(64),container_bytes:container.byteLength,archive_bytes:archive.byteLength,
+      manifest_object_key:"devstudio/workspace/manifests/website.json",
+      validation_level:"archive_safety_required_paths",slug:"asettrack-website",
+      job_status:"running",runner_run_id:claims.runId
+    }):null
+  });
+  const originalPrepare=db.prepare.bind(db);
+  db.prepare=sql=>{
+    const statement=originalPrepare(sql);
+    const originalBind=statement.bind;
+    statement.bind=(...args)=>{
+      if(sql.includes("UPDATE b2_revision_build_tickets SET consumed_at")) consumedSql=sql;
+      return originalBind(...args);
+    };
+    return statement;
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/build-source-bundle",{
+      method:"GET",headers:{authorization:"Bearer "+OIDC_TOKEN,
+        "x-b2-revision-ticket":"t".repeat(43),"cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:db},verifyOidc,
+    inspectorFactory:async()=>({readImmutable:async()=>({
+      bytes:container.slice(),storedBytes:container.byteLength,readbackVerified:true
+    })}),
+    workspaceFactory:async()=>({readImmutable:async()=>({
+      bytes:manifestBytes.slice(),readbackVerified:true
+    })}),
+    decrypt:async()=>archive.slice(),
+    inspectZip:()=>({ok:true,value:{entries:[
+      "WEBSITE/02_WORKING/package.json","WEBSITE/02_WORKING/package-lock.json",
+      "WEBSITE/02_WORKING/src/App.jsx"
+    ]}})
+  });
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("x-source-sha256"),sourceSha);
+  assert.equal(response.headers.get("x-manifest-sha256"),manifestSha);
+  assert.equal(await hash(new Uint8Array(await response.arrayBuffer())),sourceSha);
+  assert.match(consumedSql,/consumed_at IS NULL/);
+});
+
+
+test("Website staging artifact endpoint requires scoped ticket and verified B2 read-back receipt", async () => {
+  const artifact=new Uint8Array([80,75,3,4,9,8,7]);
+  const hash=async bytes=>{
+    const value=await crypto.subtle.digest("SHA-256",bytes);
+    return Array.from(new Uint8Array(value),b=>b.toString(16).padStart(2,"0")).join("");
+  };
+  const artifactSha=await hash(artifact);
+  const manifestSha="b".repeat(64);
+  let uploaded=false, insertedSql="";
+  const db=dbWith({
+    first:async sql=>sql.includes("FROM b2_revision_build_tickets")?({
+      ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
+      revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
+      source_sha256:"a".repeat(64),manifest_sha256:manifestSha,
+      repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+      workflow_ref:claims.ref,environment:"staging",run_id:claims.runId,run_attempt:1,
+      job_status:"running",runner_run_id:claims.runId,
+      verified_source_sha256:"a".repeat(64),verified_manifest_sha256:manifestSha
+    }):null
+  });
+  const originalPrepare=db.prepare.bind(db);
+  db.prepare=sql=>{
+    const statement=originalPrepare(sql);
+    const originalBind=statement.bind;
+    statement.bind=(...args)=>{
+      if(sql.includes("INSERT INTO b2_build_artifacts")) insertedSql=sql;
+      return originalBind(...args);
+    };
+    return statement;
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/artifact-upload",{
+      method:"POST",headers:{authorization:"Bearer "+OIDC_TOKEN,
+        "x-b2-build-ticket":"t".repeat(43),"x-artifact-sha256":artifactSha,
+        "x-manifest-sha256":manifestSha,"content-type":"application/zip",
+        "cf-connecting-ip":"192.0.2.10"},body:artifact
+    }),
+    env:{...env,DB:db},verifyOidc,
+    artifactVaultFactory:async()=>({putImmutable:async input=>{
+      uploaded=true;
+      assert.equal(input.projectId,"project-asettrack-website");
+      assert.equal(input.jobId,"job-website-01");
+      assert.equal(input.runId,claims.runId);
+      assert.equal(input.runAttempt,1);
+      assert.equal(input.expectedSha256,artifactSha);
+      return {objectName:"devstudio/artifacts/project-asettrack-website/job-website-01/"+claims.runId+"-attempt-1-"+artifactSha+".zip",
+        storedBytes:artifact.byteLength,sha256:artifactSha,readbackVerified:true,immutable:true};
+    }})
+  });
+  assert.equal(response.status,201);
+  assert.equal(uploaded,true);
+  assert.match(insertedSql,/INSERT INTO b2_build_artifacts/);
+  const result=await response.json();
+  assert.equal(result.status,"succeeded");
+  assert.equal(result.readback_verified,true);
+  assert.equal(result.sha256,artifactSha);
+});
+
+test("Website staging artifact endpoint rejects artifact digest mismatch before consuming ticket", async () => {
+  const artifact=new Uint8Array([1,2,3]);
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/artifact-upload",{
+      method:"POST",headers:{authorization:"Bearer "+OIDC_TOKEN,
+        "x-b2-build-ticket":"t".repeat(43),"x-artifact-sha256":"a".repeat(64),
+        "x-manifest-sha256":"b".repeat(64),"content-type":"application/zip",
+        "cf-connecting-ip":"192.0.2.10"},body:artifact
+    }),
+    env:{...env,DB:dbWith()},verifyOidc
+  });
+  assert.equal(response.status,422);
+  assert.equal((await response.json()).error,"b2_artifact_sha256_mismatch");
+});
+
+
+test("result tickets are minted only for the active verified Website job and exact run", async () => {
+  let insertSql="";
+  const db=dbWith({
+    first:async sql=>sql.includes("FROM jobs j")?({
+      job_id:"job-website-01",project_id:"project-asettrack-website",
+      revision_id:"b2-revision-website",target:"website",status:"running",
+      runner_run_id:claims.runId,source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64)
+    }):null
+  });
+  const originalPrepare=db.prepare.bind(db);
+  db.prepare=sql=>{
+    const statement=originalPrepare(sql);
+    const originalBind=statement.bind;
+    statement.bind=(...args)=>{if(sql.includes("INSERT INTO b2_revision_build_tickets"))insertSql=sql;return originalBind(...args);};
+    return statement;
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/result-tickets",{
+      body:{job_id:"job-website-01",revision_id:"b2-revision-website",ticket_kind:"artifact-upload"}
+    }),
+    env:{...env,DB:db},verifyOidc
+  });
+  assert.equal(response.status,201);
+  const value=await response.json();
+  assert.equal(value.ticket_kind,"artifact-upload");
+  assert.match(value.ticket,/^[A-Za-z0-9_-]{43}$/);
+  assert.match(insertSql,/ticket_kind/);
+});
+
+test("result ticket endpoint rejects unsupported ticket kind", async () => {
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/result-tickets",{
+      body:{job_id:"job-website-01",revision_id:"b2-revision-website",ticket_kind:"build-download"}
+    }),
+    env:{...env,DB:dbWith()},verifyOidc
+  });
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"invalid_b2_result_ticket_request");
+});
+
+
+test("scheduled B2 Website runner polls only a verified queued staging job", async () => {
+  let expectedEvents=[];
+  let querySql="";
+  const db=dbWith({
+    first:async sql=>{
+      querySql=sql;
+      return sql.includes("FROM jobs j")?{
+        job_id:"job-website-queue-01",revision_id:"b2-revision-website",target:"website"
+      }:null;
+    }
+  });
+  const scheduleVerifier=async({token,expected})=>{
+    expectedEvents=expected.eventNames;
+    return {ok:token===OIDC_TOKEN,value:{...claims,eventName:"schedule"}};
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/next-job",{
+      method:"GET",headers:{authorization:"Bearer "+OIDC_TOKEN,"cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:db},verifyOidc:scheduleVerifier
+  });
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{
+    job_id:"job-website-queue-01",revision_id:"b2-revision-website",target:"website"
+  });
+  assert.deepEqual(expectedEvents,["workflow_dispatch","schedule"]);
+  assert.match(querySql,/j.status='queued'/);
+  assert.match(querySql,/source_vault_registrations/);
+  assert.match(querySql,/revision_verifications/);
+});
+
+test("scheduled B2 Website runner returns no content when no eligible job is queued", async () => {
+  const db=dbWith({first:async()=>null});
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/next-job",{
+      method:"GET",headers:{authorization:"Bearer "+OIDC_TOKEN,"cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:db},verifyOidc
+  });
+  assert.equal(response.status,204);
 });

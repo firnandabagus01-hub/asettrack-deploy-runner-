@@ -13,7 +13,7 @@ function json(status, payload) {
 }
 function reject(error, status = 400) { return json(status, { error }); }
 function configured(env) {
-  return env?.DEVSTUDIO_API_ENABLED === "true" && env.DB &&
+  return env?.DEVSTUDIO_BUILD_CENTER_ENABLED === "true" && env.DB &&
     typeof env.DB.prepare === "function" && typeof env.API_RATE_LIMITER?.limit === "function" &&
     ["B2_ARTIFACT_APPLICATION_KEY_ID","B2_ARTIFACT_APPLICATION_KEY",
       "B2_ARTIFACT_EXPECTED_BUCKET_ID","B2_ARTIFACT_EXPECTED_BUCKET_NAME"]

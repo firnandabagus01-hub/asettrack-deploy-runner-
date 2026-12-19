@@ -63,13 +63,15 @@ function validClaims(claims, expected, nowSeconds) {
     ["repository_owner_id", expected.ownerId],
     ["ref", expected.ref],
     ["workflow_ref", expected.workflowRef],
-    ["event_name", "workflow_dispatch"],
     ["runner_environment", "github-hosted"],
     ["environment", expected.environment]
   ];
   for (const [key, value] of exact) {
     if (typeof value !== "string" || !value || claims[key] !== value) return false;
   }
+  const allowedEvents = Array.isArray(expected.eventNames) ? expected.eventNames : [expected.eventName || "workflow_dispatch"];
+  if (!allowedEvents.length || allowedEvents.some(value => typeof value !== "string" || !value) ||
+      !allowedEvents.includes(claims.event_name)) return false;
   // The workflow path is pinned; the commit SHA is dynamic across trusted main updates.
   // Require a well-formed signed SHA and optionally enforce a pin when one is configured.
   if (typeof claims.workflow_sha !== "string" || !/^[a-f0-9]{40}$/.test(claims.workflow_sha)) return false;

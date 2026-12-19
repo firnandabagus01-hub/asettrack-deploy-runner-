@@ -596,6 +596,67 @@ async function createProjectJob(request, session, env, config, slug) {
         return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
       return unavailable();
     }
+    // Prefer the current B2 source-of-truth path. Legacy Source Intake remains
+    // available only for revisions that have no B2-native registration.
+    const b2Registration = await env.DB.prepare(
+      `SELECT s.registration_id,s.project_id,r.revision_id,r.source_sha256,r.manifest_sha256
+       FROM projects p
+       INNER JOIN project_memberships m
+         ON m.project_id=p.project_id AND m.user_id=? AND m.role IN ('operator','admin')
+       INNER JOIN revisions r ON r.project_id=p.project_id AND r.revision_id=?
+       INNER JOIN source_vault_registrations s
+         ON s.project_id=r.project_id AND s.revision_id=r.revision_id
+       INNER JOIN revision_verifications v
+         ON v.project_id=r.project_id AND v.revision_id=r.revision_id
+        AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256
+       WHERE p.slug=? AND p.status='active'
+         AND s.validation_level='archive_safety_required_paths'
+       LIMIT 1`
+    ).bind(session.uid,body.revision_id,slug).first();
+    if (b2Registration?.registration_id) {
+      // Never queue a B2-native job unless the matching runner and private
+      // artifact read-back path are explicitly enabled on the Worker.
+      if (env.B2_WEBSITE_STAGING_RUNNER_ENABLED!=="true" ||
+          env.B2_ARTIFACT_UPLOAD_ENABLED!=="true" ||
+          !env.B2_ARTIFACT_APPLICATION_KEY_ID || !env.B2_ARTIFACT_APPLICATION_KEY ||
+          !env.B2_ARTIFACT_EXPECTED_BUCKET_ID || !env.B2_ARTIFACT_EXPECTED_BUCKET_NAME)
+        return unavailable();
+      const jobId=crypto.randomUUID();
+      const insertJob=env.DB.prepare(
+        `INSERT INTO jobs (job_id,project_id,revision_id,environment_id,target,status,requested_by)
+         SELECT ?,p.project_id,r.revision_id,e.environment_id,'website','queued',?
+         FROM projects p
+         INNER JOIN project_memberships m ON m.project_id=p.project_id AND m.user_id=?
+         INNER JOIN revisions r ON r.project_id=p.project_id AND r.revision_id=?
+         INNER JOIN source_vault_registrations s
+           ON s.project_id=r.project_id AND s.revision_id=r.revision_id AND s.registration_id=?
+         INNER JOIN revision_verifications v
+           ON v.project_id=r.project_id AND v.revision_id=r.revision_id
+          AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256
+         INNER JOIN environments e
+           ON e.project_id=p.project_id AND e.name='staging' AND e.approval_required=1
+         WHERE p.slug=? AND p.status='active' AND m.role IN ('operator','admin')
+           AND s.validation_level='archive_safety_required_paths'`
+      ).bind(jobId,session.uid,session.uid,body.revision_id,b2Registration.registration_id,slug);
+      const audit=env.DB.prepare(
+        `INSERT INTO audit_events (event_id,project_id,actor_id,action,resource_type,resource_id,details_json)
+         SELECT ?,j.project_id,?,'build.b2_website_staging.requested','job',j.job_id,?
+         FROM jobs j WHERE j.job_id=? AND j.requested_by=?`
+      ).bind(crypto.randomUUID(),session.uid,JSON.stringify({
+        target:"website",environment:"staging",revision_id:body.revision_id,
+        source:"b2",registration_id:b2Registration.registration_id,
+        source_sha256:b2Registration.source_sha256,manifest_sha256:b2Registration.manifest_sha256
+      }),jobId,session.uid);
+      const results=await env.DB.batch([insertJob,audit]);
+      if (Number(results?.[0]?.meta?.changes??0)!==1 ||
+          Number(results?.[1]?.meta?.changes??0)!==1)
+        return json({error:"verified_b2_revision_or_staging_environment_not_found"},409);
+      return json({job:{job_id:jobId,revision_id:body.revision_id,target:"website",
+        environment:"staging",status:"queued"},source:"b2",
+        dispatch:"queued_for_runner_poll",
+        workflow:"devstudio-b2-website-staging.yml"},202);
+    }
+
     const claim = await env.DB.prepare(
       `SELECT c.claim_id
        FROM projects p
@@ -902,7 +963,13 @@ export default {
     }
     if (url.pathname === "/internal/vault/reconcile")
       return handleVaultReconciliationRequest({ request, env });
-    if (url.pathname === "/internal/b2-revision-runner/tickets" ||
+    if (url.pathname === "/internal/b2-revision-runner/next-job" ||
+        url.pathname === "/internal/b2-revision-runner/result-tickets" ||
+        url.pathname === "/internal/b2-revision-runner/artifact-upload" ||
+        url.pathname === "/internal/b2-revision-runner/job-failure" ||
+        url.pathname === "/internal/b2-revision-runner/build-source-bundle" ||
+        url.pathname === "/internal/b2-revision-runner/build-tickets" ||
+        url.pathname === "/internal/b2-revision-runner/tickets" ||
         url.pathname === "/internal/b2-revision-runner/source-bundle" ||
         url.pathname === "/internal/b2-revision-runner/verification-report")
       return handleB2RevisionRunnerRequest({ request, env });

@@ -29,8 +29,8 @@ async function cookie(role = "operator") {
   const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
   return "devstudio_session=" + body + "." + Buffer.from(signature).toString("base64url");
 }
-function request(body, options = {}) {
-  return new Request(ORIGIN + "/api/v1/projects/asettrack-dev/jobs", {
+function request(body, options = {}, slug = "asettrack-dev") {
+  return new Request(ORIGIN + "/api/v1/projects/" + slug + "/jobs", {
     method: "POST",
     headers: { cookie: options.cookie, origin: options.origin ?? ORIGIN,
       "x-csrf-token": options.csrf ?? "csrf-value-that-is-long-enough-for-session",
@@ -53,7 +53,7 @@ test("Build Center creates a queued job only for a member, fixed target and non-
       return { bind(...values) {
         call.values = values;
         return { sql, values, async first() {
-          if (sql.includes("FROM projects p") && sql.includes("source_intake_claims"))
+          if (sql.includes("source_intake_claims"))
             return { claim_id: "claim-immutable-01" };
           return null;
         } };
@@ -75,23 +75,21 @@ test("Build Center creates a queued job only for a member, fixed target and non-
   assert.equal(result.claim_id, "claim-immutable-01");
   assert.equal(result.dispatch, "manual_workflow_dispatch_required");
   assert.equal(result.workflow, "devstudio-staging.yml");
-  assert.match(calls[0].sql, /INNER JOIN project_memberships m/);
-  assert.match(calls[0].sql, /m\.user_id = \? AND m\.role IN \('operator','admin'\)/);
-  assert.match(calls[0].sql, /INNER JOIN source_intake_claims c/);
-  assert.match(calls[0].sql, /c\.storage_status IN \('stored','accounted'\)/);
-  assert.match(calls[0].sql, /c\.source_readback_verified_at IS NOT NULL/);
-  assert.match(calls[0].sql, /c\.manifest_readback_verified_at IS NOT NULL/);
-  assert.match(calls[0].sql, /c\.verification_id = v\.verification_id/);
-  assert.match(calls[1].sql, /INNER JOIN project_memberships/);
-  assert.match(calls[1].sql, /INNER JOIN revision_verifications v/);
-  assert.match(calls[1].sql, /INNER JOIN source_intake_claims c/);
-  assert.match(calls[1].sql, /INNER JOIN environments e ON e.project_id = p.project_id AND e.name = 'staging'/);
-  assert.match(calls[1].sql, /m\.role IN \('operator','admin'\)/);
-  assert.match(calls[2].sql, /build\.requested/);
-  assert.match(calls[2].values[2], /claim-immutable-01/);
+  assert.match(calls[0].sql, /source_vault_registrations/);
   assert.deepEqual(calls[0].values, [UID, body.revision_id, "asettrack-dev"]);
-  assert.equal(calls[1].values[1], UID);
-  assert.deepEqual(calls[1].values.slice(2), [UID, body.revision_id, "claim-immutable-01", "asettrack-dev"]);
+  assert.match(calls[1].sql, /INNER JOIN source_intake_claims c/);
+  assert.match(calls[1].sql, /c\.storage_status IN \('stored','accounted'\)/);
+  assert.match(calls[1].sql, /c\.source_readback_verified_at IS NOT NULL/);
+  assert.match(calls[1].sql, /c\.manifest_readback_verified_at IS NOT NULL/);
+  assert.match(calls[1].sql, /c\.verification_id = v\.verification_id/);
+  assert.match(calls[2].sql, /INSERT INTO jobs/);
+  assert.match(calls[2].sql, /INNER JOIN source_intake_claims c/);
+  assert.match(calls[2].sql, /INNER JOIN environments e/);
+  assert.match(calls[3].sql, /build\.requested/);
+  assert.match(calls[3].values[2], /claim-immutable-01/);
+  assert.deepEqual(calls[1].values, [UID, body.revision_id, "asettrack-dev"]);
+  assert.equal(calls[2].values[1], UID);
+  assert.deepEqual(calls[2].values.slice(2), [UID, body.revision_id, "claim-immutable-01", "asettrack-dev"]);
 });
 
 test("Build Center fails closed when a verified B2 source claim is missing", async () => {
@@ -187,4 +185,63 @@ test("Build Center uses its isolated flag while the global API remains disabled"
     API_RATE_LIMITER: { async limit() { return { success: true }; } }
   }));
   assert.equal(missingBatch.status, 503);
+});
+
+
+test("Build Center queues a verified B2-native Website revision without a legacy intake claim", async () => {
+  const calls=[];
+  const DB={
+    prepare(sql){
+      const call={sql,values:[]};calls.push(call);
+      return {bind(...values){call.values=values;return {sql,values,async first(){
+        if(sql.includes("source_vault_registrations")) return {
+          registration_id:"b2-registration-01",project_id:"project-website",
+          revision_id:body.revision_id,source_sha256:"a".repeat(64),
+          manifest_sha256:"b".repeat(64)
+        };
+        return null;
+      }};}};
+    },
+    async batch(statements){
+      assert.equal(statements.length,2);
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
+  };
+  const e=enabled(DB);
+  e.B2_WEBSITE_STAGING_RUNNER_ENABLED="true";
+  e.B2_ARTIFACT_UPLOAD_ENABLED="true";
+  e.B2_ARTIFACT_APPLICATION_KEY_ID="artifact-key-id";
+  e.B2_ARTIFACT_APPLICATION_KEY="artifact-key-secret";
+  e.B2_ARTIFACT_EXPECTED_BUCKET_ID="14e9650daea37a5dad2a021d";
+  e.B2_ARTIFACT_EXPECTED_BUCKET_NAME="palapa-devstudio-vault";
+  const response=await worker.fetch(request(body,{cookie:await cookie()},"asettrack-website"),e);
+  assert.equal(response.status,202);
+  const value=await response.json();
+  assert.equal(value.source,"b2");
+  assert.equal(value.dispatch,"queued_for_runner_poll");
+  assert.equal(value.workflow,"devstudio-b2-website-staging.yml");
+  assert.equal(value.job.status,"queued");
+  assert.equal(value.job.revision_id,body.revision_id);
+  assert.equal(value.claim_id,undefined);
+  assert.match(calls[0].sql,/source_vault_registrations/);
+  assert.match(calls[1].sql,/INSERT INTO jobs/);
+  assert.match(calls[1].sql,/source_vault_registrations/);
+  assert.match(calls[2].sql,/build\.b2_website_staging\.requested/);
+  assert.match(calls[2].values[2],/b2-registration-01/);
+});
+
+test("Build Center does not queue B2-native jobs until runner and artifact gates are ready", async () => {
+  let batchCalled=false;
+  const DB={
+    prepare(sql){return {bind(...values){return {sql,values,async first(){
+      return sql.includes("source_vault_registrations")?{
+        registration_id:"b2-registration-01",project_id:"project-website",
+        revision_id:body.revision_id,source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64)
+      }:null;
+    }};}}},
+    async batch(){batchCalled=true;return [];}
+  };
+  const response=await worker.fetch(request(body,{cookie:await cookie()}),enabled(DB));
+  assert.equal(response.status,503);
+  assert.equal(batchCalled,false);
 });

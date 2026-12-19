@@ -107,7 +107,8 @@ function renderBuildRequestForm(panel){
   if(!panel)return;
   const form=element("form","build-request");
   const heading=element("h3","","Buat permintaan build");
-  const note=element("p","live-empty","Permintaan hanya masuk antrean metadata. Runner belum dijalankan karena runner verifier belum terhubung dan belum menghasilkan attestation build. Validasi source B2 saja belum membuka build.");
+  const note=element("p","live-empty","Website Staging saja yang tersedia. Revisi harus memiliki attestation verifier dan source-intake B2 dengan read-back SHA-256 yang cocok. Dispatch workflow masih manual; runner tetap terkunci sampai aktivasi terpisah.");
+  const dispatchPanel=element("div","build-dispatch");
   form.append(heading,note);
   const canRequest=["operator","admin"].includes(session?.role);
   const eligible=workspaceState.projects.filter(project=>canRequest&&["operator","admin"].includes(project.role));
@@ -120,13 +121,13 @@ function renderBuildRequestForm(panel){
   for(const item of eligible){const option=element("option","",projectLabel(item));option.value=item.slug;project.append(option)}
   const revision=element("select","build-control");
   const target=element("select","build-control");
-  for(const [value,label] of [["website","Website"],["android-group","Android Group"]]){
-    const option=element("option","",label);option.value=value;target.append(option);
-  }
+  const websiteOption=element("option","","Website · Staging");websiteOption.value="website";target.append(websiteOption);
+  const androidOption=element("option","","Android Group · terkunci (capsule offline belum tervalidasi)");
+  androidOption.value="android-group";androidOption.disabled=true;target.append(androidOption);
   const environment=element("select","build-control");
-  for(const [value,label] of [["development","Development"],["staging","Staging"]]){
-    const option=element("option","",label);option.value=value;environment.append(option);
-  }
+  const stagingOption=element("option","","Staging");stagingOption.value="staging";environment.append(stagingOption);
+  const developmentOption=element("option","","Development · belum ada workflow terisolasi");
+  developmentOption.value="development";developmentOption.disabled=true;environment.append(developmentOption);
   const submit=element("button","button-primary","Masukkan ke antrean");
   submit.type="submit";
   const refreshRevisions=()=>{
@@ -134,7 +135,9 @@ function renderBuildRequestForm(panel){
     const rows=workspaceState.revisions.get(project.value)||[];
     const verifiedRows=rows.filter(item=>item.verified===true);
     const sourceOnlyRows=rows.filter(item=>item.source_validated===true&&item.verified!==true);
-    note.textContent=sourceOnlyRows.length?"Source B2 sudah tervalidasi, tetapi Build tetap terkunci sampai runner verifier menghasilkan attestation build.":"Build hanya tersedia untuk revisi dengan attestation runner verifier.";
+    note.textContent=sourceOnlyRows.length
+      ?"Source B2 sudah tervalidasi, tetapi Build tetap terkunci sampai attestation verifier dan source-intake claim dengan read-back cocok tersedia."
+      :"Hanya Website Staging yang dapat dipilih. API akan memeriksa ulang claim B2, read-back, dan attestation sebelum antrean dibuat.";
     for(const item of rows){
       const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12)+(item.verified===true?" · BUILD VERIFIED":item.source_validated===true?" · B2 SOURCE VALIDATED · BUILD LOCKED":" · BELUM DIVERIFIKASI"));
       option.value=item.revision_id;
@@ -150,7 +153,7 @@ function renderBuildRequestForm(panel){
   if(!canRequest)note.textContent="Akun ini belum memiliki peran operator/admin DevStudio.";
   else if(!eligible.length)note.textContent="Belum ada proyek dengan peran operator/admin yang dapat membuat build.";
   else if(!(workspaceState.revisions.get(project.value)||[]).some(item=>item.verified===true))note.textContent="Belum ada snapshot dengan attestation SHA-256 yang cocok. Revisi yang belum diverifikasi tidak dapat dibuild.";
-  form.append(field("Proyek",project),field("Revisi immutable",revision),field("Target",target),field("Lingkungan",environment),submit);
+  form.append(field("Proyek",project),field("Revisi immutable",revision),field("Target",target),field("Lingkungan",environment),submit,dispatchPanel);
   form.addEventListener("submit",async event=>{
     event.preventDefault();
     if(submit.disabled||!project.value||!revision.value)return;
@@ -159,7 +162,17 @@ function renderBuildRequestForm(panel){
       const result=await apiPost("/api/v1/projects/"+encodeURIComponent(project.value)+"/jobs",{
         revision_id:revision.value,target:target.value,environment:environment.value
       });
-      toast("Permintaan build tercatat: "+result.job.job_id);
+      toast("Permintaan Website Staging tercatat: "+result.job.job_id);
+      dispatchPanel.replaceChildren(
+        element("h4","","Dispatch Website Staging"),
+        element("p","live-empty","Antrean sudah tercatat. Jalankan workflow manual dengan dua nilai berikut. Workflow akan menolak klaim atau job yang tidak cocok.")
+      );
+      const jobLine=element("p","build-dispatch-id","Job ID: "+result.job.job_id);
+      const claimLine=element("p","build-dispatch-id","Source claim ID: "+result.claim_id);
+      const workflowLink=element("a","button-secondary","Buka workflow Website Staging di GitHub");
+      workflowLink.href="https://github.com/firnandabagus01-hub/asettrack-deploy-runner-/actions/workflows/devstudio-staging.yml";
+      workflowLink.target="_blank";workflowLink.rel="noopener noreferrer";
+      dispatchPanel.append(jobLine,claimLine,workflowLink);
       await loadWorkspaceData();
     }catch(error){toast(apiFailureMessage(error))}
     finally{submit.disabled=false;submit.textContent="Masukkan ke antrean"}

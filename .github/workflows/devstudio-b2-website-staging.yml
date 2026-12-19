@@ -84,9 +84,11 @@ jobs:
             [[ "$JOB_ID" =~ ^[A-Za-z0-9-]{16,64}$ ]] || { echo "::error::Invalid staging job ID."; exit 2; }
             [[ "$REVISION_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::Invalid B2 source revision ID."; exit 2; }
           fi
-          echo "has_job=true" >> "$GITHUB_OUTPUT"
-          echo "job_id=$JOB_ID" >> "$GITHUB_OUTPUT"
-          echo "revision_id=$REVISION_ID" >> "$GITHUB_OUTPUT"
+          {
+            echo "has_job=true"
+            echo "job_id=$JOB_ID"
+            echo "revision_id=$REVISION_ID"
+          } >> "$GITHUB_OUTPUT"
           echo "Resolved one eligible B2 Website staging job."
 
   website-staging:

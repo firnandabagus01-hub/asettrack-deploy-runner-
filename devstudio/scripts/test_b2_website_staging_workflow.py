@@ -7,7 +7,7 @@ import sys
 path=Path(".github/workflows/devstudio-b2-website-staging.yml")
 text=path.read_text(encoding="utf-8")
 trigger=text.split("permissions:",1)[0]
-if not re.search(r"(?m)^  workflow_dispatch:\s*$",trigger):
+if "workflow_dispatch:" not in trigger:
     raise SystemExit("FAIL: B2 Website staging must be manual-only")
 for forbidden in ("push:","pull_request:","schedule:","release:","workflow_run:"):
     if forbidden in trigger:

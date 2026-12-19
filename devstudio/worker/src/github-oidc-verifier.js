@@ -113,9 +113,14 @@ export async function verifyGitHubActionsOidcToken({
     claims = decodeJsonPart(parts[1]);
     signature = decodeBase64Url(parts[2]);
   } catch { return reject("github_oidc_token_malformed"); }
-  if (!header || Object.keys(header).sort().join(",") !== "alg,kid,typ" ||
+  // GitHub may add non-critical JOSE metadata (for example x5t) to the
+  // protected header. Accept extensions, but never accept a different
+  // signing algorithm or unsupported critical-header semantics.
+  if (!header || typeof header !== "object" || Array.isArray(header) ||
       header.alg !== "RS256" || typeof header.kid !== "string" ||
-      !/^[A-Za-z0-9_-]{1,128}$/.test(header.kid) || header.typ !== "JWT")
+      !/^[A-Za-z0-9_-]{1,128}$/.test(header.kid) ||
+      (header.typ !== undefined && header.typ !== "JWT") ||
+      header.crit !== undefined || header.b64 === false)
     return reject("github_oidc_algorithm_rejected");
   if (!validClaims(claims, expected, nowSeconds))
     return reject("github_oidc_claims_rejected");

@@ -19,14 +19,14 @@ const expected = {
 const now = Math.floor(Date.now() / 1000);
 const b64 = value => Buffer.from(value).toString("base64url");
 
-async function fixture(overrides = {}) {
+async function fixture(overrides = {}, headerOverrides = {}) {
   const pair = await crypto.subtle.generateKey({
     name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
     publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256"
   }, true, ["sign", "verify"]);
   const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
   Object.assign(jwk, { kid: "github-key-1", use: "sig", alg: "RS256" });
-  const header = { alg: "RS256", typ: "JWT", kid: "github-key-1" };
+  const header = { alg: "RS256", typ: "JWT", kid: "github-key-1", ...headerOverrides };
   const claims = {
     iss: "https://token.actions.githubusercontent.com",
     aud: expected.audience,
@@ -58,6 +58,20 @@ async function fixture(overrides = {}) {
   };
   return { token, fetchImpl, pair };
 }
+
+test("accepts non-critical JOSE metadata while enforcing RS256", async () => {
+  const f = await fixture({}, { x5t: "trusted-key-thumbprint-metadata" });
+  const result = await verifyGitHubActionsOidcToken({
+    token: f.token, expected, nowSeconds: now, fetchImpl: f.fetchImpl
+  });
+  assert.equal(result.ok, true);
+  const wrongAlgorithm = await fixture({}, { alg: "HS256" });
+  const rejected = await verifyGitHubActionsOidcToken({
+    token: wrongAlgorithm.token, expected, nowSeconds: now,
+    fetchImpl: wrongAlgorithm.fetchImpl
+  });
+  assert.equal(rejected.reason, "github_oidc_algorithm_rejected");
+});
 
 test("accepts a correctly signed GitHub-hosted staging workflow token bound to exact workflow identity", async () => {
   const f = await fixture();

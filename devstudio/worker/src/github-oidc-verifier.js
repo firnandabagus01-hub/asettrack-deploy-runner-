@@ -63,7 +63,6 @@ function validClaims(claims, expected, nowSeconds) {
     ["repository_owner_id", expected.ownerId],
     ["ref", expected.ref],
     ["workflow_ref", expected.workflowRef],
-    ["workflow_sha", expected.workflowSha],
     ["event_name", "workflow_dispatch"],
     ["runner_environment", "github-hosted"],
     ["environment", expected.environment]
@@ -71,6 +70,10 @@ function validClaims(claims, expected, nowSeconds) {
   for (const [key, value] of exact) {
     if (typeof value !== "string" || !value || claims[key] !== value) return false;
   }
+  // The workflow path is pinned; the commit SHA is dynamic across trusted main updates.
+  // Require a well-formed signed SHA and optionally enforce a pin when one is configured.
+  if (typeof claims.workflow_sha !== "string" || !/^[a-f0-9]{40}$/.test(claims.workflow_sha)) return false;
+  if (expected.workflowSha != null && claims.workflow_sha !== expected.workflowSha) return false;
   if (!/^[0-9]+$/.test(String(claims.run_id || "")) ||
       !/^[0-9]+$/.test(String(claims.run_attempt || ""))) return false;
   const [repositoryOwner, repositoryName] = expected.repository.split("/");
@@ -96,10 +99,11 @@ export async function verifyGitHubActionsOidcToken({
       timeoutMs < 1000 || timeoutMs > 10000) return reject("github_oidc_configuration_invalid");
 
   const requiredExpected = ["audience", "repository", "repositoryId", "ownerId",
-    "ref", "workflowRef", "workflowSha", "environment"];
+    "ref", "workflowRef", "environment"];
   if (requiredExpected.some(key => typeof expected[key] !== "string" || !expected[key]) ||
       !/^[0-9]+$/.test(expected.repositoryId) || !/^[0-9]+$/.test(expected.ownerId) ||
-      !/^[a-f0-9]{40}$/.test(expected.workflowSha)) return reject("github_oidc_configuration_invalid");
+      (expected.workflowSha != null && (typeof expected.workflowSha !== "string" ||
+        !/^[a-f0-9]{40}$/.test(expected.workflowSha)))) return reject("github_oidc_configuration_invalid");
 
   const parts = token.split(".");
   if (parts.length !== 3) return reject("github_oidc_token_malformed");

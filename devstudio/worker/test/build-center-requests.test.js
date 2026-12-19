@@ -75,6 +75,8 @@ test("Build Center creates a queued job only for a member, fixed target and non-
   assert.equal(result.claim_id, "claim-immutable-01");
   assert.equal(result.dispatch, "manual_workflow_dispatch_required");
   assert.equal(result.workflow, "devstudio-staging.yml");
+  assert.match(calls[0].sql, /INNER JOIN project_memberships m/);
+  assert.match(calls[0].sql, /m\.user_id = \? AND m\.role IN \('operator','admin'\)/);
   assert.match(calls[0].sql, /INNER JOIN source_intake_claims c/);
   assert.match(calls[0].sql, /c\.storage_status IN \('stored','accounted'\)/);
   assert.match(calls[0].sql, /c\.source_readback_verified_at IS NOT NULL/);
@@ -87,6 +89,7 @@ test("Build Center creates a queued job only for a member, fixed target and non-
   assert.match(calls[1].sql, /m\.role IN \('operator','admin'\)/);
   assert.match(calls[2].sql, /build\.requested/);
   assert.match(calls[2].values[2], /claim-immutable-01/);
+  assert.deepEqual(calls[0].values, [UID, body.revision_id, "asettrack-dev"]);
   assert.equal(calls[1].values[1], UID);
   assert.deepEqual(calls[1].values.slice(2), [UID, body.revision_id, "claim-immutable-01", "asettrack-dev"]);
 });

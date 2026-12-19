@@ -150,9 +150,15 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
         accountStatus, accountRole, overrides, acceptedInvite?.created_by || null,
         acceptedInvite ? acceptedInvite.created_by : null, accountStatus).run();
       if (acceptedInvite) {
-        await env.DB.prepare(
-          "UPDATE devstudio_team_invites SET used_by=?,used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE invite_id=? AND used_at IS NULL"
+        const consumed = await env.DB.prepare(
+          "UPDATE devstudio_team_invites SET used_by=?,used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
+          "WHERE invite_id=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')"
         ).bind(created.data.localId, acceptedInvite.invite_id).run();
+        if (Number(consumed?.meta?.changes ?? 0) !== 1) throw new Error("invite_already_used");
+        await env.DB.prepare(
+          "INSERT OR IGNORE INTO project_memberships(project_id,user_id,role,granted_by) " +
+          "SELECT project_id,?,'reviewer',? FROM projects WHERE status='active'"
+        ).bind(created.data.localId, acceptedInvite.created_by).run();
       }
       await env.DB.prepare(
         "INSERT INTO devstudio_account_audit(event_id,actor_id,target_user_id,action,details_json) VALUES(?,?,?,?,?)"

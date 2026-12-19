@@ -25,6 +25,7 @@ function makeEnv() {
   const calls = [];
   const DB = {
     prepare(sql) {
+      calls.push({ prepared: sql });
       return { sql, args: [], bind(...args) { this.args = args; return this; },
         async all() { return { results: [] }; },
         async first() {
@@ -79,6 +80,8 @@ test("registers separate B2-validated Website and Android baselines without buil
   assert.equal(body.build_eligible, false);
   assert.ok(body.registrations.every(item => item.source_validated === true && item.build_eligible === false));
   assert.ok(calls.some(call => call.batch === 2));
+  assert.ok(calls.some(call => call.prepared?.includes("WHERE slug=? AND status='active'")));
+  assert.ok(!calls.some(call => call.prepared?.includes("lower(slug) LIKE")));
 });
 test("requires explicit admin confirmation and does not register on invalid confirmation", async () => {
   const { env } = makeEnv();

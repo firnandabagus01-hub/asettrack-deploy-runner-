@@ -64,25 +64,24 @@ async function rateLimit(request, session, env) {
   return uid?.success === true && address?.success === true;
 }
 async function ensureProject(env, session, target) {
-  const rows = await env.DB.prepare(
-    "SELECT project_id,slug,display_name FROM projects WHERE status='active' AND " +
-    (target.target === "website"
-      ? "(lower(slug) LIKE '%web%' OR lower(display_name) LIKE '%web%')"
-      : "(lower(slug) LIKE '%android%' OR lower(slug) LIKE '%mobile%' OR lower(slug) LIKE '%group%' OR lower(display_name) LIKE '%android%')")
-  ).all();
-  const candidates = rows?.results || [];
-  if (candidates.length > 1) throw new Error("source_revision_project_mapping_ambiguous");
-  let slug = candidates[0]?.slug || target.slug;
-  const projectId = candidates[0]?.project_id || target.projectId;
-  if (!candidates.length) {
+  // A source target must map to its canonical project slug. Fuzzy LIKE matching
+  // can accidentally bind an immutable Android/Website revision to another
+  // active project whose name merely contains the same word.
+  const slug = target.slug;
+  const projectId = target.projectId;
+  let project = await env.DB.prepare(
+    "SELECT project_id,slug FROM projects WHERE slug=? AND status='active' LIMIT 1"
+  ).bind(slug).first();
+  if (!project) {
     await env.DB.prepare(
       "INSERT OR IGNORE INTO projects(project_id,slug,display_name,status) VALUES(?,?,?,'active')"
     ).bind(projectId, slug, target.displayName).run();
+    project = await env.DB.prepare(
+      "SELECT project_id,slug FROM projects WHERE slug=? AND status='active' LIMIT 1"
+    ).bind(slug).first();
   }
-  const project = await env.DB.prepare(
-    "SELECT project_id,slug FROM projects WHERE slug=? AND status='active' LIMIT 1"
-  ).bind(slug).first();
-  if (!project) throw new Error("source_revision_project_unavailable");
+  if (!project || project.project_id !== projectId || project.slug !== slug)
+    throw new Error("source_revision_project_mapping_mismatch");
   await env.DB.prepare(
     "INSERT INTO project_memberships(project_id,user_id,role,granted_by) VALUES(?,?,'admin',?) " +
     "ON CONFLICT(project_id,user_id) DO UPDATE SET role='admin',granted_by=excluded.granted_by"

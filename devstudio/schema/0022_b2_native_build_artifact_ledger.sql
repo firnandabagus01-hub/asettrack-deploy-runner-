@@ -60,7 +60,9 @@ WHEN NOT EXISTS (
   JOIN projects p ON p.project_id=j.project_id
   WHERE j.job_id=NEW.job_id
     AND j.project_id=NEW.project_id AND j.revision_id=NEW.revision_id
-    AND j.target=NEW.target AND j.status='queued' AND j.runner_run_id IS NULL
+    AND j.target=NEW.target
+    AND ((NEW.ticket_kind='build-download' AND j.status='queued' AND j.runner_run_id IS NULL)
+      OR (NEW.ticket_kind IN ('artifact-upload','job-failure') AND j.status='running' AND j.runner_run_id=NEW.run_id))
     AND e.name='staging' AND e.approval_required=1
     AND s.validation_level='archive_safety_required_paths'
     AND r.source_sha256=NEW.source_sha256
@@ -155,6 +157,7 @@ CREATE TABLE IF NOT EXISTS b2_build_artifacts (
     object_key LIKE 'devstudio/artifacts/%' AND object_key NOT LIKE '%..%'
   ),
   sha256 TEXT NOT NULL CHECK (length(sha256)=64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+  manifest_sha256 TEXT NOT NULL CHECK (length(manifest_sha256)=64 AND manifest_sha256 NOT GLOB '*[^0-9a-f]*'),
   byte_length INTEGER NOT NULL CHECK (byte_length BETWEEN 1 AND 52428800),
   content_type TEXT NOT NULL CHECK (
     content_type IN ('application/zip','application/vnd.android.package-archive')
@@ -180,6 +183,7 @@ WHEN NOT EXISTS (
     AND j.status='running' AND j.runner_run_id=NEW.run_id
     AND e.name='staging'
     AND v.source_sha256=(SELECT source_sha256 FROM revisions WHERE project_id=NEW.project_id AND revision_id=NEW.revision_id)
+    AND v.manifest_sha256=NEW.manifest_sha256
 ) OR NEW.readback_verified_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')
 BEGIN
   SELECT RAISE(ABORT, 'B2 artifact requires the active staging runner and verified revision');
@@ -198,7 +202,7 @@ BEGIN
     'build.artifact.readback_verified',
     'artifact', NEW.artifact_id, NEW.project_id,
     json_object('job_id',NEW.job_id,'revision_id',NEW.revision_id,'target',NEW.target,
-      'object_key',NEW.object_key,'sha256',NEW.sha256,'byte_length',NEW.byte_length,
+      'object_key',NEW.object_key,'sha256',NEW.sha256,'manifest_sha256',NEW.manifest_sha256,'byte_length',NEW.byte_length,
       'content_type',NEW.content_type,'run_id',NEW.run_id,'run_attempt',NEW.run_attempt)
   );
 END;

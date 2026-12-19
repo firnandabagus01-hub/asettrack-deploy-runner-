@@ -208,8 +208,8 @@ export async function handleB2RevisionRunnerRequest({
     return unavailable();
   if (url.pathname === BUILD_ARTIFACT_PATH &&
       (env.B2_ARTIFACT_UPLOAD_ENABLED !== "true" ||
-       typeof env.B2_ARTIFACTS_KEY_ID !== "string" || !env.B2_ARTIFACTS_KEY_ID ||
-       typeof env.B2_ARTIFACTS_APPLICATION_KEY !== "string" || !env.B2_ARTIFACTS_APPLICATION_KEY))
+       typeof env.B2_WORKSPACE_KEY_ID !== "string" || !env.B2_WORKSPACE_KEY_ID ||
+       typeof env.B2_WORKSPACE_APPLICATION_KEY !== "string" || !env.B2_WORKSPACE_APPLICATION_KEY))
     return unavailable();
 
   if (url.pathname === BUILD_TICKET_PATH) {
@@ -406,8 +406,8 @@ export async function handleB2RevisionRunnerRequest({
       if (consumed?.success===false || Number(consumed?.meta?.changes)!==1)
         return reject("b2_artifact_ticket_already_consumed",409);
       const vault=await artifactVaultFactory({
-        applicationKeyId:env.B2_ARTIFACTS_KEY_ID,
-        applicationKey:env.B2_ARTIFACTS_APPLICATION_KEY,
+        applicationKeyId:env.B2_WORKSPACE_KEY_ID,
+        applicationKey:env.B2_WORKSPACE_APPLICATION_KEY,
         expectedBucketId:env.B2_SOURCE_EXPECTED_BUCKET_ID,
         expectedBucketName:env.B2_SOURCE_EXPECTED_BUCKET_NAME
       });
@@ -415,7 +415,7 @@ export async function handleB2RevisionRunnerRequest({
         expectedSha256:sourceSha,contentType});
       if (receipt?.readbackVerified!==true || receipt.immutable!==true ||
           receipt.sha256!==sourceSha || receipt.storedBytes!==bytes.byteLength ||
-          !receipt.objectName?.startsWith("devstudio/artifacts/"))
+          !receipt.objectName?.startsWith("devstudio/workspace/artifacts/"))
         return reject("b2_artifact_readback_not_verified",503);
       const artifactId=crypto.randomUUID();
       const verifiedAt=new Date().toISOString();

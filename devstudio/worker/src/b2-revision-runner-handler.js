@@ -101,7 +101,15 @@ async function authenticate(request, env, verifyOidc) {
   const token = bearer(request);
   if (!token) return { response: reject("unauthorized", 401) };
   const result = await verifyOidc({ token, expected: expectedOidc(env) });
-  if (!result?.ok) return { response: reject("unauthorized", 401) };
+  if (!result?.ok) {
+    // Log only a bounded internal reason code. Never log the JWT, claims, or headers.
+    const errorCode = typeof result?.reason === "string" &&
+      /^[a-z0-9_]{1,80}$/.test(result.reason)
+      ? result.reason
+      : "github_oidc_verification_rejected";
+    console.warn("[DevStudio B2 revision runner] OIDC authentication rejected", JSON.stringify({ errorCode }));
+    return { response: reject("unauthorized", 401) };
+  }
   const ip = request.headers.get("cf-connecting-ip");
   if (!ip || ip.length > 64) return { response: unavailable() };
   const claims = result.value;

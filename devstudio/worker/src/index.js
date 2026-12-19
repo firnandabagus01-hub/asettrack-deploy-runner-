@@ -120,7 +120,9 @@ async function verifySession(request, secret) {
 
 async function verifyAuthorizedSession(request, config, env) {
   const session = await verifySession(request, config.sessionSecret);
-  if (!session || !env.DB) return session;
+  // Only sessions issued from D1-managed accounts need live revalidation.
+  // Legacy Firestore-allowlisted sessions remain compatible.
+  if (!session || !env.DB || session.accountManaged !== true) return session;
   try {
     const account = await env.DB.prepare(
       "SELECT status,role FROM devstudio_accounts WHERE user_id=?"
@@ -260,6 +262,7 @@ async function createSession(request, config, env) {
   const claimsWithToken = { ...verification.claims, __token: body.idToken };
   const claims = verification.claims;
   let access = null;
+  let accountManaged = false;
   // D1 is authoritative after the account migration. Before that binding is
   // present, preserve the existing Firestore allow-list login path.
   if (!env.DB) {
@@ -275,6 +278,7 @@ async function createSession(request, config, env) {
         "SELECT user_id,email,status,role FROM devstudio_accounts WHERE user_id=?"
       ).bind(claims.sub).first();
       if (account) {
+        accountManaged = true;
         if (account.status !== "active") return unauthorized();
         access = { role: account.role === "technician" ? "operator" :
           account.role === "owner" || account.role === "admin" ? "admin" : null };
@@ -283,6 +287,7 @@ async function createSession(request, config, env) {
           "UPDATE devstudio_accounts SET last_login_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=?"
         ).bind(claims.sub).run();
       } else if (String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase() === claims.email.toLowerCase()) {
+        accountManaged = true;
         // Bootstrap only the verified identity matching the configured owner email.
         await env.DB.prepare(
           "INSERT INTO devstudio_accounts(user_id,email,status,role,approved_by,approved_at) VALUES(?,?,'active','owner',?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
@@ -306,8 +311,9 @@ async function createSession(request, config, env) {
     }
   }
   const now = Math.floor(Date.now() / 1000);
-  const session = { uid: claims.sub, email: claims.email, role: access.role, iat: now,
-    exp: now + SESSION_SECONDS, csrf: base64url(crypto.getRandomValues(new Uint8Array(32))) };
+  const session = { uid: claims.sub, email: claims.email, role: access.role,
+    accountManaged, iat: now, exp: now + SESSION_SECONDS,
+    csrf: base64url(crypto.getRandomValues(new Uint8Array(32))) };
   const signed = await signSession(session, config.sessionSecret);
   return json({ authenticated: true, role: access.role }, 200, {
     "set-cookie": cookie(SESSION_COOKIE, signed, SESSION_SECONDS)

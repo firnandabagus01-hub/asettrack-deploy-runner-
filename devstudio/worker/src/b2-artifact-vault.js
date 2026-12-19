@@ -1,6 +1,6 @@
 const AUTH_URL = "https://api.backblazeb2.com/b2api/v4/b2_authorize_account";
-const PREFIX = "devstudio/workspace/artifacts/";
-const KEY_PREFIX = "devstudio/workspace/";
+const PREFIX = "devstudio/artifacts/";
+const KEY_PREFIX = "devstudio/artifacts/";
 const MAX_BYTES = 50 * 1024 * 1024;
 const SHA256 = /^[a-f0-9]{64}$/;
 
@@ -57,7 +57,7 @@ function safeId(value) {
 
 /**
  * Least-privilege B2 artifact writer. Requires exactly one bucket and the
- * devstudio/workspace/artifacts/ prefix within the existing workspace-scoped key, with exactly list/read/write capabilities.
+ * devstudio/artifacts/ prefix scoped to the dedicated artifact key, with exactly list/read/write capabilities.
  * Exposes immutable create + read-back only; no overwrite, hide, or delete API.
  */
 export async function createB2ArtifactVault({
@@ -145,8 +145,12 @@ export async function createB2ArtifactVault({
       }
       return Object.freeze({ bytes, sha256: actualSha256, readbackVerified: true });
     },
-    async putImmutable({ jobId, bytes, expectedSha256, contentType = "application/zip" }) {
+    async putImmutable({ projectId, jobId, runId, runAttempt, bytes, expectedSha256, contentType = "application/zip" }) {
+      const project = safeId(projectId);
       const id = safeId(jobId);
+      const run = safeId(runId);
+      if (!Number.isSafeInteger(runAttempt) || runAttempt < 1 || runAttempt > 100)
+        throw new Error("b2_artifact_run_attempt_invalid");
       const allowedTypes = new Set(["application/zip","application/vnd.android.package-archive"]);
       if (!allowedTypes.has(contentType)) throw new Error("b2_artifact_content_type_rejected");
       if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 ||
@@ -154,8 +158,14 @@ export async function createB2ArtifactVault({
           await digest(bytes) !== expectedSha256)
         throw new Error("b2_artifact_payload_digest_or_size_rejected");
 
-      // UUID makes the object name unique; existing objects are never overwritten.
-      const objectName = PREFIX + id + "/" + crypto.randomUUID() + (contentType === "application/zip" ? ".zip" : ".apk");
+      const extension = contentType === "application/zip" ? "zip" : "apk";
+      const objectName = PREFIX + project + "/" + id + "/" + run +
+        "-attempt-" + runAttempt + "-" + expectedSha256 + "." + extension;
+      const existing = await apiJson("b2_list_file_names", {
+        bucketId: expectedBucketId, prefix: objectName, maxFileCount: 1
+      });
+      if (Array.isArray(existing.files) && existing.files.some(file => file?.fileName === objectName))
+        throw new Error("b2_artifact_object_already_exists");
       const upload = await apiJson("b2_get_upload_url", { bucketId: expectedBucketId });
       if (typeof upload.uploadUrl !== "string" || typeof upload.authorizationToken !== "string")
         throw new Error("b2_artifact_upload_url_invalid");
@@ -197,8 +207,7 @@ export async function createB2ArtifactVault({
       readbackBytes.fill(0);
       return Object.freeze({
         objectName, fileId: receipt.fileId, storedBytes: bytes.byteLength,
-        contentType,
-        sha256: expectedSha256, readbackVerified: true, immutable: true
+        contentType, sha256: expectedSha256, readbackVerified: true, immutable: true
       });
     }
   });

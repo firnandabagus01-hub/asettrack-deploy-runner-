@@ -154,7 +154,9 @@ async function handleSubmit({ request, env, session, slug, vaultFactory = create
   }
 }
 async function handleReview({ request, env, session, slug, changeId }) {
-  if (!["admin", "reviewer"].includes(session.role)) return json(403, { error: "forbidden" });
+  // Technicians use the normal operator session, while project membership
+  // grants the separate reviewer capability for patch review.
+  if (!["admin", "reviewer", "operator"].includes(session.role)) return json(403, { error: "forbidden" });
   const configuredOwnerEmail = String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase();
   const isConfiguredOwner = session.role === "admin" && !!configuredOwnerEmail &&
     String(session.email || "").trim().toLowerCase() === configuredOwnerEmail;

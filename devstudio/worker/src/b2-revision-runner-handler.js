@@ -10,6 +10,7 @@ const TICKET_PATH = "/internal/b2-revision-runner/tickets";
 const BUNDLE_PATH = "/internal/b2-revision-runner/source-bundle";
 const REPORT_PATH = "/internal/b2-revision-runner/verification-report";
 const BUILD_TICKET_PATH = "/internal/b2-revision-runner/build-tickets";
+const NEXT_JOB_PATH = "/internal/b2-revision-runner/next-job";
 const RESULT_TICKET_PATH = "/internal/b2-revision-runner/result-tickets";
 const BUILD_BUNDLE_PATH = "/internal/b2-revision-runner/build-source-bundle";
 const BUILD_ARTIFACT_PATH = "/internal/b2-revision-runner/artifact-upload";
@@ -84,6 +85,7 @@ function expectedOidc(env, workflowFile = "devstudio-b2-source-verification.yml"
     ownerId: env.DEVSTUDIO_GITHUB_OWNER_ID,
     ref: "refs/heads/main",
     workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/" + workflowFile + "@refs/heads/main",
+    eventNames: workflowFile === "devstudio-b2-website-staging.yml" ? ["workflow_dispatch","schedule"] : ["workflow_dispatch"],
     workflowSha: null,
     environment: "staging"
   };
@@ -203,7 +205,7 @@ export async function handleB2RevisionRunnerRequest({
   if (!request || !env || !configured(env)) return unavailable();
   const url = new URL(request.url);
   if (url.search || url.hash) return reject("not_found", 404);
-  const buildPaths = [BUILD_TICKET_PATH,RESULT_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,BUILD_FAILURE_PATH];
+  const buildPaths = [BUILD_TICKET_PATH,NEXT_JOB_PATH,RESULT_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,BUILD_FAILURE_PATH];
   if (buildPaths.includes(url.pathname) && env.B2_WEBSITE_STAGING_RUNNER_ENABLED !== "true")
     return unavailable();
   if (url.pathname === BUILD_ARTIFACT_PATH &&
@@ -211,6 +213,30 @@ export async function handleB2RevisionRunnerRequest({
        typeof env.B2_WORKSPACE_KEY_ID !== "string" || !env.B2_WORKSPACE_KEY_ID ||
        typeof env.B2_WORKSPACE_APPLICATION_KEY !== "string" || !env.B2_WORKSPACE_APPLICATION_KEY))
     return unavailable();
+
+  if (url.pathname === NEXT_JOB_PATH) {
+    if (request.method!=="GET") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-website-staging.yml"));
+    if (auth.response) return auth.response;
+    try {
+      const row=await env.DB.prepare(
+        "SELECT j.job_id,j.revision_id,j.target FROM jobs j "+
+        "INNER JOIN projects p ON p.project_id=j.project_id "+
+        "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
+        "INNER JOIN revisions r ON r.project_id=j.project_id AND r.revision_id=j.revision_id "+
+        "INNER JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
+        "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "WHERE p.slug='asettrack-website' AND p.status='active' AND j.target='website' "+
+        "AND j.status='queued' AND j.runner_run_id IS NULL AND e.name='staging' "+
+        "AND e.approval_required=1 AND s.validation_level='archive_safety_required_paths' "+
+        "ORDER BY j.created_at ASC,j.job_id ASC LIMIT 1"
+      ).first();
+      if (!row) return new Response(null,{status:204,headers:{"cache-control":"no-store"}});
+      return json(200,{job_id:row.job_id,revision_id:row.revision_id,target:row.target});
+    } catch { return unavailable(); }
+  }
 
   if (url.pathname === BUILD_TICKET_PATH) {
     if (request.method !== "POST") return reject("method_not_allowed", 405);

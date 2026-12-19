@@ -78,7 +78,7 @@ test("ticket endpoint binds a B2 revision to the authenticated workflow run", as
   let insertedSql = "";
   let insertedArgs = [];
   const db = dbWith({
-    first: async sql => sql.includes("FROM source_vault_registrations") ? ({
+    first: async (sql, args) => sql.includes("FROM source_vault_registrations") ? ({
       registration_id: "reg-1", project_id: "project-asettrack-website",
       revision_id: "b2-revision-website", container_object_key: "devstudio/source/bundle.enc",
       container_sha256: "c".repeat(64), container_bytes: 1024,
@@ -88,7 +88,8 @@ test("ticket endpoint binds a B2 revision to the authenticated workflow run", as
       source_object_key: "devstudio/source/bundle.enc", source_sha256: "a".repeat(64),
       revision_manifest_key: "devstudio/workspace/manifests/website.json",
       revision_manifest_sha: "b".repeat(64), slug: "asettrack-website"
-    }) : null
+    }) : sql.includes("SELECT ticket_id FROM source_revision_access_tickets")
+      ? { ticket_id: args[0] } : null
   });
   const originalPrepare = db.prepare.bind(db);
   db.prepare = sql => {

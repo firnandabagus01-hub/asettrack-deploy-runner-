@@ -7,7 +7,7 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
 const forbidden = () => json({ error: "forbidden" }, 403);
 const unavailable = () => json({ error: "service_unavailable" }, 503);
 const CAPABILITIES = new Set([
-  "projects.read", "projects.manage", "source.read", "source.edit", "revisions.manage",
+  "projects.read", "projects.manage", "source.read", "source.edit",
   "patches.submit", "patches.review", "builds.request", "staging.manage",
   "backup.read", "backup.request_restore", "backup.review_restore", "activity.read",
   "team.read", "team.invite", "team.manage", "security.read"
@@ -16,9 +16,9 @@ const TECHNICIAN_DEFAULTS = [
   "projects.read", "projects.manage", "source.read", "source.edit", "revisions.manage",
   "patches.submit", "patches.review", "builds.request", "staging.manage",
   "backup.read", "backup.request_restore", "backup.review_restore", "activity.read",
-  "team.read", "security.read"
+  "security.read"
 ];
-const ADMIN_DEFAULTS = [...TECHNICIAN_DEFAULTS, "team.invite", "team.manage"];
+const ADMIN_DEFAULTS = [...TECHNICIAN_DEFAULTS, "revisions.manage", "team.read", "team.invite", "team.manage"];
 
 function configuredOwner(session, env) {
   const ownerEmail = String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase();

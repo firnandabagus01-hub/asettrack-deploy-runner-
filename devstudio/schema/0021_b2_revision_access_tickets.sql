@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS source_revision_access_tickets (
   workflow_sha TEXT NOT NULL CHECK (
     length(workflow_sha)=40 AND workflow_sha NOT GLOB '*[^a-f0-9]*'
   ),
+  workflow_ref TEXT NOT NULL CHECK (workflow_ref = 'refs/heads/main'),
+  environment TEXT NOT NULL CHECK (environment = 'staging'),
   run_id TEXT NOT NULL CHECK (run_id NOT GLOB '*[^0-9]*' AND length(run_id) BETWEEN 1 AND 32),
   run_attempt INTEGER NOT NULL CHECK (run_attempt BETWEEN 1 AND 100),
   expires_at TEXT NOT NULL,
@@ -64,6 +66,8 @@ WHEN NOT EXISTS (
     AND s.archive_bytes=NEW.archive_bytes
     AND s.manifest_object_key=NEW.manifest_object_key
     AND s.manifest_sha256=NEW.manifest_sha256
+    AND ((NEW.target='android-group' AND (SELECT slug FROM projects WHERE project_id=NEW.project_id)='asettrack-android')
+      OR (NEW.target='website' AND (SELECT slug FROM projects WHERE project_id=NEW.project_id)='asettrack-website'))
     AND r.source_object_key=NEW.container_object_key
     AND r.source_sha256=NEW.source_sha256
     AND r.manifest_object_key=NEW.manifest_object_key
@@ -95,6 +99,8 @@ WHEN NEW.ticket_id IS NOT OLD.ticket_id
   OR NEW.repository_id IS NOT OLD.repository_id
   OR NEW.owner_id IS NOT OLD.owner_id
   OR NEW.workflow_sha IS NOT OLD.workflow_sha
+  OR NEW.workflow_ref IS NOT OLD.workflow_ref
+  OR NEW.environment IS NOT OLD.environment
   OR NEW.run_id IS NOT OLD.run_id
   OR NEW.run_attempt IS NOT OLD.run_attempt
   OR NEW.expires_at IS NOT OLD.expires_at
@@ -126,8 +132,9 @@ BEGIN
     'github-actions:' || NEW.repository_id || ':' || NEW.run_id || ':' || NEW.run_attempt,
     'source.b2_revision_ticket.issued',
     'source_revision_access_ticket', NEW.ticket_id, NEW.project_id,
-    '{"ticket_kind":"verify-download","revision_id":"' || NEW.revision_id ||
-    '","run_id":"' || NEW.run_id || '","run_attempt":' || NEW.run_attempt || '}'
+    json_object('ticket_kind',NEW.ticket_kind,'revision_id',NEW.revision_id,
+      'run_id',NEW.run_id,'run_attempt',NEW.run_attempt,'target',NEW.target,
+      'workflow_ref',NEW.workflow_ref,'environment',NEW.environment)
   );
 END;
 
@@ -141,7 +148,7 @@ BEGIN
     'github-actions:' || NEW.repository_id || ':' || NEW.run_id || ':' || NEW.run_attempt,
     'source.b2_revision_ticket.consumed',
     'source_revision_access_ticket', NEW.ticket_id, NEW.project_id,
-    '{"ticket_kind":"verify-download","revision_id":"' || NEW.revision_id ||
-    '","run_id":"' || NEW.run_id || '"}'
+    json_object('ticket_kind',NEW.ticket_kind,'revision_id',NEW.revision_id,
+      'run_id',NEW.run_id,'run_attempt',NEW.run_attempt)
   );
 END;

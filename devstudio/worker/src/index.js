@@ -6,6 +6,7 @@ import {
   handleRunnerTicketRequest, handleRunnerSourceBundleRequest
 } from "./runner-ticket-http-handler.js";
 import { handleRunnerVerificationReport } from "./runner-verification-report-handler.js";
+import { handleB2RevisionRunnerRequest } from "./b2-revision-runner-handler.js";
 import { handleRunnerArtifactUpload, handleRunnerJobFailure } from "./runner-artifact-upload-handler.js";
 import { handleProjectArtifactDownload } from "./project-artifact-download-handler.js";
 import { readBoundedText } from "./bounded-request-body.js";
@@ -901,6 +902,9 @@ export default {
     }
     if (url.pathname === "/internal/vault/reconcile")
       return handleVaultReconciliationRequest({ request, env });
+    if (url.pathname === "/internal/b2-revision-runner/tickets" ||
+        url.pathname === "/internal/b2-revision-runner/source-bundle")
+      return handleB2RevisionRunnerRequest({ request, env });
     if (url.pathname === "/internal/runner/tickets")
       return handleRunnerTicketRequest({ request, env });
     if (url.pathname === "/internal/runner/source-bundle")

@@ -201,42 +201,47 @@ export async function handleB2RevisionRunnerRequest({
         "AND s.validation_level='archive_safety_required_paths' AND p.slug='asettrack-website' AND p.status='active'"
       ).bind(body.job_id, body.revision_id).first();
       if (!row) return reject("verified_website_staging_job_not_found", 404);
-      const ticket = base64url(crypto.getRandomValues(new Uint8Array(32)));
-      const ticketId = crypto.randomUUID();
-      const ticketHash = await sha256Hex(new TextEncoder().encode(ticket));
+      const ticketKinds = ["build-download","artifact-upload","job-failure"];
+      const issued = await Promise.all(ticketKinds.map(async ticketKind => {
+        const value = base64url(crypto.getRandomValues(new Uint8Array(32)));
+        return { ticketKind, value, id:crypto.randomUUID(),
+          hash:await sha256Hex(new TextEncoder().encode(value)) };
+      }));
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-      const issuedAt = new Date().toISOString();
+      const insertTicket = item => env.DB.prepare(
+        "INSERT INTO b2_revision_build_tickets " +
+        "(ticket_id,ticket_sha256,ticket_kind,project_id,revision_id,job_id,target,source_sha256," +
+        "manifest_sha256,repository_id,owner_id,workflow_sha,workflow_ref,environment,run_id,run_attempt,expires_at) " +
+        "VALUES(?,?,?, ?,?,?,?,?,?,?,?,?,?,'staging',?,?,?)"
+      ).bind(item.id,item.hash,item.ticketKind,row.project_id,row.revision_id,row.job_id,row.target,
+        row.source_sha256,row.manifest_sha256,claims.repositoryId,claims.ownerId,
+        claims.workflowSha,claims.ref,claims.runId,Number(claims.runAttempt),expiresAt);
       const statements = [
-        env.DB.prepare(
-          "INSERT INTO b2_revision_build_tickets " +
-          "(ticket_id,ticket_sha256,ticket_kind,project_id,revision_id,job_id,target,source_sha256," +
-          "manifest_sha256,repository_id,owner_id,workflow_sha,workflow_ref,environment,run_id,run_attempt,expires_at) " +
-          "VALUES(?,?,'build-download',?,?,?,?,?,?,?,?,?,?,'staging',?,?,?)"
-        ).bind(ticketId,ticketHash,row.project_id,row.revision_id,row.job_id,row.target,
-          row.source_sha256,row.manifest_sha256,claims.repositoryId,claims.ownerId,
-          claims.workflowSha,claims.ref,claims.runId,Number(claims.runAttempt),expiresAt),
+        insertTicket(issued[0]),
         env.DB.prepare(
           "UPDATE jobs SET status='running',runner_run_id=? " +
           "WHERE job_id=? AND status='queued' AND runner_run_id IS NULL"
         ).bind(claims.runId,row.job_id),
+        insertTicket(issued[1]),
+        insertTicket(issued[2]),
         env.DB.prepare(
           "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) " +
           "VALUES(?,?,?,?,?,?,?)"
-        ).bind("b2-build-admitted:"+ticketId,
+        ).bind("b2-build-admitted:"+issued[0].id,
           "github-actions:"+claims.repositoryId+":"+claims.runId+":"+claims.runAttempt,
           "build.b2_revision_job.admitted","job",row.job_id,row.project_id,
           JSON.stringify({revision_id:row.revision_id,target:"website",run_id:claims.runId,
             run_attempt:Number(claims.runAttempt),source_sha256:row.source_sha256,
-            manifest_sha256:row.manifest_sha256,ticket_id:ticketId}))
+            manifest_sha256:row.manifest_sha256,ticket_ids:issued.map(item=>item.id)}))
       ];
       const results = await env.DB.batch(statements);
-      if (!Array.isArray(results) || results.length !== 3 ||
+      if (!Array.isArray(results) || results.length !== 5 ||
           results.some(result => result?.success === false) ||
-          Number(results[0]?.meta?.changes) !== 1 ||
-          Number(results[1]?.meta?.changes) !== 1 ||
-          Number(results[2]?.meta?.changes) !== 1)
+          results.some(result => Number(result?.meta?.changes) !== 1))
         return reject("b2_build_ticket_admission_rejected", 409);
-      return json(201,{ticket,ticket_id:ticketId,ticket_kind:"build-download",
+      return json(201,{ticket:issued[0].value,ticket_id:issued[0].id,ticket_kind:"build-download",
+        artifact_ticket:issued[1].value,artifact_ticket_id:issued[1].id,
+        failure_ticket:issued[2].value,failure_ticket_id:issued[2].id,
         job_id:row.job_id,revision_id:row.revision_id,target:"website",
         source_sha256:row.source_sha256,manifest_sha256:row.manifest_sha256,
         expires_at:expiresAt});

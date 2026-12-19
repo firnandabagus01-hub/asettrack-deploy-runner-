@@ -359,7 +359,20 @@ async function saveWorkspacePatch(path, beforeContent, afterContent, button) {
     await apiPost("/api/v1/projects/" + encodeURIComponent(project.slug) + "/code-changes/" +
       encodeURIComponent(created.change.change_id) + "/submit", {});
     toast("Patch tersimpan di B2 dan diajukan untuk review: " + created.change.change_id);
-    await loadWorkspaceData();
+    // Refresh only the affected project's review queue. Reloading the entire
+    // workspace fans out across up to 30 endpoints and can hit the Free-tier
+    // rate limiter, leaving the newly submitted patch temporarily invisible.
+    try {
+      const refreshed = await apiGet("/api/v1/projects/" + encodeURIComponent(project.slug) + "/code-changes");
+      workspaceState.codeChanges.set(project.slug, Array.isArray(refreshed.changes) ? refreshed.changes : []);
+      renderWorkspaceData();
+    } catch (refreshError) {
+      console.warn("[DevStudio review queue refresh]", JSON.stringify({
+        project: project.slug, status: refreshError?.status || 0,
+        error: String(refreshError?.message || "refresh_failed").slice(0, 80)
+      }));
+      toast("Patch berhasil diajukan. Antrean review belum tersinkron; gunakan Muat ulang antrean, tanpa mengajukan patch lagi.");
+    }
   } catch (error) {
     const detail = error.status === 503
       ? (error.missing && error.missing.length ? "Konfigurasi belum lengkap: " + error.missing.join(", ") : "Layanan penyimpanan patch belum tersedia (" + (error.code || "503") + ").")

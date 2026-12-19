@@ -28,7 +28,7 @@ test("B2 artifact vault enforces exact artifact prefix and verifies upload by SH
     if(String(url).includes("b2_get_upload_url")) return Response.json({
       uploadUrl:"https://pod-123.backblazeb2.com",authorizationToken:"upload-token"
     });
-    if(String(url)==="https://pod-123.backblazeb2.com") {
+    if(String(url).startsWith("https://pod-123.backblazeb2.com")) {
       const objectName=decodeURIComponent(options.headers["x-bz-file-name"]);
       return Response.json({fileId:"file-123",fileName:objectName,contentLength:bytes.byteLength});
     }
@@ -46,7 +46,7 @@ test("B2 artifact vault enforces exact artifact prefix and verifies upload by SH
   assert.equal(receipt.storedBytes,bytes.byteLength);
   assert.ok(receipt.objectName.startsWith("devstudio/workspace/artifacts/job-website-123/"));
   assert.ok(receipt.objectName.endsWith(".zip"));
-  const upload=calls.find(call=>call.url==="https://pod-123.backblazeb2.com");
+  const upload=calls.find(call=>call.url.startsWith("https://pod-123.backblazeb2.com"));
   assert.equal(upload.options.headers["content-type"],"application/zip");
   assert.equal(upload.options.headers["x-bz-info-src-sha256"],expectedSha);
 });

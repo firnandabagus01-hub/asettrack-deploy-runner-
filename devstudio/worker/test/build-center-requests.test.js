@@ -150,7 +150,8 @@ test("Build Center rejects arbitrary targets, extra fields, malformed JSON and o
 test("Build Center rate limits and fails closed if atomic audit/job batch fails", async () => {
   const session = await cookie();
   const rateLimited = await worker.fetch(request(body, { cookie: session }), env({
-    DEVSTUDIO_API_ENABLED: "true",
+    DEVSTUDIO_API_ENABLED: "false",
+    DEVSTUDIO_BUILD_CENTER_ENABLED: "true",
     API_RATE_LIMITER: { async limit({ key }) { return { success: !key.startsWith("build-request:ip:") }; } },
     DB: { batch() { throw new Error("must not write after rate limit"); } }
   }));

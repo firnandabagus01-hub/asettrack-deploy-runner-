@@ -233,7 +233,7 @@ export async function handleB2RevisionRunnerRequest({
         "AND j.status='queued' AND j.runner_run_id IS NULL AND e.name='staging' "+
         "AND e.approval_required=1 AND s.validation_level='archive_safety_required_paths' "+
         "ORDER BY j.created_at ASC,j.job_id ASC LIMIT 1"
-      ).first();
+      ).bind().first();
       if (!row) return new Response(null,{status:204,headers:{"cache-control":"no-store"}});
       return json(200,{job_id:row.job_id,revision_id:row.revision_id,target:row.target});
     } catch { return unavailable(); }

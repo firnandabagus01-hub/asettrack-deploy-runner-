@@ -56,7 +56,58 @@ jobs:
           printf '%s\n' "$TARGET" > "$work/target"
           chmod 0600 "$work/revision-id" "$work/target"
 
-      - name: Request one-time OIDC-bound ticket for the registered B2 revision
+      - name: Diagnose and obtain GitHub Actions OIDC token
+        id: oidc
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
+          status="$(curl --silent --show-error --max-time 20 --output "$work/oidc-response.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+          if [[ "$status" != "200" ]]; then
+            echo "::error::GitHub OIDC token endpoint failed (HTTP $status). Worker was not contacted."
+            python3 - "$work/oidc-response.json" <<'PY'
+          import json, pathlib, sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              code=value.get("error") or value.get("code") or "unspecified"
+          except Exception:
+              code="non_json_response"
+          print("OIDC endpoint error code:", str(code)[:100])
+          PY
+            exit 1
+          fi
+          oidc_token="$(python3 - "$work/oidc-response.json" <<'PY'
+          import json, pathlib, sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          token=value.get("value")
+          if not isinstance(token,str) or len(token)<100: raise SystemExit("GitHub OIDC token response malformed.")
+          print(token)
+          PY
+          )"
+          rm -f "$work/oidc-response.json"
+          echo "::add-mask::$oidc_token"
+          OIDC_TOKEN="$oidc_token" python3 - <<'PY'
+          import base64, json, os
+          token=os.environ["OIDC_TOKEN"]
+          try:
+              part=token.split(".")[1]
+              claims=json.loads(base64.urlsafe_b64decode(part+"="*((4-len(part)%4)%4)))
+          except Exception:
+              raise SystemExit("OIDC token payload could not be safely decoded.")
+          keys=("iss","aud","repository","repository_id","repository_owner_id","ref",
+                "workflow_ref","workflow_sha","event_name","runner_environment","environment","sub")
+          print("OIDC token acquired. Selected identity claims (no token/signature):")
+          for key in keys:
+              print(f"  {key}={claims.get(key)!r}")
+          PY
+          printf '%s' "$oidc_token" > "$work/oidc-token"
+          chmod 0600 "$work/oidc-token"
+          unset oidc_token
+          echo "GitHub OIDC token acquisition passed."
+
+      - name: Request one-time B2 revision ticket from DevStudio Worker
         shell: bash
         env:
           REVISION_ID: ${{ inputs.revision_id }}
@@ -64,19 +115,26 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
-          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
-          oidc_response="$(curl --fail --silent --show-error --max-time 20 \
-            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
-          oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
-          unset oidc_response
-          echo "::add-mask::${oidc_token}"
+          oidc_token="$(cat "$work/oidc-token")"
           ticket_body="$(REVISION_ID="$REVISION_ID" TARGET="$TARGET" python3 -c \
             'import json,os; print(json.dumps({"revision_id":os.environ["REVISION_ID"],"target":os.environ["TARGET"]},separators=(",",":")))')"
-          response="$(curl --fail --silent --show-error --max-time 30 \
+          status="$(curl --silent --show-error --max-time 30 --output "$work/ticket-response.json" --write-out '%{http_code}' \
             -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
             --data "$ticket_body" "$WORKER_ORIGIN/internal/b2-revision-runner/tickets")"
           unset oidc_token ticket_body
-          printf '%s' "$response" > "$work/ticket-response.json"
+          if [[ "$status" != "201" ]]; then
+            echo "::error::DevStudio Worker ticket endpoint rejected the request (HTTP $status)."
+            python3 - "$work/ticket-response.json" <<'PY'
+          import json, pathlib, sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              code=value.get("error") or "unspecified"
+          except Exception:
+              code="non_json_response"
+          print("Worker error code:", str(code)[:120])
+          PY
+            exit 1
+          fi
           python3 - "$work/ticket-response.json" "$work/tickets.json" <<'PY'
           import json, pathlib, sys
           value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
@@ -88,7 +146,7 @@ jobs:
           path.write_text(json.dumps({"ticket":value["ticket"],"ticket_id":value["ticket_id"]}),encoding="utf-8")
           path.chmod(0o600)
           PY
-          unset response
+          rm -f "$work/oidc-token"
           echo "One-time ticket issued for the selected immutable B2 revision."
 
       - name: Download encrypted-B2-derived ZIP and verify source offline

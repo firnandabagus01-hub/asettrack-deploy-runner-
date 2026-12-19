@@ -207,7 +207,7 @@ test("configured DevStudio owner may review their own submitted patch with an au
   env.DB.prepare = sql => {
     const statement = originalPrepare(sql);
     if (sql.includes("SELECT c.change_id,c.project_id,c.requested_by")) {
-      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid" });
+      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid", status: "submitted", membership_role: null });
     }
     if (sql.includes("UPDATE code_change_requests SET status")) {
       statement.run = async () => { updates.push(statement.args); return { meta: { changes: 1 } }; };
@@ -235,7 +235,7 @@ test("configured owner can review own patch when project membership is operator"
   env.DB.prepare = sql => {
     const statement = originalPrepare(sql);
     if (sql.includes("SELECT c.change_id,c.project_id,c.requested_by")) {
-      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid" });
+      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid", status: "submitted", membership_role: "operator" });
       const originalBind = statement.bind.bind(statement);
       statement.bind = (...args) => { originalBind(...args); statement.args = args; return statement; };
     }
@@ -264,7 +264,7 @@ test("non-owner admin cannot self-review a submitted patch", async () => {
   env.DB.prepare = sql => {
     const statement = originalPrepare(sql);
     if (sql.includes("SELECT c.change_id,c.project_id,c.requested_by"))
-      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid" });
+      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1", requested_by: "owner-uid", status: "submitted", membership_role: "reviewer" });
     return statement;
   };
   const response = await handleCodeChangeRequest({
@@ -274,4 +274,49 @@ test("non-owner admin cannot self-review a submitted patch", async () => {
   });
   assert.equal(response.status, 403);
   assert.equal((await response.json()).error, "independent_review_required");
+});
+
+
+test("returns a distinct conflict when a change exists but is not submitted", async () => {
+  const env = environment();
+  const originalPrepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = sql => {
+    const statement = originalPrepare(sql);
+    if (sql.includes("SELECT c.change_id,c.project_id,c.requested_by"))
+      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1",
+        requested_by: "another-user", status: "draft", membership_role: "reviewer" });
+    return statement;
+  };
+  const response = await handleCodeChangeRequest({
+    request: request("/api/v1/projects/asettrack-website/code-changes/change_12345678/review",
+      { decision: "approved", reason: "Reviewed and accepted." }),
+    env, session: { ...session, uid: "reviewer-uid", role: "reviewer" }
+  });
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "change_not_submitted");
+});
+
+test("allows a project reviewer to review another user's submitted patch", async () => {
+  const env = environment();
+  const originalPrepare = env.DB.prepare.bind(env.DB);
+  const updates = [];
+  env.DB.prepare = sql => {
+    const statement = originalPrepare(sql);
+    if (sql.includes("SELECT c.change_id,c.project_id,c.requested_by"))
+      statement.first = async () => ({ change_id: "change_12345678", project_id: "project-1",
+        requested_by: "author-uid", status: "submitted", membership_role: "reviewer" });
+    if (sql.includes("UPDATE code_change_requests SET status")) {
+      statement.run = async () => { updates.push(statement.args); return { meta: { changes: 1 } }; };
+    }
+    return statement;
+  };
+  const response = await handleCodeChangeRequest({
+    request: request("/api/v1/projects/asettrack-website/code-changes/change_12345678/review",
+      { decision: "approved", reason: "Diff and checks have been reviewed." }),
+    env, session: { uid: "reviewer-uid", role: "reviewer", csrf: session.csrf,
+      permissions: ["patches.review"] }
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).change.status, "approved");
+  assert.equal(updates.length, 1);
 });

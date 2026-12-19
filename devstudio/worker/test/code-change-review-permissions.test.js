@@ -13,7 +13,7 @@ function makeDb() {
             async first() {
               calls.push({ kind: "first", sql, values });
               if (sql.includes("SELECT c.change_id,c.project_id,c.requested_by")) {
-                return { change_id: "chg_12345678", project_id: "project-1", requested_by: "someone-else" };
+                return { change_id: "chg_12345678", project_id: "project-1", requested_by: "someone-else", status: "submitted", membership_role: "operator" };
               }
               throw new Error("Unexpected first query");
             },
@@ -61,7 +61,7 @@ test("technician with patches.review can review an operator project membership",
   assert.equal(response.status, 200);
   assert.equal((await response.json()).change.status, "rejected");
   const reviewLookup = DB.calls.find(call => call.kind === "first");
-  assert.equal(reviewLookup.values.at(-1), 1);
+  assert.deepEqual(reviewLookup.values, ["technician-1", "chg_12345678", "asettrack-android"]);
   assert.equal(DB.calls.filter(call => call.kind === "run").length, 1);
 });
 

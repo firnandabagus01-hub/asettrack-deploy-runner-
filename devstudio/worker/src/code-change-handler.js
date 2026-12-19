@@ -211,16 +211,24 @@ async function handleReview({ request, env, session, slug, changeId }) {
   if (!body || !["approved", "rejected"].includes(body.decision) ||
       typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.length > 1000)
     return json(400, { error: "invalid_review_decision" });
+  // Resolve the change independently from reviewer membership. The previous
+  // INNER JOIN + status predicate collapsed missing, wrong-project, and
+  // not-submitted states into submitted_change_not_found. It also hid a valid
+  // change from the configured owner when the owner's membership role differed.
   const row = await env.DB.prepare(
-    "SELECT c.change_id,c.project_id,c.requested_by FROM code_change_requests c " +
-    "INNER JOIN projects p ON p.project_id=c.project_id " +
-    "INNER JOIN project_memberships m ON m.project_id=p.project_id " +
-    "WHERE c.change_id=? AND p.slug=? AND p.status='active' AND m.user_id=? " +
-    "AND (m.role IN ('reviewer','admin') OR (?=1 AND m.role='operator')) " +
-    "AND c.status='submitted' LIMIT 1"
-  ).bind(changeId, slug, session.uid,
-    (isConfiguredOwner || (session.role === "operator" && hasReviewCapability)) ? 1 : 0).first();
-  if (!row) return json(404, { error: "submitted_change_not_found" });
+    "SELECT c.change_id,c.project_id,c.requested_by,c.status,m.role AS membership_role " +
+    "FROM code_change_requests c INNER JOIN projects p ON p.project_id=c.project_id " +
+    "LEFT JOIN project_memberships m ON m.project_id=p.project_id AND m.user_id=? " +
+    "WHERE c.change_id=? AND p.slug=? AND p.status='active' LIMIT 1"
+  ).bind(session.uid, changeId, slug).first();
+  if (!row) return json(404, { error: "change_not_found_for_project" });
+  if (row.status !== "submitted")
+    return json(409, { error: "change_not_submitted", status: row.status || "unknown" });
+  const memberRole = row.membership_role || null;
+  const ownerAccess = isConfiguredOwner;
+  const memberCanReview = memberRole === "reviewer" || memberRole === "admin" ||
+    (memberRole === "operator" && session.role === "operator" && hasReviewCapability);
+  if (!ownerAccess && !memberCanReview) return json(403, { error: "review_access_denied" });
   if (row.requested_by === session.uid && !isConfiguredOwner)
     return json(403, { error: "independent_review_required" });
   // D1's original table CHECK requires reviewed_by <> requested_by. For the

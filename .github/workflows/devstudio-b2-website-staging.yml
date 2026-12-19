@@ -1,6 +1,6 @@
 name: DevStudio B2-native Website Staging Build
 
-run-name: DevStudio B2 website staging - \${{ inputs.job_id || 'queue-poll' }}
+run-name: DevStudio B2 website staging - ${{ inputs.job_id || 'queue-poll' }}
 
 on:
   schedule:
@@ -32,9 +32,9 @@ jobs:
     environment: staging
     timeout-minutes: 3
     outputs:
-      has_job: \${{ steps.resolve.outputs.has_job }}
-      revision_id: \${{ steps.resolve.outputs.revision_id }}
-      job_id: \${{ steps.resolve.outputs.job_id }}
+      has_job: ${{ steps.resolve.outputs.has_job }}
+      revision_id: ${{ steps.resolve.outputs.revision_id }}
+      job_id: ${{ steps.resolve.outputs.job_id }}
     env:
       WORKER_ORIGIN: https://palapa-devstudio.firnanda-bagus01.workers.dev
       OIDC_AUDIENCE: palapa-devstudio-staging
@@ -43,15 +43,15 @@ jobs:
         id: resolve
         shell: bash
         env:
-          INPUT_REVISION_ID: \${{ inputs.revision_id }}
-          INPUT_JOB_ID: \${{ inputs.job_id }}
-          EVENT_NAME: \${{ github.event_name }}
+          INPUT_REVISION_ID: ${{ inputs.revision_id }}
+          INPUT_JOB_ID: ${{ inputs.job_id }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           if [[ "$EVENT_NAME" == "schedule" ]]; then
-            oidc_url="\${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=\${OIDC_AUDIENCE}"
+            oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
             oidc_response="$(curl --fail --silent --show-error --max-time 20 \
-              -H "Authorization: Bearer \${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+              -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
             oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
             unset oidc_response
             status="$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/next-b2-job.json" --write-out '%{http_code}' \
@@ -100,8 +100,8 @@ jobs:
       WORKER_ORIGIN: https://palapa-devstudio.firnanda-bagus01.workers.dev
       OIDC_AUDIENCE: palapa-devstudio-staging
       NODE_SANDBOX_IMAGE: node@sha256:7d44e1134e45410e9d513b5b0ca605e0d5b2140eee40fcf77e85f3dded87e4ce
-      REVISION_ID: \${{ needs.resolve.outputs.revision_id }}
-      JOB_ID: \${{ needs.resolve.outputs.job_id }}
+      REVISION_ID: ${{ needs.resolve.outputs.revision_id }}
+      JOB_ID: ${{ needs.resolve.outputs.job_id }}
     steps:
       - name: Checkout automation repository only
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

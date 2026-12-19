@@ -241,41 +241,50 @@ async function createSession(request, config, env) {
   const claimsWithToken = { ...verification.claims, __token: body.idToken };
   const claims = verification.claims;
   let access = null;
-  // D1 is authoritative for accounts present in the team registry. Pending and
-  // suspended records cannot fall through to the legacy Firestore allowlist.
-  try {
-    const account = await env.DB.prepare(
-      "SELECT user_id,email,status,role FROM devstudio_accounts WHERE user_id=?"
-    ).bind(claims.sub).first();
-    if (account) {
-      if (account.status !== "active") return unauthorized();
-      access = { role: account.role === "technician" ? "operator" :
-        account.role === "owner" || account.role === "admin" ? "admin" : null };
-      if (!access.role) return unauthorized();
-      await env.DB.prepare(
-        "UPDATE devstudio_accounts SET last_login_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=?"
-      ).bind(claims.sub).run();
-    } else if (String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase() === claims.email.toLowerCase()) {
-      // Bootstrap only the verified identity matching the configured owner email.
-      await env.DB.prepare(
-        "INSERT INTO devstudio_accounts(user_id,email,status,role,approved_by,approved_at) VALUES(?,?,'active','owner',?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
-      ).bind(claims.sub, claims.email, claims.sub).run();
-      await env.DB.prepare(
-        "INSERT INTO devstudio_account_audit(event_id,actor_id,target_user_id,action,details_json) VALUES(?,?,?,?,?)"
-      ).bind(crypto.randomUUID(), claims.sub, claims.sub, "account.owner.bootstrapped",
-        JSON.stringify({ email: claims.email })).run();
-      access = { role: "admin" };
-    } else {
-      const legacy = await checkFirestoreAllowlist(claimsWithToken, config.projectId);
-      if (!legacy.access) {
-        authDiagnostic("firestore_allowlist", legacy.reason);
-        return unauthorized();
-      }
-      access = legacy.access;
+  // D1 is authoritative after the account migration. Before that binding is
+  // present, preserve the existing Firestore allow-list login path.
+  if (!env.DB) {
+    const legacy = await checkFirestoreAllowlist(claimsWithToken, config.projectId);
+    if (!legacy.access) {
+      authDiagnostic("firestore_allowlist", legacy.reason);
+      return unauthorized();
     }
-  } catch {
-    authDiagnostic("d1_account_authority", "account_lookup_or_update_failed");
-    return unavailable();
+    access = legacy.access;
+  } else {
+    try {
+      const account = await env.DB.prepare(
+        "SELECT user_id,email,status,role FROM devstudio_accounts WHERE user_id=?"
+      ).bind(claims.sub).first();
+      if (account) {
+        if (account.status !== "active") return unauthorized();
+        access = { role: account.role === "technician" ? "operator" :
+          account.role === "owner" || account.role === "admin" ? "admin" : null };
+        if (!access.role) return unauthorized();
+        await env.DB.prepare(
+          "UPDATE devstudio_accounts SET last_login_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=?"
+        ).bind(claims.sub).run();
+      } else if (String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase() === claims.email.toLowerCase()) {
+        // Bootstrap only the verified identity matching the configured owner email.
+        await env.DB.prepare(
+          "INSERT INTO devstudio_accounts(user_id,email,status,role,approved_by,approved_at) VALUES(?,?,'active','owner',?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
+        ).bind(claims.sub, claims.email, claims.sub).run();
+        await env.DB.prepare(
+          "INSERT INTO devstudio_account_audit(event_id,actor_id,target_user_id,action,details_json) VALUES(?,?,?,?,?)"
+        ).bind(crypto.randomUUID(), claims.sub, claims.sub, "account.owner.bootstrapped",
+          JSON.stringify({ email: claims.email })).run();
+        access = { role: "admin" };
+      } else {
+        const legacy = await checkFirestoreAllowlist(claimsWithToken, config.projectId);
+        if (!legacy.access) {
+          authDiagnostic("firestore_allowlist", legacy.reason);
+          return unauthorized();
+        }
+        access = legacy.access;
+      }
+    } catch {
+      authDiagnostic("d1_account_authority", "account_lookup_or_update_failed");
+      return unavailable();
+    }
   }
   const now = Math.floor(Date.now() / 1000);
   const session = { uid: claims.sub, email: claims.email, role: access.role, iat: now,

@@ -65,7 +65,7 @@ function bearer(request) {
   return match ? match[1] : null;
 }
 function ticketBearer(request) {
-  const match = (request.headers.get("authorization") || "").match(/^Bearer ([A-Za-z0-9_-]{43})$/);
+  const match = (request.headers.get("x-b2-revision-ticket") || "").match(/^([A-Za-z0-9_-]{43})$/);
   return match ? match[1] : null;
 }
 function expectedOidc(env) {

@@ -21,6 +21,7 @@ import { handleB2WorkspaceProbe } from "./b2-workspace-probe-handler.js";
 import { handleRestoreRequest } from "./restore-request-handler.js";
 import { handleApprovedPatchApply } from "./approved-patch-apply-handler.js";
 import { handleCodeChangeRequest } from "./code-change-handler.js";
+import { handleTeamManagement } from "./team-management.js";
 import { handleReadonlyMcpRequest } from "./readonly-mcp-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
@@ -772,6 +773,12 @@ export default {
         is_owner: session.role === "admin" &&
           String(session.email || "").trim().toLowerCase() === String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase() &&
           !!String(env.DEVSTUDIO_OWNER_EMAIL || "").trim() });
+    if (url.pathname.startsWith("/api/v1/team/")) {
+      if (request.method !== "GET" &&
+          (!sameOrigin(request, config.origin) || request.headers.get("x-csrf-token") !== session.csrf))
+        return forbidden();
+      return handleTeamManagement({ request, env, session, pathname: url.pathname });
+    }
     if (url.pathname === "/api/v1/admin/d1-readonly-audit")
       return handleD1ReadonlyAudit({ request, env, session });
     if (url.pathname === "/api/v1/security/status") {

@@ -1,0 +1,338 @@
+name: DevStudio B2-native Website Staging Build
+
+run-name: DevStudio B2 website staging - ${{ inputs.job_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision_id:
+        description: Immutable verified B2 source revision ID
+        required: true
+        type: string
+      job_id:
+        description: Queued staging job ID from DevStudio Build Center
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: devstudio-b2-website-staging-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  website-staging:
+    name: Build verified website in isolated offline sandbox
+    if: vars.DEVSTUDIO_B2_WEBSITE_STAGING_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 35
+    env:
+      WORKER_ORIGIN: https://palapa-devstudio.firnanda-bagus01.workers.dev
+      OIDC_AUDIENCE: palapa-devstudio-staging
+      NODE_SANDBOX_IMAGE: node@sha256:7d44e1134e45410e9d513b5b0ca605e0d5b2140eee40fcf77e85f3dded87e4ce
+    steps:
+      - name: Checkout automation repository only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate staging job identifiers and create private temporary workspace
+        shell: bash
+        env:
+          REVISION_ID: ${{ inputs.revision_id }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::Invalid B2 source revision ID."; exit 2; }
+          [[ "$JOB_ID" =~ ^[A-Za-z0-9-]{16,64}$ ]] || { echo "::error::Invalid staging job ID."; exit 2; }
+          work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
+          install -d -m 0700 "$work"
+          printf '%s\n' "$REVISION_ID" > "$work/claim-id"
+          printf '%s\n' "$JOB_ID" > "$work/job-id"
+          chmod 0600 "$work/claim-id" "$work/job-id"
+          echo "B2 revision and staging job identifiers accepted; immutable source remains in B2."
+
+      - name: Atomically admit the verified B2 Website revision and obtain one-time source ticket
+        shell: bash
+        env:
+          REVISION_ID: ${{ inputs.revision_id }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
+          oidc_response="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+          oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          unset oidc_response
+          echo "::add-mask::${oidc_token}"
+          body="$(REVISION_ID="$REVISION_ID" JOB_ID="$JOB_ID" python3 -c \
+            'import json,os; print(json.dumps({"revision_id":os.environ["REVISION_ID"],"job_id":os.environ["JOB_ID"],"target":"website"},separators=(",",":")))')"
+          umask 077
+          status="$(curl --silent --show-error --max-time 30 --output "$work/ticket-response.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
+            --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/build-tickets")"
+          unset body oidc_token
+          if [[ "$status" != "201" ]]; then
+            echo "::error::B2 Website staging admission rejected (HTTP $status)."
+            python3 - "$work/ticket-response.json" <<'PY'
+          import json,pathlib,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              print("Worker error code:",str(value.get("error") or "unspecified")[:120])
+          except Exception:
+              print("Worker error code: non_json_response")
+          PY
+            exit 1
+          fi
+          python3 - "$work/ticket-response.json" "$work/tickets.json" <<'PY'
+          import json,pathlib,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("ticket_kind")!="build-download" or len(value.get("ticket",""))!=43:
+              raise SystemExit("B2 build ticket response rejected.")
+          if value.get("target")!="website" or not value.get("ticket_id"):
+              raise SystemExit("B2 build ticket identity rejected.")
+          path=pathlib.Path(sys.argv[2])
+          path.write_text(json.dumps({"source_ticket":value["ticket"],"ticket_id":value["ticket_id"]}),encoding="utf-8")
+          path.chmod(0o600)
+          PY
+          touch "$work/admitted"
+          echo "Verified B2 Website staging job admitted; source ticket is held only in private runner temp storage."
+
+      - name: Download and statically verify the exact immutable B2 Website revision
+        shell: bash
+        env:
+          REVISION_ID: ${{ inputs.revision_id }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
+          source_ticket="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_ticket"])' "$work/tickets.json")"
+          echo "::add-mask::${source_ticket}"
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
+          oidc_response="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+          oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          unset oidc_response
+          echo "::add-mask::${oidc_token}"
+          if ! curl --fail --silent --show-error --max-time 120 \
+            -H "Authorization: Bearer $oidc_token" -H "X-B2-Revision-Ticket: $source_ticket" \
+            -D "$work/source.headers" --output "$work/source.zip" \
+            "$WORKER_ORIGIN/internal/b2-revision-runner/build-source-bundle"; then
+            echo "::error::Immutable B2 Website source retrieval or verification failed."
+            exit 1
+          fi
+          unset source_ticket oidc_token
+          python3 - "$work/source.headers" "$work/manifest.json" "$work/tickets.json" <<'PY'
+          import base64,json,pathlib,sys
+          lines=pathlib.Path(sys.argv[1]).read_text(encoding="latin-1").splitlines()
+          def header(name):
+              values=[line.split(":",1)[1].strip() for line in lines if line.lower().startswith(name.lower()+":")]
+              if not values: raise SystemExit("Missing required verified B2 response header: "+name)
+              return values[-1]
+          encoded=header("x-palapa-manifest")
+          raw=base64.urlsafe_b64decode(encoded+"="*((4-len(encoded)%4)%4))
+          if not 2<=len(raw)<=8192: raise SystemExit("Manifest size rejected.")
+          pathlib.Path(sys.argv[2]).write_bytes(raw)
+          ticket=json.loads(pathlib.Path(sys.argv[3]).read_text(encoding="utf-8"))
+          if header("x-b2-build-ticket-id")!=ticket["ticket_id"]:
+              raise SystemExit("B2 build ticket identity mismatch.")
+          manifest=json.loads(raw)
+          if manifest.get("revision_id")!="${{ inputs.revision_id }}" or manifest.get("target")!="website":
+              raise SystemExit("B2 manifest does not match requested Website revision.")
+          PY
+          source_sha="$(sha256sum "$work/source.zip" | cut -d' ' -f1)"
+          manifest_sha="$(sha256sum "$work/manifest.json" | cut -d' ' -f1)"
+          expected_source="$(awk 'BEGIN{IGNORECASE=1} /^x-source-sha256:/{gsub("\\r",""); print $2}' "$work/source.headers" | tail -n1)"
+          expected_manifest="$(awk 'BEGIN{IGNORECASE=1} /^x-manifest-sha256:/{gsub("\\r",""); print $2}' "$work/source.headers" | tail -n1)"
+          [[ "$source_sha" == "$expected_source" && "$manifest_sha" == "$expected_manifest" ]] || { echo "::error::B2 source digest mismatch."; exit 1; }
+          mkdir -p "$work/source"
+          python3 devstudio/scripts/verify_source_bundle.py \
+            --archive "$work/source.zip" --manifest "$work/manifest.json" \
+            --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" \
+            --workspace "$work/source" --report "$work/verification.json" > "$work/verifier-output.json"
+          echo "B2 Website source passed offline archive, secret, package-lock, and import-template verification."
+
+      - name: Setup trusted host Node for dependency acquisition only
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22.24.0
+
+      - name: Acquire locked npm dependencies without running source-controlled scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
+          # Validate the verified extraction, then do all dependency/build writes
+          # only in a disposable copy. The extracted source remains untouched.
+          python3 - "$work/source/package.json" <<'PY'
+          import json,sys
+          scripts=json.load(open(sys.argv[1],encoding="utf-8")).get("scripts",{})
+          if not all(name in scripts for name in ("lint","test","build")):
+              raise SystemExit("Website must define lint, test, and build scripts.")
+          PY
+          mkdir -m 0700 "$work/build"
+          cp -a "$work/source/." "$work/build/"
+          mkdir -p "$work/npm-home" "$work/npm-cache"
+          if [ -L "$work/build/.npmrc" ]; then
+            echo "::error::Project npm configuration symlink rejected."
+            exit 1
+          fi
+          if [ -f "$work/build/.npmrc" ]; then
+            mv "$work/build/.npmrc" "$work/project.npmrc.private"
+          fi
+          if ! env -i PATH="$PATH" HOME="$work/npm-home" \
+            NPM_CONFIG_USERCONFIG=/dev/null NPM_CONFIG_GLOBALCONFIG=/dev/null \
+            NPM_CONFIG_CACHE="$work/npm-cache" \
+            npm ci --ignore-scripts --no-audit --no-fund --silent \
+            --prefix "$work/build" > "$work/npm-install.log" 2>&1; then
+            echo "::error::Locked dependency acquisition failed; package lifecycle scripts were not executed."
+            exit 1
+          fi
+          echo "Locked dependencies acquired in disposable workspace with lifecycle scripts disabled and no runner credentials in the npm process."
+
+      - name: Run website lint, tests, and production build in pinned offline sandbox
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
+          # The disposable copy was prepared during dependency acquisition.
+          sudo chown -R 1000:1000 "$work/build"
+          docker pull "$NODE_SANDBOX_IMAGE" >/dev/null
+          if ! docker run --rm --init --network=none --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=512m \
+            --cap-drop=ALL --security-opt no-new-privileges:true \
+            --pids-limit=256 --memory=5g --cpus=2 --user=1000:1000 \
+            -e CI=true -e HOME=/tmp \
+            -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/dev/null \
+            -v "$work/build:/workspace:rw" -w /workspace \
+            "$NODE_SANDBOX_IMAGE" sh -euc 'npm run lint && npm test && npm run build' \
+            > "$work/sandbox-build.log" 2>&1; then
+            echo "::error::Isolated offline website build failed; private build logs will be deleted."
+            exit 1
+          fi
+          test -d "$work/build/dist"
+          test -n "$(find "$work/build/dist" -type f -print -quit)"
+          echo "Website lint, tests, and production build passed in a no-network, no-secret sandbox."
+
+      - name: Package and bound the private website staging artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
+          python3 - "$work/build/dist" "$work/website-dist.zip" <<'PY'
+          import pathlib, stat, sys, zipfile
+          root=pathlib.Path(sys.argv[1]).resolve()
+          output=pathlib.Path(sys.argv[2])
+          if not root.is_dir(): raise SystemExit("Website build output is missing.")
+          files=sorted(root.rglob("*"))
+          if not files or not any(path.is_file() for path in files): raise SystemExit("Website build output is empty.")
+          with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
+              for path in files:
+                  if path.is_symlink(): raise SystemExit("Symlink in website build output rejected.")
+                  if path.is_file():
+                      archive.write(path,path.relative_to(root).as_posix())
+          if output.stat().st_size < 22 or output.stat().st_size > 50*1024*1024:
+              raise SystemExit("Website staging artifact size is outside the Worker limit.")
+          with output.open("rb") as stream:
+              if stream.read(2) != b"PK": raise SystemExit("Website staging archive signature rejected.")
+          PY
+          sha256sum "$work/website-dist.zip" > "$work/artifact.sha256"
+          wc -c < "$work/website-dist.zip" > "$work/artifact.bytes"
+          echo "Private website staging artifact packaged and bounded."
+
+      - name: Request a one-time artifact ticket and upload the verified build to B2
+        shell: bash
+        env:
+          REVISION_ID: ${{ inputs.revision_id }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
+          oidc_response="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+          oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          unset oidc_response
+          echo "::add-mask::${oidc_token}"
+          body="$(JOB_ID="$JOB_ID" REVISION_ID="$REVISION_ID" python3 -c \
+            'import json,os; print(json.dumps({"job_id":os.environ["JOB_ID"],"revision_id":os.environ["REVISION_ID"],"ticket_kind":"artifact-upload"},separators=(",",":")))')"
+          status="$(curl --silent --show-error --max-time 20 --output "$work/result-ticket.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
+            --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/result-tickets")"
+          unset body
+          if [[ "$status" != "201" ]]; then echo "::error::Artifact ticket issuance failed (HTTP $status)."; exit 1; fi
+          artifact_ticket="$(python3 - "$work/result-ticket.json" <<'PY'
+          import json,pathlib,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("ticket_kind")!="artifact-upload" or len(value.get("ticket",""))!=43: raise SystemExit("Artifact ticket rejected.")
+          print(value["ticket"])
+          PY
+          )"
+          echo "::add-mask::${artifact_ticket}"
+          artifact_sha="$(sha256sum "$work/website-dist.zip" | cut -d' ' -f1)"
+          manifest_sha="$(sha256sum "$work/manifest.json" | cut -d' ' -f1)"
+          status="$(curl --silent --show-error --max-time 180 --output "$work/artifact-response.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $oidc_token" -H "x-b2-build-ticket: $artifact_ticket" \
+            -H "Content-Type: application/zip" -H "x-artifact-sha256: $artifact_sha" \
+            -H "x-manifest-sha256: $manifest_sha" --data-binary "@$work/website-dist.zip" \
+            "$WORKER_ORIGIN/internal/b2-revision-runner/artifact-upload")"
+          unset oidc_token artifact_ticket
+          if [[ "$status" != "201" ]]; then
+            echo "::error::B2 artifact upload or read-back verification failed (HTTP $status)."
+            python3 - "$work/artifact-response.json" <<'PY'
+          import json,pathlib,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              print("Worker error code:",str(value.get("error") or "unspecified")[:120])
+          except Exception:
+              print("Worker error code: non_json_response")
+          PY
+            exit 1
+          fi
+          echo "B2 artifact upload and independent SHA-256 read-back succeeded; Worker committed the immutable receipt and completed the job."
+
+      - name: Record failed or cancelled B2 Website staging job
+        if: ${{ (failure() || cancelled()) && hashFiles(format('{0}/devstudio-b2-website-staging-{1}/admitted', runner.temp, github.run_id)) != '' }}
+        shell: bash
+        env:
+          REVISION_ID: ${{ inputs.revision_id }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
+          oidc_response="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+          oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          unset oidc_response
+          body="$(JOB_ID="$JOB_ID" REVISION_ID="$REVISION_ID" python3 -c \
+            'import json,os; print(json.dumps({"job_id":os.environ["JOB_ID"],"revision_id":os.environ["REVISION_ID"],"ticket_kind":"job-failure"},separators=(",",":")))')"
+          status="$(curl --silent --show-error --max-time 20 --output "$work/failure-ticket.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
+            --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/result-tickets")"
+          unset body
+          if [[ "$status" != "201" ]]; then echo "::warning::Failure ticket could not be issued (HTTP $status); reconciliation is required."; exit 0; fi
+          failure_ticket="$(python3 - "$work/failure-ticket.json" <<'PY'
+          import json,pathlib,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("ticket_kind")!="job-failure" or len(value.get("ticket",""))!=43: raise SystemExit("Failure ticket rejected.")
+          print(value["ticket"])
+          PY
+          )"
+          echo "::add-mask::${failure_ticket}"
+          curl --fail --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer $oidc_token" -H "x-b2-build-ticket: $failure_ticket" \
+            -H "Content-Type: application/json" --data '{"reason_code":"website_staging_failed"}' \
+            "$WORKER_ORIGIN/internal/b2-revision-runner/job-failure" >/dev/null || \
+            echo "::warning::Failure callback did not complete; the job remains non-successful and requires reconciliation."
+          unset oidc_token failure_ticket
+      - name: Delete all ephemeral source, tickets, dependency cache, and build output
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf "$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
+          echo "Ephemeral source and all staging material deleted."

@@ -80,7 +80,8 @@ test("rejects wrong audience, repository, owner, ref, workflow SHA, event, runne
     { event_name: "pull_request" },
     { runner_environment: "self-hosted" },
     { environment: "production" },
-    { sub: "repo:attacker/other:environment:staging" }
+    { sub: "repo:attacker/other:environment:staging" },
+    { sub: "repo:firnandabagus01-hub/asettrack-deploy-runner-:environment:staging" }
   ];
   for (const claims of cases) {
     const f = await fixture(claims);

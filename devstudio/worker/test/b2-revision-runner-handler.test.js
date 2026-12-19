@@ -264,3 +264,52 @@ test("offline verification report creates the attestation only after the ticket 
   assert.equal((await response.json()).status, "verified");
   assert.equal(batchCount, 2);
 });
+
+
+test("Website build admission requires verified staging job and binds exact OIDC workflow", async () => {
+  let expectedWorkflow = null;
+  let batchSql = [];
+  const db = dbWith({
+    first: async (sql, args) => sql.includes("FROM jobs j") ? ({
+      job_id: "job-website-01", project_id: "project-asettrack-website",
+      revision_id: "b2-revision-website", target: "website",
+      source_sha256: "a".repeat(64), manifest_sha256: "b".repeat(64)
+    }) : null,
+    batch: async statements => {
+      batchSql = statements.map(statement => statement.sql);
+      return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+    }
+  });
+  const verifyBuildOidc = async ({ token, expected }) => {
+    expectedWorkflow = expected.workflowRef;
+    return { ok: token === OIDC_TOKEN, value: claims };
+  };
+  const response = await handleB2RevisionRunnerRequest({
+    request: request("/internal/b2-revision-runner/build-tickets", {
+      body: { job_id: "job-website-01", revision_id: "b2-revision-website", target: "website" }
+    }),
+    env: { ...env, DB: db }, verifyOidc: verifyBuildOidc
+  });
+  assert.equal(response.status, 201);
+  const value = await response.json();
+  assert.equal(value.ticket_kind, "build-download");
+  assert.equal(value.job_id, "job-website-01");
+  assert.equal(value.revision_id, "b2-revision-website");
+  assert.equal(value.source_sha256, "a".repeat(64));
+  assert.equal(expectedWorkflow,
+    "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-website-staging.yml@refs/heads/main");
+  assert.match(batchSql[0], /INSERT INTO b2_revision_build_tickets/);
+  assert.match(batchSql[1], /UPDATE jobs SET status='running',runner_run_id=/);
+  assert.match(batchSql[2], /INSERT INTO audit_events/);
+});
+
+test("Website build admission rejects non-Website or malformed job request", async () => {
+  const response = await handleB2RevisionRunnerRequest({
+    request: request("/internal/b2-revision-runner/build-tickets", {
+      body: { job_id: "job-website-01", revision_id: "b2-revision-website", target: "android-group" }
+    }),
+    env: { ...env, DB: dbWith() }, verifyOidc
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "invalid_b2_build_ticket_request");
+});

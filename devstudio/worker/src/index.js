@@ -902,7 +902,9 @@ export default {
     }
     if (url.pathname === "/internal/vault/reconcile")
       return handleVaultReconciliationRequest({ request, env });
-    if (url.pathname === "/internal/b2-revision-runner/build-source-bundle" ||
+    if (url.pathname === "/internal/b2-revision-runner/artifact-upload" ||
+        url.pathname === "/internal/b2-revision-runner/job-failure" ||
+        url.pathname === "/internal/b2-revision-runner/build-source-bundle" ||
         url.pathname === "/internal/b2-revision-runner/build-tickets" ||
         url.pathname === "/internal/b2-revision-runner/tickets" ||
         url.pathname === "/internal/b2-revision-runner/source-bundle" ||

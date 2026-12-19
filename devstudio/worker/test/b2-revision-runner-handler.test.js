@@ -95,7 +95,9 @@ test("ticket endpoint binds a B2 revision to the authenticated workflow run", as
     const statement = originalPrepare(sql);
     const originalBind = statement.bind;
     statement.bind = (...args) => {
-      insertedSql = sql; insertedArgs = args;
+      if (sql.includes("INSERT INTO source_revision_access_tickets")) {
+        insertedSql = sql; insertedArgs = args;
+      }
       return originalBind(...args);
     };
     return statement;

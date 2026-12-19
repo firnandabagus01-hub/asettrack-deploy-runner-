@@ -177,7 +177,7 @@ export async function handleB2SourceFile({ request, env, session,
         "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 " +
         "LEFT JOIN source_revision_deltas d ON d.project_id=r.project_id AND d.revision_id=r.revision_id " +
         "AND d.patch_sha256=r.source_sha256 AND d.manifest_sha256=r.manifest_sha256 " +
-        "WHERE p.slug=? AND p.status='active' AND m.user_id=? AND m.role IN ('admin','reviewer') " +
+        "WHERE p.slug=? AND p.status='active' AND m.user_id=? AND m.role IN ('admin','reviewer','operator') " +
         "AND r.revision_id=? AND (s.registration_id IS NOT NULL OR d.delta_id IS NOT NULL) LIMIT 1"
       ).bind(projectSlug, session.uid, revisionId).first();
       if (!project) return json(404, { error: "source_revision_not_found" });

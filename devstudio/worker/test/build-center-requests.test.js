@@ -40,7 +40,7 @@ function request(body, options = {}) {
 }
 const body = { revision_id: "revision-immutable-01", target: "website", environment: "staging" };
 function enabled(DB) {
-  return env({ DEVSTUDIO_API_ENABLED: "true", DB,
+  return env({ DEVSTUDIO_BUILD_CENTER_ENABLED: "true", DB,
     API_RATE_LIMITER: { async limit() { return { success: true }; } } });
 }
 
@@ -150,7 +150,8 @@ test("Build Center rejects arbitrary targets, extra fields, malformed JSON and o
 test("Build Center rate limits and fails closed if atomic audit/job batch fails", async () => {
   const session = await cookie();
   const rateLimited = await worker.fetch(request(body, { cookie: session }), env({
-    DEVSTUDIO_API_ENABLED: "true",
+    DEVSTUDIO_API_ENABLED: "false",
+    DEVSTUDIO_BUILD_CENTER_ENABLED: "true",
     API_RATE_LIMITER: { async limit({ key }) { return { success: !key.startsWith("build-request:ip:") }; } },
     DB: { batch() { throw new Error("must not write after rate limit"); } }
   }));
@@ -165,12 +166,24 @@ test("Build Center rate limits and fails closed if atomic audit/job batch fails"
   assert.deepEqual(await failed.json(), { error: "service_unavailable" });
 });
 
-test("Build Center stays locked when the feature flag or atomic D1 batch is unavailable", async () => {
+test("Build Center uses its isolated flag while the global API remains disabled", async () => {
   const session = await cookie();
-  const locked = await worker.fetch(request(body, { cookie: session }), env());
-  assert.equal(locked.status, 503);
-  const missingBatch = await worker.fetch(request(body, { cookie: session }), env({
+  const globallyEnabledButBuildCenterLocked = await worker.fetch(request(body, { cookie: session }), env({
     DEVSTUDIO_API_ENABLED: "true", DB: {},
+    API_RATE_LIMITER: { async limit() { return { success: true }; } }
+  }));
+  assert.equal(globallyEnabledButBuildCenterLocked.status, 503);
+
+  const buildCenterEnabledButGlobalApiDisabled = await worker.fetch(request(body, { cookie: session }), enabled({
+    prepare(sql) { return { bind(...values) { return { sql, values, async first() {
+      return { claim_id: "claim-immutable-01" };
+    } }; } }; },
+    async batch() { return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }]; }
+  }));
+  assert.equal(buildCenterEnabledButGlobalApiDisabled.status, 202);
+
+  const missingBatch = await worker.fetch(request(body, { cookie: session }), env({
+    DEVSTUDIO_BUILD_CENTER_ENABLED: "true", DB: {},
     API_RATE_LIMITER: { async limit() { return { success: true }; } }
   }));
   assert.equal(missingBatch.status, 503);

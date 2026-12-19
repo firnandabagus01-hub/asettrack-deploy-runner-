@@ -58,7 +58,8 @@ async function submit(environment, db, overrides = {}, target = "website") {
     FIREBASE_APP_ID: "1:123456:web:abcdef",
     SESSION_SECRET: SECRET,
     ASSETS: { fetch: async () => new Response("private") },
-    DEVSTUDIO_API_ENABLED: "true",
+    DEVSTUDIO_API_ENABLED: "false",
+    DEVSTUDIO_BUILD_CENTER_ENABLED: "true",
     DB: db,
     API_RATE_LIMITER: { async limit() { return { success: true }; } },
     ...overrides
@@ -116,9 +117,9 @@ test("A revision without a matching immutable attestation and B2 claim cannot cr
   assert.match(db.statements[0].sql, /INNER JOIN source_intake_claims c/);
 });
 
-test("Missing API flag, D1, or rate limiter fails closed", async () => {
+test("Missing dedicated Build Center flag, D1, or rate limiter fails closed", async () => {
   const db = makeDb();
-  const response = await submit("staging", db, { DEVSTUDIO_API_ENABLED: "false" });
+  const response = await submit("staging", db, { DEVSTUDIO_BUILD_CENTER_ENABLED: "false" });
   assert.equal(response.status, 503);
   assert.deepEqual(db.statements, []);
   const noLimiter = await submit("staging", db, { API_RATE_LIMITER: undefined });

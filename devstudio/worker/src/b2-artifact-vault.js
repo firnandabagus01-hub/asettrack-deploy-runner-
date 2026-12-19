@@ -56,7 +56,7 @@ function safeId(value) {
 
 /**
  * Least-privilege B2 artifact writer. Requires exactly one bucket and the
- * devstudio/workspace/ prefix, with exactly list/read/write capabilities.
+ * devstudio/artifacts/ prefix, with exactly list/read/write capabilities.
  * Exposes immutable create + read-back only; no overwrite, hide, or delete API.
  */
 export async function createB2ArtifactVault({

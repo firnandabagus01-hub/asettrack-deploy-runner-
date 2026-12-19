@@ -6,7 +6,7 @@ const OIDC_TOKEN = "v".repeat(120);
 const claims = {
   repository: "firnandabagus01-hub/asettrack-deploy-runner-",
   repositoryId: "1488826638", ownerId: "352497178",
-  workflowSha: "a".repeat(40), workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-staging.yml@refs/heads/main",
+  workflowSha: "a".repeat(40), workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-source-verification.yml@refs/heads/main",
   environment: "staging", runId: "10000000001", runAttempt: "1"
 };
 const env = {
@@ -17,8 +17,6 @@ const env = {
   DEVSTUDIO_GITHUB_REPOSITORY: claims.repository,
   DEVSTUDIO_GITHUB_REPOSITORY_ID: claims.repositoryId,
   DEVSTUDIO_GITHUB_OWNER_ID: claims.ownerId,
-  DEVSTUDIO_STAGING_WORKFLOW_REF: claims.workflowRef,
-  DEVSTUDIO_STAGING_WORKFLOW_SHA: claims.workflowSha,
   B2_SOURCE_INSPECTION_APPLICATION_KEY_ID: "source-key-id",
   B2_SOURCE_INSPECTION_APPLICATION_KEY: "source-key-secret",
   B2_WORKSPACE_KEY_ID: "workspace-key-id",

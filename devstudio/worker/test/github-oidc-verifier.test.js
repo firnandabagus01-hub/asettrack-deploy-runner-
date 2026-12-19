@@ -11,7 +11,7 @@ const expected = {
   repositoryId: "1488826638",
   ownerId: "352497178",
   ref: "refs/heads/main",
-  workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-staging.yml@refs/heads/main",
+  workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-source-verification.yml@refs/heads/main",
   workflowSha: "a".repeat(40),
   environment: "staging"
 };
@@ -91,6 +91,21 @@ test("rejects wrong audience, repository, owner, ref, workflow SHA, event, runne
     assert.equal(result.ok, false, JSON.stringify(claims));
     assert.equal(result.reason, "github_oidc_claims_rejected");
   }
+});
+
+test("accepts a newly committed version of the exact pinned B2 workflow without a mutable SHA setting", async () => {
+  const f = await fixture({ workflow_sha: "c".repeat(40) });
+  const { workflowSha, ...stableExpected } = expected;
+  const result = await verifyGitHubActionsOidcToken({
+    token: f.token, expected: stableExpected, nowSeconds: now, fetchImpl: f.fetchImpl
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.workflowSha, "c".repeat(40));
+  const wrongWorkflow = await fixture({ workflow_ref: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/other.yml@refs/heads/main" });
+  const rejected = await verifyGitHubActionsOidcToken({
+    token: wrongWorkflow.token, expected: stableExpected, nowSeconds: now, fetchImpl: wrongWorkflow.fetchImpl
+  });
+  assert.equal(rejected.reason, "github_oidc_claims_rejected");
 });
 
 test("rejects expired and not-yet-valid workflow tokens", async () => {

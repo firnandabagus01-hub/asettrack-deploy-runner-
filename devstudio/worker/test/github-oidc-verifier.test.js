@@ -42,7 +42,7 @@ async function fixture(overrides = {}) {
     environment: "staging",
     run_id: "49600000000",
     run_attempt: "1",
-    sub: "repo:firnandabagus01-hub/asettrack-deploy-runner-:environment:staging",
+    sub: "repo:firnandabagus01-hub@352497178/asettrack-deploy-runner-@1488826638:environment:staging",
     ...overrides
   };
   const unsigned = b64(JSON.stringify(header)) + "." + b64(JSON.stringify(claims));

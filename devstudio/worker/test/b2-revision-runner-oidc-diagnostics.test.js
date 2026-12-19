@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleB2RevisionRunnerRequest } from "../src/b2-revision-runner-handler.js";
 
-const token = "sensitive-jwt-value-".repeat(8);
+const token = "e".repeat(120) + "." + "c".repeat(80) + "." + "s".repeat(120);
 const env = {
   B2_REVISION_RUNNER_ENABLED: "true",
   SOURCE_REVISION_ACCESS_TICKETS_READY: "true",

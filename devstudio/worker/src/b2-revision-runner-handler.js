@@ -195,6 +195,7 @@ export async function handleB2RevisionRunnerRequest({
   request, env, verifyOidc = verifyGitHubActionsOidcToken,
   inspectorFactory = createB2SourceVaultInspector,
   workspaceFactory = createB2WorkspaceVault,
+  artifactVaultFactory = createB2ArtifactVault,
   decrypt = decryptDvb2SourceBundle,
   inspectZip = inspectSourceZip
 }) {
@@ -403,7 +404,7 @@ export async function handleB2RevisionRunnerRequest({
       ).bind(new Date().toISOString(),row.ticket_id).run();
       if (consumed?.success===false || Number(consumed?.meta?.changes)!==1)
         return reject("b2_artifact_ticket_already_consumed",409);
-      const vault=await createB2ArtifactVault({
+      const vault=await artifactVaultFactory({
         applicationKeyId:env.B2_ARTIFACTS_KEY_ID,
         applicationKey:env.B2_ARTIFACTS_APPLICATION_KEY,
         expectedBucketId:env.B2_SOURCE_EXPECTED_BUCKET_ID,

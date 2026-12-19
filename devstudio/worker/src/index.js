@@ -118,6 +118,25 @@ async function verifySession(request, secret) {
   } catch { return null; }
 }
 
+async function verifyAuthorizedSession(request, config, env) {
+  const session = await verifySession(request, config.sessionSecret);
+  if (!session || !env.DB) return session;
+  try {
+    const account = await env.DB.prepare(
+      "SELECT status,role FROM devstudio_accounts WHERE user_id=?"
+    ).bind(session.uid).first();
+    if (!account) return session;
+    if (account.status !== "active") return null;
+    const role = account.role === "technician" ? "operator" :
+      account.role === "owner" || account.role === "admin" ? "admin" : null;
+    if (!role) return null;
+    session.role = role;
+    return session;
+  } catch {
+    return null;
+  }
+}
+
 async function getFirebaseKeys(forceRefresh = false) {
   const now = Date.now();
   if (!forceRefresh && jwksCache && now < jwksExpiresAt) return jwksCache;
@@ -763,7 +782,7 @@ export default {
     }
     if (url.pathname === "/logout") {
       if (request.method !== "POST") return forbidden();
-      const session = await verifySession(request, config.sessionSecret);
+      const session = await verifyAuthorizedSession(request, config, env);
       return handleLogout(request, config, session);
     }
     if (url.pathname === "/internal/vault/reconcile")
@@ -780,11 +799,11 @@ export default {
       return handleRunnerJobFailure({ request, env });
     if (url.pathname === "/api/v1/ai/chat") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, { allow: "POST" });
-      const aiSession = await verifySession(request, config.sessionSecret);
+      const aiSession = await verifyAuthorizedSession(request, config, env);
       if (!aiSession) return unauthorized();
       return handleAiChat(request, aiSession, env, config.origin);
     }
-    const session = await verifySession(request, config.sessionSecret);
+    const session = await verifyAuthorizedSession(request, config, env);
     if (!session) {
       if (request.method === "GET" && (request.headers.get("accept") || "").includes("text/html") &&
           url.pathname !== "/whoami" && !url.pathname.startsWith("/api/"))

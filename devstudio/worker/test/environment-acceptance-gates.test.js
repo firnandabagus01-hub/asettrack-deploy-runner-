@@ -118,10 +118,10 @@ test("A revision without a matching immutable attestation and B2 claim cannot cr
 
 test("Missing API flag, D1, or rate limiter fails closed", async () => {
   const db = makeDb();
-  const response = await submit("development", db, { DEVSTUDIO_API_ENABLED: "false" });
+  const response = await submit("staging", db, { DEVSTUDIO_API_ENABLED: "false" });
   assert.equal(response.status, 503);
   assert.deepEqual(db.statements, []);
-  const noLimiter = await submit("development", db, { API_RATE_LIMITER: undefined });
+  const noLimiter = await submit("staging", db, { API_RATE_LIMITER: undefined });
   assert.equal(noLimiter.status, 503);
   assert.deepEqual(db.statements, []);
 });

@@ -29,8 +29,8 @@ async function cookie(role = "operator") {
   const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
   return "devstudio_session=" + body + "." + Buffer.from(signature).toString("base64url");
 }
-function request(body, options = {}) {
-  return new Request(ORIGIN + "/api/v1/projects/asettrack-dev/jobs", {
+function request(body, options = {}, slug = "asettrack-dev") {
+  return new Request(ORIGIN + "/api/v1/projects/" + slug + "/jobs", {
     method: "POST",
     headers: { cookie: options.cookie, origin: options.origin ?? ORIGIN,
       "x-csrf-token": options.csrf ?? "csrf-value-that-is-long-enough-for-session",
@@ -212,7 +212,7 @@ test("Build Center queues a verified B2-native Website revision without a legacy
   e.B2_ARTIFACT_UPLOAD_ENABLED="true";
   e.B2_WORKSPACE_KEY_ID="workspace-key-id";
   e.B2_WORKSPACE_APPLICATION_KEY="workspace-key-secret";
-  const response=await worker.fetch(request(body,{cookie:await cookie()}),e);
+  const response=await worker.fetch(request(body,{cookie:await cookie()},"asettrack-website"),e);
   assert.equal(response.status,202);
   const value=await response.json();
   assert.equal(value.source,"b2");

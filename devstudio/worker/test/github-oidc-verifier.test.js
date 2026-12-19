@@ -158,3 +158,20 @@ test("rejects unknown JWKS keys and invalid signatures", async () => {
   });
   assert.equal(invalidSignature.ok, false);
 });
+
+
+test("accepts scheduled polling only when the exact workflow explicitly allows schedule", async () => {
+  const scheduled = await fixture({ event_name: "schedule" });
+  const accepted = await verifyGitHubActionsOidcToken({
+    token: scheduled.token,
+    expected: { ...expected, eventNames: ["workflow_dispatch", "schedule"] },
+    nowSeconds: now,
+    fetchImpl: scheduled.fetchImpl
+  });
+  assert.equal(accepted.ok, true);
+  const denied = await verifyGitHubActionsOidcToken({
+    token: scheduled.token, expected, nowSeconds: now, fetchImpl: scheduled.fetchImpl
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.reason, "github_oidc_claims_rejected");
+});

@@ -313,3 +313,95 @@ test("Website build admission rejects non-Website or malformed job request", asy
   assert.equal(response.status, 400);
   assert.equal((await response.json()).error, "invalid_b2_build_ticket_request");
 });
+
+
+test("Website build source delivery rejects tickets bound to a different workflow run", async () => {
+  const db = dbWith({
+    first: async sql => sql.includes("FROM b2_revision_build_tickets") ? ({
+      ticket_id:"33333333-3333-4333-8333-333333333333",project_id:"project-asettrack-website",
+      revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
+      source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
+      repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+      workflow_ref:claims.ref,environment:"staging",run_id:"different-run",run_attempt:1,
+      expires_at:"2099-01-01T00:00:00.000Z",container_object_key:"devstudio/source/bundle.enc",
+      container_sha256:"c".repeat(64),container_bytes:100,archive_bytes:50,
+      manifest_object_key:"devstudio/workspace/manifests/website.json",
+      validation_level:"archive_safety_required_paths",slug:"asettrack-website",
+      job_status:"running",runner_run_id:"different-run"
+    }) : null
+  });
+  const ticket="t".repeat(43);
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/build-source-bundle",{
+      method:"GET",headers:{authorization:"Bearer "+OIDC_TOKEN,
+        "x-b2-revision-ticket":ticket,"cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:db},verifyOidc,
+    inspectorFactory:async()=>{throw new Error("must_not_read_source");}
+  });
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error,"b2_build_ticket_workflow_identity_mismatch");
+});
+
+test("Website build source delivery verifies B2 container, manifest, archive, and consumes ticket once", async () => {
+  const archive=new Uint8Array([1,2,3,4,5,6]);
+  const hash=async bytes=>{
+    const value=await crypto.subtle.digest("SHA-256",bytes);
+    return Array.from(new Uint8Array(value),b=>b.toString(16).padStart(2,"0")).join("");
+  };
+  const sourceSha=await hash(archive);
+  const manifestBytes=new TextEncoder().encode(JSON.stringify({
+    archive_size:archive.byteLength,manifest_version:1,project_slug:"asettrack-website",
+    revision_id:"b2-revision-website",source_sha256:sourceSha,target:"website"
+  }));
+  const manifestSha=await hash(manifestBytes);
+  const container=new Uint8Array([9,8,7]);
+  let consumedSql="";
+  const db=dbWith({
+    first:async sql=>sql.includes("FROM b2_revision_build_tickets")?({
+      ticket_id:"44444444-4444-4444-8444-444444444444",project_id:"project-asettrack-website",
+      revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
+      source_sha256:sourceSha,manifest_sha256:manifestSha,
+      repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+      workflow_ref:claims.ref,environment:"staging",run_id:claims.runId,run_attempt:1,
+      expires_at:"2099-01-01T00:00:00.000Z",container_object_key:"devstudio/source/bundle.enc",
+      container_sha256:"c".repeat(64),container_bytes:container.byteLength,archive_bytes:archive.byteLength,
+      manifest_object_key:"devstudio/workspace/manifests/website.json",
+      validation_level:"archive_safety_required_paths",slug:"asettrack-website",
+      job_status:"running",runner_run_id:claims.runId
+    }):null
+  });
+  const originalPrepare=db.prepare.bind(db);
+  db.prepare=sql=>{
+    const statement=originalPrepare(sql);
+    const originalBind=statement.bind;
+    statement.bind=(...args)=>{
+      if(sql.includes("UPDATE b2_revision_build_tickets SET consumed_at")) consumedSql=sql;
+      return originalBind(...args);
+    };
+    return statement;
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/build-source-bundle",{
+      method:"GET",headers:{authorization:"Bearer "+OIDC_TOKEN,
+        "x-b2-revision-ticket":"t".repeat(43),"cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:db},verifyOidc,
+    inspectorFactory:async()=>({readImmutable:async()=>({
+      bytes:container.slice(),storedBytes:container.byteLength,readbackVerified:true
+    })}),
+    workspaceFactory:async()=>({readImmutable:async()=>({
+      bytes:manifestBytes.slice(),readbackVerified:true
+    })}),
+    decrypt:async()=>archive.slice(),
+    inspectZip:()=>({ok:true,value:{entries:[
+      "WEBSITE/02_WORKING/package.json","WEBSITE/02_WORKING/package-lock.json",
+      "WEBSITE/02_WORKING/src/App.jsx"
+    ]}})
+  });
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("x-source-sha256"),sourceSha);
+  assert.equal(response.headers.get("x-manifest-sha256"),manifestSha);
+  assert.equal(await hash(new Uint8Array(await response.arrayBuffer())),sourceSha);
+  assert.match(consumedSql,/consumed_at IS NULL/);
+});

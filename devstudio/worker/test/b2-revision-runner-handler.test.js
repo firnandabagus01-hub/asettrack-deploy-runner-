@@ -521,3 +521,42 @@ test("result ticket endpoint rejects unsupported ticket kind", async () => {
   assert.equal(response.status,400);
   assert.equal((await response.json()).error,"invalid_b2_result_ticket_request");
 });
+
+
+test("scheduled B2 Website runner polls only a verified queued staging job", async () => {
+  let expectedEvents=[];
+  const db=dbWith({
+    first:async sql=>sql.includes("FROM jobs j")?({
+      job_id:"job-website-queue-01",revision_id:"b2-revision-website",target:"website"
+    }):null
+  });
+  const scheduleVerifier=async({token,expected})=>{
+    expectedEvents=expected.eventNames;
+    return {ok:token===OIDC_TOKEN,value:{...claims,eventName:"schedule"}};
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/next-job",{
+      method:"GET",headers:{authorization:"Bearer "+OIDC_TOKEN,"cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:db},verifyOidc:scheduleVerifier
+  });
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{
+    job_id:"job-website-queue-01",revision_id:"b2-revision-website",target:"website"
+  });
+  assert.deepEqual(expectedEvents,["workflow_dispatch","schedule"]);
+  assert.match(db.statements[0].sql,/j.status='queued'/);
+  assert.match(db.statements[0].sql,/source_vault_registrations/);
+  assert.match(db.statements[0].sql,/revision_verifications/);
+});
+
+test("scheduled B2 Website runner returns no content when no eligible job is queued", async () => {
+  const db=dbWith({first:async()=>null});
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/next-job",{
+      method:"GET",headers:{authorization:"Bearer "+OIDC_TOKEN,"cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:db},verifyOidc
+  });
+  assert.equal(response.status,204);
+});

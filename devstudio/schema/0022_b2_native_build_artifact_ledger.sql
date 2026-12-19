@@ -154,7 +154,7 @@ CREATE TABLE IF NOT EXISTS b2_build_artifacts (
   revision_id TEXT NOT NULL,
   target TEXT NOT NULL CHECK (target IN ('website','android-group')),
   object_key TEXT NOT NULL CHECK (
-    object_key LIKE 'devstudio/workspace/artifacts/%' AND object_key NOT LIKE '%..%'
+    object_key LIKE 'devstudio/artifacts/%' AND object_key NOT LIKE '%..%'
   ),
   sha256 TEXT NOT NULL CHECK (length(sha256)=64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
   manifest_sha256 TEXT NOT NULL CHECK (length(manifest_sha256)=64 AND manifest_sha256 NOT GLOB '*[^0-9a-f]*'),

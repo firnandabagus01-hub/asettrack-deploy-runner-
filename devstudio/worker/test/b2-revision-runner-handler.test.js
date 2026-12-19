@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleB2RevisionRunnerRequest } from "../src/b2-revision-runner-handler.js";
 
-const OIDC_TOKEN = "v".repeat(120);
+const OIDC_TOKEN = "e".repeat(120) + "." + "c".repeat(80) + "." + "s".repeat(120);
 const claims = {
   repository: "firnandabagus01-hub/asettrack-deploy-runner-",
   repositoryId: "1488826638", ownerId: "352497178",

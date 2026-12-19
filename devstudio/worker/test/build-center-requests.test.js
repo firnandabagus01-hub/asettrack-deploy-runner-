@@ -188,3 +188,59 @@ test("Build Center uses its isolated flag while the global API remains disabled"
   }));
   assert.equal(missingBatch.status, 503);
 });
+
+
+test("Build Center queues a verified B2-native Website revision without a legacy intake claim", async () => {
+  const calls=[];
+  const DB={
+    prepare(sql){
+      const call={sql,values:[]};calls.push(call);
+      return {bind(...values){call.values=values;return {sql,values,async first(){
+        if(sql.includes("source_vault_registrations")) return {
+          registration_id:"b2-registration-01",project_id:"project-website",
+          revision_id:body.revision_id,source_sha256:"a".repeat(64),
+          manifest_sha256:"b".repeat(64)
+        };
+        return null;
+      }};}};
+    },
+    async batch(statements){
+      assert.equal(statements.length,2);
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
+  };
+  const e=enabled(DB);
+  e.B2_WEBSITE_STAGING_RUNNER_ENABLED="true";
+  e.B2_ARTIFACT_UPLOAD_ENABLED="true";
+  e.B2_WORKSPACE_KEY_ID="workspace-key-id";
+  e.B2_WORKSPACE_APPLICATION_KEY="workspace-key-secret";
+  const response=await worker.fetch(request(body,{cookie:await cookie()}),e);
+  assert.equal(response.status,202);
+  const value=await response.json();
+  assert.equal(value.source,"b2");
+  assert.equal(value.workflow,"devstudio-b2-website-staging.yml");
+  assert.equal(value.job.status,"queued");
+  assert.equal(value.job.revision_id,body.revision_id);
+  assert.equal(value.claim_id,undefined);
+  assert.match(calls[0].sql,/source_vault_registrations/);
+  assert.match(calls[1].sql,/INSERT INTO jobs/);
+  assert.match(calls[1].sql,/source_vault_registrations/);
+  assert.match(calls[2].sql,/build\.b2_website_staging\.requested/);
+  assert.match(calls[2].values[2],/b2-registration-01/);
+});
+
+test("Build Center does not queue B2-native jobs until runner and artifact gates are ready", async () => {
+  let batchCalled=false;
+  const DB={
+    prepare(sql){return {bind(...values){return {sql,values,async first(){
+      return sql.includes("source_vault_registrations")?{
+        registration_id:"b2-registration-01",project_id:"project-website",
+        revision_id:body.revision_id,source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64)
+      }:null;
+    }};}}},
+    async batch(){batchCalled=true;return [];}
+  };
+  const response=await worker.fetch(request(body,{cookie:await cookie()}),enabled(DB));
+  assert.equal(response.status,503);
+  assert.equal(batchCalled,false);
+});

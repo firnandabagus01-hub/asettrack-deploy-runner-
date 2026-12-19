@@ -66,6 +66,8 @@ jobs:
         run: python3 devstudio/scripts/test_b2_source_verification_workflow.py
       - name: Test isolated website staging workflow security
         run: python3 devstudio/scripts/test_website_staging_workflow.py
+      - name: Test B2-native Website staging workflow security
+        run: python3 devstudio/scripts/test_b2_website_staging_workflow.py
       - name: Test Android Group offline staging isolation readiness gate
         run: python3 devstudio/scripts/test_android_group_staging_isolation.py
       - name: Test vault reconciliation lease candidate migration

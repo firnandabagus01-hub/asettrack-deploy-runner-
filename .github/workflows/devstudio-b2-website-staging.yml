@@ -127,8 +127,8 @@ jobs:
       - name: Atomically admit the verified B2 Website revision and obtain one-time source ticket
         shell: bash
         env:
-          REVISION_ID: ${{ inputs.revision_id }}
-          JOB_ID: ${{ inputs.job_id }}
+          REVISION_ID: ${{ needs.resolve.outputs.revision_id }}
+          JOB_ID: ${{ needs.resolve.outputs.job_id }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
@@ -174,7 +174,7 @@ jobs:
       - name: Download and statically verify the exact immutable B2 Website revision
         shell: bash
         env:
-          REVISION_ID: ${{ inputs.revision_id }}
+          REVISION_ID: ${{ needs.resolve.outputs.revision_id }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
@@ -209,7 +209,7 @@ jobs:
           if header("x-b2-build-ticket-id")!=ticket["ticket_id"]:
               raise SystemExit("B2 build ticket identity mismatch.")
           manifest=json.loads(raw)
-          if manifest.get("revision_id")!="${{ inputs.revision_id }}" or manifest.get("target")!="website":
+          if manifest.get("revision_id")!="${{ needs.resolve.outputs.revision_id }}" or manifest.get("target")!="website":
               raise SystemExit("B2 manifest does not match requested Website revision.")
           PY
           source_sha="$(sha256sum "$work/source.zip" | cut -d' ' -f1)"
@@ -315,8 +315,8 @@ jobs:
       - name: Request a one-time artifact ticket and upload the verified build to B2
         shell: bash
         env:
-          REVISION_ID: ${{ inputs.revision_id }}
-          JOB_ID: ${{ inputs.job_id }}
+          REVISION_ID: ${{ needs.resolve.outputs.revision_id }}
+          JOB_ID: ${{ needs.resolve.outputs.job_id }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"
@@ -367,8 +367,8 @@ jobs:
         if: ${{ failure() || cancelled() }}
         shell: bash
         env:
-          REVISION_ID: ${{ inputs.revision_id }}
-          JOB_ID: ${{ inputs.job_id }}
+          REVISION_ID: ${{ needs.resolve.outputs.revision_id }}
+          JOB_ID: ${{ needs.resolve.outputs.job_id }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-website-staging-$GITHUB_RUN_ID"

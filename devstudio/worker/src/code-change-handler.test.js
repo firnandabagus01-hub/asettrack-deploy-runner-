@@ -12,10 +12,12 @@ function request(path, body, method = "POST") {
 }
 function environment() {
   const statements = [];
+  const state = { duplicateCandidate: null };
   const DB = {
     prepare(sql) {
       return { sql, args: [], bind(...args) { this.args = args; return this; },
         async first() {
+          if (this.sql.includes("SELECT change_id,status,patch_sha256,diff_sha256 FROM code_change_requests")) return state.duplicateCandidate;
           if (this.sql.includes("SELECT c.project_id,c.requested_by,c.status,p.slug,m.role"))
             return { project_id: "project-1", requested_by: "owner-uid", status: "draft", slug: "asettrack-website", role: "admin" };
           if (this.sql.includes("SELECT p.project_id")) return { project_id: "project-1", role: "admin" };
@@ -33,7 +35,7 @@ function environment() {
     APP_ORIGIN: origin, DEVSTUDIO_API_ENABLED: "false", DEVSTUDIO_WORKSPACE_READ_API_ENABLED: "true", DEVSTUDIO_PATCH_REVIEW_API_ENABLED: "true", DB,
     B2_WORKSPACE_KEY_ID: "workspace-id", B2_WORKSPACE_APPLICATION_KEY: "workspace-secret",
     B2_SOURCE_EXPECTED_BUCKET_ID: "14e9650daea37a5dad2a021d",
-    API_RATE_LIMITER: { limit: async () => ({ success: true }) }, statements
+    API_RATE_LIMITER: { limit: async () => ({ success: true }) }, statements, state
   };
 }
 const goodFile = { path: "WEBSITE/02_WORKING/src/app.js", operation: "modify",
@@ -86,6 +88,31 @@ test("submits a bounded patch to immutable B2 and writes metadata atomically", a
   assert.equal(body.change.readback_verified, true);
   assert.equal(env.statements.length, 2);
   assert.ok(storedBytes > 0);
+});
+
+test("reuses an existing active patch with the same project, base, author and diff", async () => {
+  const env = environment();
+  env.state.duplicateCandidate = {
+    change_id: "chg_existingduplicate123",
+    status: "submitted",
+    patch_sha256: "c".repeat(64),
+    diff_sha256: "d".repeat(64)
+  };
+  let writes = 0;
+  const response = await handleCodeChangeRequest({
+    request: request("/api/v1/projects/asettrack-website/code-changes", {
+      base_revision_id: "rev-1", files: [goodFile]
+    }),
+    env, session,
+    vaultFactory: async () => { writes++; throw new Error("must_not_write_duplicate"); }
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.change.change_id, "chg_existingduplicate123");
+  assert.equal(body.change.status, "submitted");
+  assert.equal(body.idempotent, true);
+  assert.equal(body.duplicate_prevented, true);
+  assert.equal(writes, 0, "duplicate must not create another immutable B2 object");
 });
 
 test("rejects unsafe source paths before writing to B2", async () => {

@@ -119,6 +119,22 @@ async function handleSubmit({ request, env, session, slug, vaultFactory = create
   const patchSha = await sha256(patchText);
   const diffText = JSON.stringify(manifest);
   const diffSha = await sha256(diffText);
+
+  // A repeated Save/Submit with the same project, base revision, author and
+  // content manifest must reuse the existing active change, not create a new
+  // immutable B2 object and review-queue entry.
+  const existing = await env.DB.prepare(
+    "SELECT change_id,status,patch_sha256,diff_sha256 FROM code_change_requests " +
+    "WHERE project_id=? AND base_revision_id=? AND requested_by=? AND diff_sha256=? " +
+    "AND status IN ('draft','submitted') ORDER BY created_at ASC,change_id ASC LIMIT 1"
+  ).bind(project.project_id, body.base_revision_id, session.uid, diffSha).first();
+  if (existing) return json(200, { change: {
+    change_id: existing.change_id, base_revision_id: body.base_revision_id,
+    status: existing.status, patch_sha256: existing.patch_sha256,
+    diff_sha256: existing.diff_sha256, file_count: manifest.length,
+    readback_verified: true
+  }, idempotent: true, duplicate_prevented: true });
+
   try {
     const vault = await vaultFactory({
       applicationKeyId: env.B2_WORKSPACE_KEY_ID,
@@ -147,6 +163,22 @@ async function handleSubmit({ request, env, session, slug, vaultFactory = create
       status: "draft", patch_sha256: patchSha, diff_sha256: diffSha, file_count: manifest.length,
       stored_bytes: stored.storedBytes, readback_verified: true } });
   } catch (error) {
+    // The partial unique index is the final concurrency guard. If two
+    // identical submissions race past the preflight lookup, return the
+    // winner's existing request instead of surfacing a false failure.
+    try {
+      const duplicate = await env.DB.prepare(
+        "SELECT change_id,status,patch_sha256,diff_sha256 FROM code_change_requests " +
+        "WHERE project_id=? AND base_revision_id=? AND requested_by=? AND diff_sha256=? " +
+        "AND status IN ('draft','submitted') ORDER BY created_at ASC,change_id ASC LIMIT 1"
+      ).bind(project.project_id, body.base_revision_id, session.uid, diffSha).first();
+      if (duplicate) return json(200, { change: {
+        change_id: duplicate.change_id, base_revision_id: body.base_revision_id,
+        status: duplicate.status, patch_sha256: duplicate.patch_sha256,
+        diff_sha256: duplicate.diff_sha256, file_count: manifest.length,
+        readback_verified: true
+      }, idempotent: true, duplicate_prevented: true });
+    } catch { /* Preserve the original failure if reconciliation is unavailable. */ }
     const code = typeof error?.message === "string" && /^b2_workspace_[a-z0-9_]+$/.test(error.message)
       ? error.message : "code_change_storage_or_metadata_failed";
     console.error("[DevStudio code change]", JSON.stringify({ stage: "submit", errorCode: code }));

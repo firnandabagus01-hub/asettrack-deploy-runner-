@@ -216,6 +216,7 @@ test("Build Center queues a verified B2-native Website revision without a legacy
   assert.equal(response.status,202);
   const value=await response.json();
   assert.equal(value.source,"b2");
+  assert.equal(value.dispatch,"queued_for_runner_poll");
   assert.equal(value.workflow,"devstudio-b2-website-staging.yml");
   assert.equal(value.job.status,"queued");
   assert.equal(value.job.revision_id,body.revision_id);

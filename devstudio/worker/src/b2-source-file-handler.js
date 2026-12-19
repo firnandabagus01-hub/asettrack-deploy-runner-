@@ -134,12 +134,12 @@ export async function handleB2SourceFile({ request, env, session,
       url.searchParams.getAll("project_slug").length > 1 ||
       url.searchParams.getAll("revision_id").length > 1)
     return json(400, { error: "invalid_file_request" });
-  if (!["admin", "reviewer", "tester_readonly"].includes(session.role)) return json(403, { error: "forbidden" });
+  if (!["admin", "operator", "reviewer", "tester_readonly"].includes(session.role)) return json(403, { error: "forbidden" });
   const requestedPath = url.searchParams.get("path");
   const projectSlug = url.searchParams.get("project_slug");
   const revisionId = url.searchParams.get("revision_id");
   if ((session.role === "tester_readonly" && (projectSlug || revisionId)) ||
-      (session.role === "reviewer" && !revisionId) ||
+      (["reviewer", "operator"].includes(session.role) && !revisionId) ||
       Boolean(projectSlug) !== Boolean(revisionId) ||
       (projectSlug && !/^[a-z0-9][a-z0-9-]{0,62}$/.test(projectSlug)) ||
       (revisionId && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(revisionId)))

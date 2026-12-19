@@ -21,6 +21,7 @@ import { handleB2WorkspaceProbe } from "./b2-workspace-probe-handler.js";
 import { handleRestoreRequest } from "./restore-request-handler.js";
 import { handleApprovedPatchApply } from "./approved-patch-apply-handler.js";
 import { handleCodeChangeRequest } from "./code-change-handler.js";
+import { handleTeamManagement } from "./team-management.js";
 import { handleReadonlyMcpRequest } from "./readonly-mcp-handler.js";
 
 const SESSION_COOKIE = "devstudio_session";
@@ -28,6 +29,60 @@ const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const VALID_ROLES = new Set(["viewer", "operator", "reviewer", "production_approver", "admin", "tester_readonly"]);
+const TECHNICIAN_CAPABILITIES = [
+  "projects.read", "projects.manage", "source.read", "source.edit",
+  "patches.submit", "patches.review", "builds.request", "staging.manage",
+  "backup.read", "backup.request_restore", "backup.review_restore", "activity.read",
+  "security.read"
+];
+const ADMIN_CAPABILITIES = [...TECHNICIAN_CAPABILITIES, "revisions.manage", "team.read", "team.invite", "team.manage"];
+const ALL_CAPABILITIES = [...ADMIN_CAPABILITIES];
+function accountCapabilities(role, overridesJson) {
+  const defaults = role === "owner" ? ALL_CAPABILITIES :
+    role === "admin" ? ADMIN_CAPABILITIES : TECHNICIAN_CAPABILITIES;
+  const result = new Set(defaults);
+  let overrides = {};
+  try { overrides = JSON.parse(overridesJson || "{}"); } catch {}
+  for (const [capability, enabled] of Object.entries(overrides)) {
+    if ([...ALL_CAPABILITIES].includes(capability) && typeof enabled === "boolean")
+      enabled ? result.add(capability) : result.delete(capability);
+  }
+  return [...result];
+}
+function requiredCapability(pathname, method) {
+  const parts = pathname.split("/");
+  if (pathname === "/api/v1/projects") return "projects.read";
+  if (parts[1] === "api" && parts[2] === "v1" && parts[3] === "projects") {
+    const action = parts[5];
+    if (action === "jobs") return method === "POST" ? "builds.request" : "projects.read";
+    if (action === "revisions") return method === "POST" ? "revisions.manage" : "projects.read";
+    if (action === "audit-events") return "activity.read";
+    if (action === "code-changes") {
+      if (parts[7] === "review") return "patches.review";
+      if (parts[7] === "patch") return "source.read";
+      return method === "POST" ? "patches.submit" : "source.read";
+    }
+    if (action === "restore-requests") {
+      if (parts[7] === "review") return "backup.review_restore";
+      return method === "POST" ? "backup.request_restore" : "backup.read";
+    }
+    if (action === "release-candidates") return "projects.read";
+  }
+  if (pathname === "/api/v1/source-intake") return "source.edit";
+  if (pathname === "/api/v1/admin/source-vault/tree" || pathname === "/api/v1/admin/source-vault/file" ||
+      pathname === "/api/v1/admin/source-vault/download" || pathname === "/api/v1/admin/source-vault/inspect" ||
+      pathname === "/api/v1/admin/source-vault/validate-bundle" ||
+      pathname === "/api/v1/admin/workspace-vault/probe") return "source.read";
+  if (pathname === "/api/v1/admin/source-vault/register-revisions") return "revisions.manage";
+  if (pathname === "/api/v1/admin/d1-readonly-audit") return "activity.read";
+  if (pathname === "/api/v1/security/status") return "security.read";
+  if (pathname === "/api/v1/team/accounts" && method === "GET") return "team.read";
+  if (pathname === "/api/v1/team/invites" && method === "POST") return "team.invite";
+  if (pathname.startsWith("/api/v1/team/accounts/") && method === "PATCH") return "team.manage";
+  if (parts[1] === "api" && parts[2] === "v1" && parts[3] === "projects" &&
+      parts[5] === "code-changes" && parts[7] === "apply") return "source.edit";
+  return null;
+}
 let jwksCache = null;
 let jwksExpiresAt = 0;
 
@@ -115,6 +170,28 @@ async function verifySession(request, secret) {
         p.iat > now + 60 || p.exp <= now || p.exp - p.iat > SESSION_SECONDS) return null;
     return p;
   } catch { return null; }
+}
+
+async function verifyAuthorizedSession(request, config, env) {
+  const session = await verifySession(request, config.sessionSecret);
+  // Only sessions issued from D1-managed accounts need live revalidation.
+  // Legacy Firestore-allowlisted sessions remain compatible.
+  if (!session || !env.DB || session.accountManaged !== true) return session;
+  try {
+    const account = await env.DB.prepare(
+      "SELECT status,role,permission_overrides_json FROM devstudio_accounts WHERE user_id=?"
+    ).bind(session.uid).first();
+    if (!account) return session;
+    if (account.status !== "active") return null;
+    const role = account.role === "technician" ? "operator" :
+      account.role === "owner" || account.role === "admin" ? "admin" : null;
+    if (!role) return null;
+    session.role = role;
+    session.permissions = accountCapabilities(account.role, account.permission_overrides_json);
+    return session;
+  } catch {
+    return null;
+  }
 }
 
 async function getFirebaseKeys(forceRefresh = false) {
@@ -222,7 +299,7 @@ async function handleLogin(request, env, config) {
   }});
 }
 
-async function createSession(request, config) {
+async function createSession(request, config, env) {
   if (!sameOrigin(request, config.origin)) return forbidden();
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return json({ error: "invalid_content_type" }, 415);
   const bounded = await readBoundedText(request, 12000);
@@ -238,16 +315,80 @@ async function createSession(request, config) {
     return unauthorized();
   }
   const claimsWithToken = { ...verification.claims, __token: body.idToken };
-  const allowlist = await checkFirestoreAllowlist(claimsWithToken, config.projectId);
-  if (!allowlist.access) {
-    authDiagnostic("firestore_allowlist", allowlist.reason);
-    return unauthorized();
-  }
   const claims = verification.claims;
-  const access = allowlist.access;
+  let access = null;
+  let accountManaged = false;
+  let accountRoleForSession = null;
+  let accountOverridesForSession = "{}";
+  // D1 is authoritative after the account migration. Before that binding is
+  // present, preserve the existing Firestore allow-list login path.
+  if (!env.DB) {
+    const legacy = await checkFirestoreAllowlist(claimsWithToken, config.projectId);
+    if (!legacy.access) {
+      authDiagnostic("firestore_allowlist", legacy.reason);
+      return unauthorized();
+    }
+    access = legacy.access;
+  } else {
+    try {
+      const account = await env.DB.prepare(
+        "SELECT user_id,email,status,role,permission_overrides_json FROM devstudio_accounts WHERE user_id=?"
+      ).bind(claims.sub).first();
+      if (account) {
+        accountManaged = true;
+        accountRoleForSession = account.role;
+        accountOverridesForSession = account.permission_overrides_json || "{}";
+        if (account.status !== "active") return unauthorized();
+        access = { role: account.role === "technician" ? "operator" :
+          account.role === "owner" || account.role === "admin" ? "admin" : null };
+        if (!access.role) return unauthorized();
+        await env.DB.prepare(
+          "UPDATE devstudio_accounts SET last_login_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=?"
+        ).bind(claims.sub).run();
+        if (account.role === "owner") {
+          await env.DB.prepare(
+            "INSERT OR IGNORE INTO project_memberships(project_id,user_id,role,granted_by) " +
+            "SELECT project_id,?,'admin',? FROM projects WHERE status='active'"
+          ).bind(claims.sub, claims.sub).run();
+          await env.DB.prepare("UPDATE project_memberships SET role='admin' WHERE user_id=?")
+            .bind(claims.sub).run();
+        }
+      } else if (String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase() === claims.email.toLowerCase()) {
+        accountManaged = true;
+        accountRoleForSession = "owner";
+        // Bootstrap only the verified identity matching the configured owner email.
+        await env.DB.prepare(
+          "INSERT INTO devstudio_accounts(user_id,email,status,role,approved_by,approved_at) VALUES(?,?,'active','owner',?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
+        ).bind(claims.sub, claims.email, claims.sub).run();
+        await env.DB.prepare(
+          "INSERT OR IGNORE INTO project_memberships(project_id,user_id,role,granted_by) " +
+          "SELECT project_id,?,'admin',? FROM projects WHERE status='active'"
+        ).bind(claims.sub, claims.sub).run();
+        await env.DB.prepare("UPDATE project_memberships SET role='admin' WHERE user_id=?")
+          .bind(claims.sub).run();
+        await env.DB.prepare(
+          "INSERT INTO devstudio_account_audit(event_id,actor_id,target_user_id,action,details_json) VALUES(?,?,?,?,?)"
+        ).bind(crypto.randomUUID(), claims.sub, claims.sub, "account.owner.bootstrapped",
+          JSON.stringify({ email: claims.email })).run();
+        access = { role: "admin" };
+      } else {
+        const legacy = await checkFirestoreAllowlist(claimsWithToken, config.projectId);
+        if (!legacy.access) {
+          authDiagnostic("firestore_allowlist", legacy.reason);
+          return unauthorized();
+        }
+        access = legacy.access;
+      }
+    } catch {
+      authDiagnostic("d1_account_authority", "account_lookup_or_update_failed");
+      return unavailable();
+    }
+  }
   const now = Math.floor(Date.now() / 1000);
-  const session = { uid: claims.sub, email: claims.email, role: access.role, iat: now,
-    exp: now + SESSION_SECONDS, csrf: base64url(crypto.getRandomValues(new Uint8Array(32))) };
+  const session = { uid: claims.sub, email: claims.email, role: access.role,
+    ...(accountManaged ? { permissions: accountCapabilities(accountRoleForSession, accountOverridesForSession) } : {}),
+    accountManaged, iat: now, exp: now + SESSION_SECONDS,
+    csrf: base64url(crypto.getRandomValues(new Uint8Array(32))) };
   const signed = await signSession(session, config.sessionSecret);
   return json({ authenticated: true, role: access.role }, 200, {
     "set-cookie": cookie(SESSION_COOKIE, signed, SESSION_SECONDS)
@@ -713,7 +854,7 @@ export default {
     if (url.pathname === "/mcp") return handleReadonlyMcpRequest({ request, env });
     if (request.method === "GET" && url.pathname === "/login") return handleLogin(request, env, config);
     if (request.method === "POST" && url.pathname === "/session") {
-      try { return await createSession(request, config); } catch { return unavailable(); }
+      try { return await createSession(request, config, env); } catch { return unavailable(); }
     }
     const ownerAuthMatch = url.pathname.match(/^\/auth\/(login|resend-verification|password-reset|change-email)$/);
     if (request.method === "POST" && ownerAuthMatch) {
@@ -722,7 +863,7 @@ export default {
     }
     if (url.pathname === "/logout") {
       if (request.method !== "POST") return forbidden();
-      const session = await verifySession(request, config.sessionSecret);
+      const session = await verifyAuthorizedSession(request, config, env);
       return handleLogout(request, config, session);
     }
     if (url.pathname === "/internal/vault/reconcile")
@@ -739,17 +880,19 @@ export default {
       return handleRunnerJobFailure({ request, env });
     if (url.pathname === "/api/v1/ai/chat") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, { allow: "POST" });
-      const aiSession = await verifySession(request, config.sessionSecret);
+      const aiSession = await verifyAuthorizedSession(request, config, env);
       if (!aiSession) return unauthorized();
       return handleAiChat(request, aiSession, env, config.origin);
     }
-    const session = await verifySession(request, config.sessionSecret);
+    const session = await verifyAuthorizedSession(request, config, env);
     if (!session) {
       if (request.method === "GET" && (request.headers.get("accept") || "").includes("text/html") &&
           url.pathname !== "/whoami" && !url.pathname.startsWith("/api/"))
         return new Response(null, { status: 302, headers: { location: config.origin + "/login", "cache-control": "no-store" } });
       return unauthorized();
     }
+    const capability = requiredCapability(url.pathname, request.method);
+    if (capability && Array.isArray(session.permissions) && !session.permissions.includes(capability)) return forbidden();
     if (url.pathname === "/api/v1/source-intake")
       return handleSourceIntakeRequest({ request, env, session });
     if (url.pathname === "/api/v1/admin/source-vault/inspect")
@@ -767,11 +910,17 @@ export default {
     if (url.pathname === "/api/v1/admin/workspace-vault/probe")
       return handleB2WorkspaceProbe({ request, env, session });
     if (request.method === "GET" && url.pathname === "/whoami")
-      return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role,
+      return json({ authenticated: true, uid: session.uid, email: session.email, role: session.role, permissions: session.permissions || [],
         csrf_token: session.csrf, expires_at: session.exp,
         is_owner: session.role === "admin" &&
           String(session.email || "").trim().toLowerCase() === String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase() &&
           !!String(env.DEVSTUDIO_OWNER_EMAIL || "").trim() });
+    if (url.pathname.startsWith("/api/v1/team/")) {
+      if (request.method !== "GET" &&
+          (!sameOrigin(request, config.origin) || request.headers.get("x-csrf-token") !== session.csrf))
+        return forbidden();
+      return handleTeamManagement({ request, env, session, pathname: url.pathname });
+    }
     if (url.pathname === "/api/v1/admin/d1-readonly-audit")
       return handleD1ReadonlyAudit({ request, env, session });
     if (url.pathname === "/api/v1/security/status") {

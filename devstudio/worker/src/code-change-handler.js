@@ -73,7 +73,7 @@ async function handleSubmit({ request, env, session, slug, vaultFactory = create
 
   const project = await env.DB.prepare(
     "SELECT p.project_id, m.role FROM projects p INNER JOIN project_memberships m ON m.project_id=p.project_id " +
-    "WHERE p.slug=? AND p.status='active' AND m.user_id=? AND m.role IN ('operator','admin') LIMIT 1"
+    "WHERE p.slug=? AND p.status='active' AND m.user_id=? AND m.role IN ('operator','admin','reviewer') LIMIT 1"
   ).bind(slug, session.uid).first();
   if (!project) return json(404, { error: "project_not_found" });
   const revision = await env.DB.prepare(
@@ -154,7 +154,9 @@ async function handleSubmit({ request, env, session, slug, vaultFactory = create
   }
 }
 async function handleReview({ request, env, session, slug, changeId }) {
-  if (!["admin", "reviewer"].includes(session.role)) return json(403, { error: "forbidden" });
+  // Technicians use the normal operator session, while project membership
+  // grants the separate reviewer capability for patch review.
+  if (!["admin", "reviewer", "operator"].includes(session.role)) return json(403, { error: "forbidden" });
   const configuredOwnerEmail = String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase();
   const isConfiguredOwner = session.role === "admin" && !!configuredOwnerEmail &&
     String(session.email || "").trim().toLowerCase() === configuredOwnerEmail;

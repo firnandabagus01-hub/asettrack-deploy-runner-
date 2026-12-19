@@ -44,7 +44,7 @@ async function readBody(request) {
   try {
     const body = JSON.parse(bounded.text);
     if (!body || typeof body !== "object" || Array.isArray(body) ||
-        Object.keys(body).some(key => !["username", "password", "newEmail"].includes(key)))
+        Object.keys(body).some(key => !["username", "password", "newEmail", "displayName", "inviteToken"].includes(key)))
       return { response: json({ error: "invalid_request" }, 400) };
     return { body };
   } catch { return { response: json({ error: "invalid_request" }, 400) }; }
@@ -93,7 +93,7 @@ async function firebaseRequest(config, action, body) {
 
 export async function handleOwnerAuthRequest({ request, env, config, action, createSession }) {
   if (request.headers.get("origin") !== config.origin) return forbidden();
-  if (!new Set(["login", "resend-verification", "password-reset", "change-email"]).has(action))
+  if (!new Set(["login", "register", "resend-verification", "password-reset", "change-email"]).has(action))
     return json({ error: "not_found" }, 404);
   const rate = await rateLimit(request, env, action);
   if (rate === "limited") return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
@@ -113,6 +113,81 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
     authServiceDiagnostic(isOwner ? "owner_email_secret_missing_or_invalid" : "login_identity_invalid");
     return unavailable();
   }
+  if (action === "register") {
+    if (isOwner || typeof body.username !== "string" ||
+        !/^[^\s@]{1,128}@[^\s@]{1,190}\.[A-Za-z]{2,}$/.test(body.username.trim()) ||
+        typeof body.password !== "string" || body.password.length < 8 || body.password.length > 256 ||
+        (body.displayName !== undefined && (typeof body.displayName !== "string" || body.displayName.trim().length > 100)) ||
+        (body.inviteToken !== undefined && (typeof body.inviteToken !== "string" || !/^[a-f0-9]{64}$/.test(body.inviteToken))) ||
+        Object.keys(body).some(key => !["username", "password", "displayName", "inviteToken"].includes(key)))
+      return json({ error: "invalid_registration" }, 400);
+    if (!env.DB) return unavailable();
+    const registrationEmail = body.username.trim().toLowerCase();
+    let acceptedInvite = null;
+    if (body.inviteToken) {
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.inviteToken))),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+      acceptedInvite = await env.DB.prepare(
+        "SELECT invite_id,email,role,permission_overrides_json,created_by FROM devstudio_team_invites " +
+        "WHERE token_sha256=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(digest).first();
+      if (!acceptedInvite || acceptedInvite.email.toLowerCase() !== registrationEmail)
+        return json({ error: "invite_invalid_or_expired" }, 400);
+    }
+    const created = await firebaseRequest(config, "signUp", {
+      email: registrationEmail, password: body.password, returnSecureToken: true
+    });
+    if (!created.ok || typeof created.data?.localId !== "string" || !created.data.localId)
+      return json({ error: "registration_rejected" }, 400);
+    try {
+      const accountStatus = acceptedInvite ? "active" : "pending";
+      const accountRole = acceptedInvite ? acceptedInvite.role : "technician";
+      const overrides = acceptedInvite ? acceptedInvite.permission_overrides_json : "{}";
+      await env.DB.prepare(
+        "INSERT INTO devstudio_accounts(user_id,email,display_name,status,role,permission_overrides_json,invited_by,approved_by,approved_at) " +
+        "VALUES(?,?,?,?,?,?,?,?,CASE WHEN ?='active' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END)"
+      ).bind(created.data.localId, registrationEmail, String(body.displayName || "").trim(),
+        accountStatus, accountRole, overrides, acceptedInvite?.created_by || null,
+        acceptedInvite ? acceptedInvite.created_by : null, accountStatus).run();
+      if (acceptedInvite) {
+        const consumed = await env.DB.prepare(
+          "UPDATE devstudio_team_invites SET used_by=?,used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
+          "WHERE invite_id=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+        ).bind(created.data.localId, acceptedInvite.invite_id).run();
+        if (Number(consumed?.meta?.changes ?? 0) !== 1) throw new Error("invite_already_used");
+        await env.DB.prepare(
+          "INSERT OR IGNORE INTO project_memberships(project_id,user_id,role,granted_by) " +
+          "SELECT project_id,?,?,? FROM projects WHERE status='active'"
+        ).bind(created.data.localId, acceptedInvite.role === "admin" ? "admin" : "reviewer",
+          acceptedInvite.created_by).run();
+      }
+      await env.DB.prepare(
+        "INSERT INTO devstudio_account_audit(event_id,actor_id,target_user_id,action,details_json) VALUES(?,?,?,?,?)"
+      ).bind(crypto.randomUUID(), created.data.localId, created.data.localId,
+        acceptedInvite ? "account.invitation.accepted" : "account.registration.pending",
+        JSON.stringify({ email: registrationEmail, role: accountRole, invited: Boolean(acceptedInvite) })).run();
+    } catch {
+      // Roll back partial D1 state and the newly-created Firebase identity.
+      try {
+        if (acceptedInvite) await env.DB.prepare(
+          "UPDATE devstudio_team_invites SET used_by=NULL,used_at=NULL WHERE invite_id=? AND used_by=?"
+        ).bind(acceptedInvite.invite_id, created.data.localId).run();
+        await env.DB.prepare("DELETE FROM project_memberships WHERE user_id=?").bind(created.data.localId).run();
+        await env.DB.prepare("DELETE FROM devstudio_accounts WHERE user_id=?").bind(created.data.localId).run();
+      } catch { /* Preserve the original safe failure response. */ }
+      await firebaseRequest(config, "delete", { idToken: created.data.idToken });
+      authServiceDiagnostic("registration_account_record_failed");
+      return unavailable();
+    }
+    const verification = await firebaseRequest(config, "sendOobCode", {
+      requestType: "VERIFY_EMAIL", idToken: created.data.idToken
+    });
+    if (!verification.ok) authServiceDiagnostic("registration_verification_email_failed", {
+      providerReason: safeFirebaseProviderReason(verification.data)
+    });
+    return json({ registered: true, status: acceptedInvite ? "active" : "pending", verification_sent: verification.ok }, 201);
+  }
+
   // Only the owner may use owner-specific account-management operations.
   if ((action === "password-reset" || action === "change-email") && !isOwner) return unauthorized();
 
@@ -190,7 +265,7 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
   });
   let sessionResponse;
   try {
-    sessionResponse = await createSession(sessionRequest, config);
+    sessionResponse = await createSession(sessionRequest, config, env);
   } catch {
     // Session creation can throw when Firebase token verification or the
     // Firestore allow-list request is unreachable. Log only a fixed reason.

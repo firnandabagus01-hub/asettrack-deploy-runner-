@@ -343,6 +343,12 @@ async function createSession(request, config, env) {
         await env.DB.prepare(
           "UPDATE devstudio_accounts SET last_login_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=?"
         ).bind(claims.sub).run();
+        if (account.role === "owner") {
+          await env.DB.prepare(
+            "INSERT OR IGNORE INTO project_memberships(project_id,user_id,role,granted_by) " +
+            "SELECT project_id,?,'admin',? FROM projects WHERE status='active'"
+          ).bind(claims.sub, claims.sub).run();
+        }
       } else if (String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase() === claims.email.toLowerCase()) {
         accountManaged = true;
         accountRoleForSession = "owner";
@@ -350,6 +356,10 @@ async function createSession(request, config, env) {
         await env.DB.prepare(
           "INSERT INTO devstudio_accounts(user_id,email,status,role,approved_by,approved_at) VALUES(?,?,'active','owner',?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
         ).bind(claims.sub, claims.email, claims.sub).run();
+        await env.DB.prepare(
+          "INSERT OR IGNORE INTO project_memberships(project_id,user_id,role,granted_by) " +
+          "SELECT project_id,?,'admin',? FROM projects WHERE status='active'"
+        ).bind(claims.sub, claims.sub).run();
         await env.DB.prepare(
           "INSERT INTO devstudio_account_audit(event_id,actor_id,target_user_id,action,details_json) VALUES(?,?,?,?,?)"
         ).bind(crypto.randomUUID(), claims.sub, claims.sub, "account.owner.bootstrapped",

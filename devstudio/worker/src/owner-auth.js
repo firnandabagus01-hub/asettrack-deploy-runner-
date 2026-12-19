@@ -115,7 +115,7 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
   }
   if (action === "register") {
     if (isOwner || typeof body.username !== "string" ||
-        !/^[^\\s@]{1,128}@[^\\s@]{1,190}\\.[A-Za-z]{2,}$/.test(body.username.trim()) ||
+        !/^[^\s@]{1,128}@[^\s@]{1,190}\.[A-Za-z]{2,}$/.test(body.username.trim()) ||
         typeof body.password !== "string" || body.password.length < 8 || body.password.length > 256 ||
         (body.displayName !== undefined && (typeof body.displayName !== "string" || body.displayName.trim().length > 100)) ||
         (body.inviteToken !== undefined && (typeof body.inviteToken !== "string" || !/^[a-f0-9]{64}$/.test(body.inviteToken))) ||

@@ -600,7 +600,8 @@ function renderWorkspaceData(){
           }
           detail.append(fileCard);
         }
-        if((change.requested_by!==session?.uid || session?.is_owner===true) && ["admin","reviewer"].includes(session?.role)){
+        const canReviewPatches=session?.is_owner===true || session?.permissions?.includes("patches.review") || ["admin","reviewer"].includes(session?.role);
+        if((change.requested_by!==session?.uid || session?.is_owner===true) && canReviewPatches){
           const reason=element("textarea","build-control");reason.rows=3;reason.maxLength=1000;reason.placeholder="Alasan keputusan review (wajib)…";
           const actions=element("div","live-controls");
           for(const [decision,label] of [["approved","Setujui patch"],["rejected","Tolak patch"]]){

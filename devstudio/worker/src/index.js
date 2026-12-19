@@ -30,12 +30,12 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const VALID_ROLES = new Set(["viewer", "operator", "reviewer", "production_approver", "admin", "tester_readonly"]);
 const TECHNICIAN_CAPABILITIES = [
-  "projects.read", "projects.manage", "source.read", "source.edit", "revisions.manage",
+  "projects.read", "projects.manage", "source.read", "source.edit",
   "patches.submit", "patches.review", "builds.request", "staging.manage",
   "backup.read", "backup.request_restore", "backup.review_restore", "activity.read",
-  "team.read", "security.read"
+  "security.read"
 ];
-const ADMIN_CAPABILITIES = [...TECHNICIAN_CAPABILITIES, "team.invite", "team.manage"];
+const ADMIN_CAPABILITIES = [...TECHNICIAN_CAPABILITIES, "revisions.manage", "team.read", "team.invite", "team.manage"];
 const ALL_CAPABILITIES = [...ADMIN_CAPABILITIES];
 function accountCapabilities(role, overridesJson) {
   const defaults = role === "owner" ? ALL_CAPABILITIES :

@@ -453,7 +453,7 @@ test("Website staging artifact endpoint requires scoped ticket and verified B2 r
       uploaded=true;
       assert.equal(input.jobId,"job-website-01");
       assert.equal(input.expectedSha256,artifactSha);
-      return {objectName:"devstudio/artifacts/job-website-01/unique.zip",
+      return {objectName:"devstudio/workspace/artifacts/job-website-01/unique.zip",
         storedBytes:artifact.byteLength,sha256:artifactSha,readbackVerified:true,immutable:true};
     }})
   });

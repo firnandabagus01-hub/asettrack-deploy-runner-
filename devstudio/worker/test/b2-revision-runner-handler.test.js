@@ -297,8 +297,6 @@ test("Website build admission requires verified staging job and binds exact OIDC
   assert.equal(response.status, 201);
   const value = await response.json();
   assert.equal(value.ticket_kind, "build-download");
-  assert.match(value.artifact_ticket, /^[A-Za-z0-9_-]{43}$/);
-  assert.match(value.failure_ticket, /^[A-Za-z0-9_-]{43}$/);
   assert.equal(value.job_id, "job-website-01");
   assert.equal(value.revision_id, "b2-revision-website");
   assert.equal(value.source_sha256, "a".repeat(64));
@@ -306,9 +304,7 @@ test("Website build admission requires verified staging job and binds exact OIDC
     "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-website-staging.yml@refs/heads/main");
   assert.match(batchSql[0], /INSERT INTO b2_revision_build_tickets/);
   assert.match(batchSql[1], /UPDATE jobs SET status='running',runner_run_id=/);
-  assert.match(batchSql[2], /INSERT INTO b2_revision_build_tickets/);
-  assert.match(batchSql[3], /INSERT INTO b2_revision_build_tickets/);
-  assert.match(batchSql[4], /INSERT INTO audit_events/);
+  assert.match(batchSql[2], /INSERT INTO audit_events/);
 });
 
 test("Website build admission rejects non-Website or malformed job request", async () => {
@@ -483,4 +479,45 @@ test("Website staging artifact endpoint rejects artifact digest mismatch before 
   });
   assert.equal(response.status,422);
   assert.equal((await response.json()).error,"b2_artifact_sha256_mismatch");
+});
+
+
+test("result tickets are minted only for the active verified Website job and exact run", async () => {
+  let insertSql="";
+  const db=dbWith({
+    first:async sql=>sql.includes("FROM jobs j")?({
+      job_id:"job-website-01",project_id:"project-asettrack-website",
+      revision_id:"b2-revision-website",target:"website",status:"running",
+      runner_run_id:claims.runId,source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64)
+    }):null
+  });
+  const originalPrepare=db.prepare.bind(db);
+  db.prepare=sql=>{
+    const statement=originalPrepare(sql);
+    const originalBind=statement.bind;
+    statement.bind=(...args)=>{if(sql.includes("INSERT INTO b2_revision_build_tickets"))insertSql=sql;return originalBind(...args);};
+    return statement;
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/result-tickets",{
+      body:{job_id:"job-website-01",revision_id:"b2-revision-website",ticket_kind:"artifact-upload"}
+    }),
+    env:{...env,DB:db},verifyOidc
+  });
+  assert.equal(response.status,201);
+  const value=await response.json();
+  assert.equal(value.ticket_kind,"artifact-upload");
+  assert.match(value.ticket,/^[A-Za-z0-9_-]{43}$/);
+  assert.match(insertSql,/ticket_kind/);
+});
+
+test("result ticket endpoint rejects unsupported ticket kind", async () => {
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/result-tickets",{
+      body:{job_id:"job-website-01",revision_id:"b2-revision-website",ticket_kind:"build-download"}
+    }),
+    env:{...env,DB:dbWith()},verifyOidc
+  });
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"invalid_b2_result_ticket_request");
 });

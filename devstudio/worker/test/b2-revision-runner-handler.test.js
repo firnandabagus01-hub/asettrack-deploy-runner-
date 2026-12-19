@@ -229,7 +229,7 @@ test("offline verification report creates the attestation only after the ticket 
     return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
   })();
   const encoded = btoa(String.fromCharCode(...reportBytes))
-    .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+    .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
   const db = dbWith({
     first: async sql => sql.includes("FROM source_revision_access_tickets") ? ({
       ticket_id: "11111111-1111-4111-8111-111111111111",

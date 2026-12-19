@@ -458,7 +458,7 @@ test("Website staging artifact endpoint requires scoped ticket and verified B2 r
       assert.equal(input.runId,claims.runId);
       assert.equal(input.runAttempt,1);
       assert.equal(input.expectedSha256,artifactSha);
-      return {objectName:"devstudio/artifacts/project-asettrack-website/job-website-01/100000000001-attempt-1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.zip",
+      return {objectName:"devstudio/artifacts/project-asettrack-website/job-website-01/"+claims.runId+"-attempt-1-"+artifactSha+".zip",
         storedBytes:artifact.byteLength,sha256:artifactSha,readbackVerified:true,immutable:true};
     }})
   });

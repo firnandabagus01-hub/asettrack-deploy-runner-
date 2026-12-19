@@ -210,7 +210,53 @@ test("source bundle verifies B2 container, decrypted ZIP, manifest, and writes o
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("x-source-sha256"), sourceHash);
   assert.equal(response.headers.get("x-manifest-sha256"), manifestHash);
-  assert.match(response.headers.get("x-b2-verification-id"), /^[0-9a-f-]{36}$/);
+  assert.match(response.headers.get("x-b2-revision-ticket-id"), /^[0-9a-f-]{36}$/);
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), archiveBytes);
-  assert.equal(batchCount, 3);
+  assert.equal(batchCount, 0);
+});
+
+test("offline verification report creates the attestation only after the ticket was consumed", async () => {
+  const report = {
+    ok: true, report_status: "passed", verifier_version: "1.0.0",
+    project_slug: "asettrack-website", revision_id: "b2-revision-website",
+    target: "website", archive_size: 2048, source_sha256: "a".repeat(64),
+    manifest_sha256: "b".repeat(64), entry_count: 12,
+    expanded_bytes: 4096, expanded_bytes_limit: 250 * 1024 * 1024
+  };
+  const reportBytes = new TextEncoder().encode(JSON.stringify(report));
+  const reportHash = await (async () => {
+    const digest = await crypto.subtle.digest("SHA-256", reportBytes);
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  })();
+  const encoded = btoa(String.fromCharCode(...reportBytes))
+    .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  const db = dbWith({
+    first: async sql => sql.includes("FROM source_revision_access_tickets") ? ({
+      ticket_id: "11111111-1111-4111-8111-111111111111",
+      project_id: "project-asettrack-website", revision_id: "b2-revision-website",
+      target: "website", source_sha256: "a".repeat(64), manifest_sha256: "b".repeat(64),
+      repository_id: claims.repositoryId, owner_id: claims.ownerId,
+      workflow_sha: claims.workflowSha, workflow_ref: claims.workflowRef,
+      environment: "staging", run_id: claims.runId, run_attempt: 1,
+      consumed_at: "2026-12-19T10:00:00.000Z", archive_bytes: 2048,
+      slug: "asettrack-website"
+    }) : null
+  });
+  let batchCount = 0;
+  db.batch = async statements => {
+    batchCount = statements.length;
+    return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+  };
+  const response = await handleB2RevisionRunnerRequest({
+    request: request("/internal/b2-revision-runner/verification-report", {
+      body: {
+        ticket_id: "11111111-1111-4111-8111-111111111111",
+        report_base64url: encoded, report_sha256: reportHash
+      }
+    }),
+    env: { ...env, DB: db }, verifyOidc
+  });
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).status, "verified");
+  assert.equal(batchCount, 2);
 });

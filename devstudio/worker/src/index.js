@@ -223,7 +223,7 @@ async function handleLogin(request, env, config) {
   }});
 }
 
-async function createSession(request, config) {
+async function createSession(request, config, env) {
   if (!sameOrigin(request, config.origin)) return forbidden();
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return json({ error: "invalid_content_type" }, 415);
   const bounded = await readBoundedText(request, 12000);
@@ -745,7 +745,7 @@ export default {
     if (url.pathname === "/mcp") return handleReadonlyMcpRequest({ request, env });
     if (request.method === "GET" && url.pathname === "/login") return handleLogin(request, env, config);
     if (request.method === "POST" && url.pathname === "/session") {
-      try { return await createSession(request, config); } catch { return unavailable(); }
+      try { return await createSession(request, config, env); } catch { return unavailable(); }
     }
     const ownerAuthMatch = url.pathname.match(/^\/auth\/(login|resend-verification|password-reset|change-email)$/);
     if (request.method === "POST" && ownerAuthMatch) {

@@ -10,6 +10,7 @@ const TICKET_PATH = "/internal/b2-revision-runner/tickets";
 const BUNDLE_PATH = "/internal/b2-revision-runner/source-bundle";
 const REPORT_PATH = "/internal/b2-revision-runner/verification-report";
 const BUILD_TICKET_PATH = "/internal/b2-revision-runner/build-tickets";
+const RESULT_TICKET_PATH = "/internal/b2-revision-runner/result-tickets";
 const BUILD_BUNDLE_PATH = "/internal/b2-revision-runner/build-source-bundle";
 const BUILD_ARTIFACT_PATH = "/internal/b2-revision-runner/artifact-upload";
 const BUILD_FAILURE_PATH = "/internal/b2-revision-runner/job-failure";
@@ -202,7 +203,7 @@ export async function handleB2RevisionRunnerRequest({
   if (!request || !env || !configured(env)) return unavailable();
   const url = new URL(request.url);
   if (url.search || url.hash) return reject("not_found", 404);
-  const buildPaths = [BUILD_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,BUILD_FAILURE_PATH];
+  const buildPaths = [BUILD_TICKET_PATH,RESULT_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,BUILD_FAILURE_PATH];
   if (buildPaths.includes(url.pathname) && env.B2_WEBSITE_STAGING_RUNNER_ENABLED !== "true")
     return unavailable();
   if (url.pathname === BUILD_ARTIFACT_PATH &&
@@ -238,47 +239,39 @@ export async function handleB2RevisionRunnerRequest({
         "AND s.validation_level='archive_safety_required_paths' AND p.slug='asettrack-website' AND p.status='active'"
       ).bind(body.job_id, body.revision_id).first();
       if (!row) return reject("verified_website_staging_job_not_found", 404);
-      const ticketKinds = ["build-download","artifact-upload","job-failure"];
-      const issued = await Promise.all(ticketKinds.map(async ticketKind => {
-        const value = base64url(crypto.getRandomValues(new Uint8Array(32)));
-        return { ticketKind, value, id:crypto.randomUUID(),
-          hash:await sha256Hex(new TextEncoder().encode(value)) };
-      }));
+      const ticket = base64url(crypto.getRandomValues(new Uint8Array(32)));
+      const ticketId = crypto.randomUUID();
+      const ticketHash = await sha256Hex(new TextEncoder().encode(ticket));
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-      const insertTicket = item => env.DB.prepare(
-        "INSERT INTO b2_revision_build_tickets " +
-        "(ticket_id,ticket_sha256,ticket_kind,project_id,revision_id,job_id,target,source_sha256," +
-        "manifest_sha256,repository_id,owner_id,workflow_sha,workflow_ref,environment,run_id,run_attempt,expires_at) " +
-        "VALUES(?,?,?, ?,?,?,?,?,?,?,?,?,?,'staging',?,?,?)"
-      ).bind(item.id,item.hash,item.ticketKind,row.project_id,row.revision_id,row.job_id,row.target,
-        row.source_sha256,row.manifest_sha256,claims.repositoryId,claims.ownerId,
-        claims.workflowSha,claims.ref,claims.runId,Number(claims.runAttempt),expiresAt);
       const statements = [
-        insertTicket(issued[0]),
+        env.DB.prepare(
+          "INSERT INTO b2_revision_build_tickets " +
+          "(ticket_id,ticket_sha256,ticket_kind,project_id,revision_id,job_id,target,source_sha256," +
+          "manifest_sha256,repository_id,owner_id,workflow_sha,workflow_ref,environment,run_id,run_attempt,expires_at) " +
+          "VALUES(?,?,'build-download',?,?,?,?,?,?,?,?,?,?,'staging',?,?,?)"
+        ).bind(ticketId,ticketHash,row.project_id,row.revision_id,row.job_id,row.target,
+          row.source_sha256,row.manifest_sha256,claims.repositoryId,claims.ownerId,
+          claims.workflowSha,claims.ref,claims.runId,Number(claims.runAttempt),expiresAt),
         env.DB.prepare(
           "UPDATE jobs SET status='running',runner_run_id=? " +
           "WHERE job_id=? AND status='queued' AND runner_run_id IS NULL"
         ).bind(claims.runId,row.job_id),
-        insertTicket(issued[1]),
-        insertTicket(issued[2]),
         env.DB.prepare(
           "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) " +
           "VALUES(?,?,?,?,?,?,?)"
-        ).bind("b2-build-admitted:"+issued[0].id,
+        ).bind("b2-build-admitted:"+ticketId,
           "github-actions:"+claims.repositoryId+":"+claims.runId+":"+claims.runAttempt,
           "build.b2_revision_job.admitted","job",row.job_id,row.project_id,
           JSON.stringify({revision_id:row.revision_id,target:"website",run_id:claims.runId,
             run_attempt:Number(claims.runAttempt),source_sha256:row.source_sha256,
-            manifest_sha256:row.manifest_sha256,ticket_ids:issued.map(item=>item.id)}))
+            manifest_sha256:row.manifest_sha256,ticket_id:ticketId}))
       ];
       const results = await env.DB.batch(statements);
-      if (!Array.isArray(results) || results.length !== 5 ||
+      if (!Array.isArray(results) || results.length !== 3 ||
           results.some(result => result?.success === false) ||
           results.some(result => Number(result?.meta?.changes) !== 1))
         return reject("b2_build_ticket_admission_rejected", 409);
-      return json(201,{ticket:issued[0].value,ticket_id:issued[0].id,ticket_kind:"build-download",
-        artifact_ticket:issued[1].value,artifact_ticket_id:issued[1].id,
-        failure_ticket:issued[2].value,failure_ticket_id:issued[2].id,
+      return json(201,{ticket,ticket_id:ticketId,ticket_kind:"build-download",
         job_id:row.job_id,revision_id:row.revision_id,target:"website",
         source_sha256:row.source_sha256,manifest_sha256:row.manifest_sha256,
         expires_at:expiresAt});
@@ -493,6 +486,53 @@ export async function handleB2RevisionRunnerRequest({
         return reject("b2_build_failure_record_rejected",409);
       return json(200,{status:"failed",job_id:row.job_id,reason_code:body.reason_code,finished_at:now});
     } catch { return unavailable(); }
+  }
+
+  if (url.pathname === RESULT_TICKET_PATH) {
+    if (request.method!=="POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-website-staging.yml"));
+    if (auth.response) return auth.response;
+    const body=await readBoundedJson(request,2048);
+    if (!body || typeof body!=="object" || Array.isArray(body) ||
+        Object.keys(body).sort().join(",")!=="job_id,revision_id,ticket_kind" ||
+        typeof body.job_id!=="string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.job_id) ||
+        typeof body.revision_id!=="string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id) ||
+        !["artifact-upload","job-failure"].includes(body.ticket_kind))
+      return reject("invalid_b2_result_ticket_request");
+    const claims=auth.claims;
+    try {
+      const row=await env.DB.prepare(
+        "SELECT j.job_id,j.project_id,j.revision_id,j.target,j.status,j.runner_run_id,"+
+        "r.source_sha256,r.manifest_sha256 FROM jobs j "+
+        "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
+        "INNER JOIN revisions r ON r.project_id=j.project_id AND r.revision_id=j.revision_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
+        "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "WHERE j.job_id=? AND j.revision_id=? AND j.target='website' AND j.status='running' "+
+        "AND j.runner_run_id=? AND e.name='staging' AND e.approval_required=1"
+      ).bind(body.job_id,body.revision_id,claims.runId).first();
+      if (!row) return reject("active_verified_website_staging_job_not_found",404);
+      const ticket=base64url(crypto.getRandomValues(new Uint8Array(32)));
+      const ticketId=crypto.randomUUID();
+      const ticketHash=await sha256Hex(new TextEncoder().encode(ticket));
+      const expiresAt=new Date(Date.now()+10*60*1000).toISOString();
+      const inserted=await env.DB.prepare(
+        "INSERT INTO b2_revision_build_tickets "+
+        "(ticket_id,ticket_sha256,ticket_kind,project_id,revision_id,job_id,target,source_sha256,"+
+        "manifest_sha256,repository_id,owner_id,workflow_sha,workflow_ref,environment,run_id,run_attempt,expires_at) "+
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'staging',?,?,?)"
+      ).bind(ticketId,ticketHash,body.ticket_kind,row.project_id,row.revision_id,row.job_id,row.target,
+        row.source_sha256,row.manifest_sha256,claims.repositoryId,claims.ownerId,claims.workflowSha,
+        claims.ref,claims.runId,Number(claims.runAttempt),expiresAt).run();
+      if (inserted?.success===false || Number(inserted?.meta?.changes)!==1)
+        return reject("b2_result_ticket_issue_rejected",409);
+      return json(201,{ticket,ticket_id:ticketId,ticket_kind:body.ticket_kind,
+        job_id:row.job_id,revision_id:row.revision_id,expires_at:expiresAt});
+    } catch(error) {
+      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"b2_result_ticket_issue_failed";
+      return reject(reason,503);
+    }
   }
 
   if (url.pathname === BUILD_BUNDLE_PATH) {

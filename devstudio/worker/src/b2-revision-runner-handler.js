@@ -9,6 +9,7 @@ const TICKET_PATH = "/internal/b2-revision-runner/tickets";
 const BUNDLE_PATH = "/internal/b2-revision-runner/source-bundle";
 const REPORT_PATH = "/internal/b2-revision-runner/verification-report";
 const BUILD_TICKET_PATH = "/internal/b2-revision-runner/build-tickets";
+const BUILD_BUNDLE_PATH = "/internal/b2-revision-runner/build-source-bundle";
 const MAX_CONTAINER_BYTES = 50 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 250 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 8 * 1024;
@@ -318,6 +319,105 @@ export async function handleB2RevisionRunnerRequest({
     } catch (error) {
       const reason = /^[A-Za-z0-9_]+$/.test(error?.message || "") ? error.message : "b2_revision_ticket_issue_failed";
       return reject(reason, 503);
+    }
+  }
+
+  if (url.pathname === BUILD_BUNDLE_PATH) {
+    if (request.method !== "GET") return reject("method_not_allowed", 405);
+    const auth = await authenticate(request, env, verifyOidc,
+      expectedOidc(env, "devstudio-b2-website-staging.yml"));
+    if (auth.response) return auth.response;
+    const ticket = ticketBearer(request);
+    if (!ticket) return reject("unauthorized", 401);
+    const ticketHash = await sha256Hex(new TextEncoder().encode(ticket));
+    let container = null, archive = null, manifest = null;
+    try {
+      const claims = auth.claims;
+      const row = await env.DB.prepare(
+        "SELECT t.ticket_id,t.project_id,t.revision_id,t.job_id,t.target,t.source_sha256,t.manifest_sha256," +
+        "t.repository_id,t.owner_id,t.workflow_sha,t.workflow_ref,t.environment,t.run_id,t.run_attempt,t.expires_at," +
+        "s.container_object_key,s.container_sha256,s.container_bytes,s.archive_bytes,s.manifest_object_key," +
+        "s.validation_level,p.slug,j.status AS job_status,j.runner_run_id " +
+        "FROM b2_revision_build_tickets t " +
+        "INNER JOIN source_vault_registrations s ON s.project_id=t.project_id AND s.revision_id=t.revision_id " +
+        "INNER JOIN projects p ON p.project_id=t.project_id " +
+        "INNER JOIN jobs j ON j.job_id=t.job_id AND j.project_id=t.project_id AND j.revision_id=t.revision_id " +
+        "WHERE t.ticket_sha256=? AND t.ticket_kind='build-download' AND t.consumed_at IS NULL " +
+        "AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(ticketHash).first();
+      if (!row) return reject("b2_build_ticket_not_found_or_expired",404);
+      if (row.repository_id !== claims.repositoryId || row.owner_id !== claims.ownerId ||
+          row.workflow_sha !== claims.workflowSha || row.workflow_ref !== claims.ref ||
+          row.environment !== claims.environment || row.run_id !== claims.runId ||
+          Number(row.run_attempt) !== Number(claims.runAttempt))
+        return reject("b2_build_ticket_workflow_identity_mismatch",403);
+      if (row.target !== "website" || row.slug !== "asettrack-website" ||
+          row.validation_level !== "archive_safety_required_paths" ||
+          row.job_status !== "running" || row.runner_run_id !== claims.runId)
+        return reject("b2_build_ticket_job_or_source_identity_mismatch",409);
+      const inspector = await inspectorFactory({
+        applicationKeyId:env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID,
+        applicationKey:env.B2_SOURCE_INSPECTION_APPLICATION_KEY,
+        expectedBucketId:env.B2_SOURCE_EXPECTED_BUCKET_ID,
+        expectedBucketName:env.B2_SOURCE_EXPECTED_BUCKET_NAME
+      });
+      const workspace = await workspaceFactory({
+        applicationKeyId:env.B2_WORKSPACE_KEY_ID,
+        applicationKey:env.B2_WORKSPACE_APPLICATION_KEY,
+        expectedBucketId:env.B2_SOURCE_EXPECTED_BUCKET_ID,
+        expectedBucketName:env.B2_SOURCE_EXPECTED_BUCKET_NAME
+      });
+      [container,manifest] = await Promise.all([
+        inspector.readImmutable({objectName:row.container_object_key,
+          expectedSha256:row.container_sha256,maximumBytes:MAX_CONTAINER_BYTES}),
+        workspace.readImmutable({objectName:row.manifest_object_key,
+          expectedSha256:row.manifest_sha256,maximumBytes:MAX_MANIFEST_BYTES})
+      ]);
+      if (container?.readbackVerified !== true || container.storedBytes !== row.container_bytes ||
+          manifest?.readbackVerified !== true || manifest.bytes.byteLength < 2)
+        return unavailable();
+      archive = await decrypt({containerBytes:container.bytes,
+        derivedKeyBase64:env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64,
+        maximumContainerBytes:MAX_CONTAINER_BYTES,maximumPlaintextBytes:MAX_ARCHIVE_BYTES});
+      if (!(archive instanceof Uint8Array) || archive.byteLength !== row.archive_bytes ||
+          await sha256Hex(archive) !== row.source_sha256)
+        return reject("b2_build_archive_sha256_mismatch",422);
+      const inspection = inspectZip(archive);
+      if (!inspection?.ok || !Array.isArray(inspection.value?.entries) ||
+          !archiveHasTarget(inspection.value.entries,TARGETS.website))
+        return reject("b2_build_archive_safety_or_target_rejected",422);
+      let manifestValue;
+      try { manifestValue=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(manifest.bytes)); }
+      catch { return reject("b2_build_manifest_invalid",422); }
+      const expectedManifest = {archive_size:row.archive_bytes,manifest_version:1,
+        project_slug:row.slug,revision_id:row.revision_id,
+        source_sha256:row.source_sha256,target:"website"};
+      if (!manifestValue || typeof manifestValue!=="object" || Array.isArray(manifestValue) ||
+          Object.keys(manifestValue).sort().join(",")!==Object.keys(expectedManifest).sort().join(",") ||
+          Object.entries(expectedManifest).some(([key,value])=>manifestValue[key]!==value))
+        return reject("b2_build_manifest_identity_mismatch",422);
+      const consumedAt = new Date().toISOString();
+      const consumed = await env.DB.prepare(
+        "UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id=? " +
+        "AND ticket_sha256=? AND consumed_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(consumedAt,row.ticket_id,ticketHash).run();
+      if (consumed?.success===false || Number(consumed?.meta?.changes)!==1)
+        return reject("b2_build_ticket_already_consumed",409);
+      const headers = new Headers({
+        "content-type":"application/zip","content-length":String(archive.byteLength),
+        "content-disposition":'attachment; filename="website-source.zip"',
+        "x-source-sha256":row.source_sha256,"x-manifest-sha256":row.manifest_sha256,
+        "x-palapa-manifest":base64url(manifest.bytes),"x-b2-build-ticket-id":row.ticket_id,
+        "cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"
+      });
+      const bytes=archive; archive=null;
+      return new Response(bytes,{status:200,headers});
+    } catch(error) {
+      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"b2_build_source_delivery_failed";
+      console.error("[DevStudio B2 build runner]",JSON.stringify({errorCode:reason}));
+      return reject(reason,503);
+    } finally {
+      container?.bytes?.fill(0); manifest?.bytes?.fill(0); archive?.fill(0);
     }
   }
 

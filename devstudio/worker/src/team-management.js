@@ -130,6 +130,9 @@ export async function handleTeamManagement({ request, env, session, pathname }) 
       if (!target) return json({ error: "account_not_found" }, 404);
       const targetIsOwner = target.role === "owner";
       if (targetIsOwner && !configuredOwner(session, env)) return forbidden();
+      if (targetIsOwner && body.role !== undefined) return json({ error: "owner_role_immutable" }, 409);
+      if (targetUid === session.uid && (body.role !== undefined || body.permission_overrides !== undefined))
+        return json({ error: "self_privilege_change_denied" }, 409);
       if (body.role !== undefined && !["admin", "technician"].includes(body.role)) return json({ error: "invalid_role" }, 400);
       if (body.role === "admin" && !configuredOwner(session, env)) return forbidden();
       if (body.status !== undefined && !["active", "suspended", "pending"].includes(body.status)) return json({ error: "invalid_status" }, 400);

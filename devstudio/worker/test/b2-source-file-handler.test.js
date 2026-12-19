@@ -75,7 +75,7 @@ test("admin can read bounded UTF-8 text from pinned B2 source without mutation",
 });
 test("per-file reader denies non-admin and sensitive or backup paths", async () => {
   const denied = await handleB2SourceFile({
-    request: request(), env: env(), session: { ...SESSION, role: "operator" }, ...dependencies()
+    request: request(), env: env(), session: { ...SESSION, role: "viewer" }, ...dependencies()
   });
   assert.equal(denied.status, 403);
   const secret = await handleB2SourceFile({

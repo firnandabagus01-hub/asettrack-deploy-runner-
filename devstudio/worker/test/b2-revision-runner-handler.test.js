@@ -112,9 +112,9 @@ test("ticket endpoint binds a B2 revision to the authenticated workflow run", as
   assert.equal(payload.source_sha256, "a".repeat(64));
   assert.equal(payload.target, "website");
   assert.match(insertedSql, /INSERT INTO source_revision_access_tickets/);
-  assert.equal(insertedArgs[14], claims.repositoryId);
-  assert.equal(insertedArgs[15], claims.ownerId);
-  assert.equal(insertedArgs[18], "staging");
+  assert.equal(insertedArgs[13], claims.repositoryId);
+  assert.equal(insertedArgs[14], claims.ownerId);
+  assert.equal(insertedArgs[17], "staging");
 });
 test("source bundle endpoint rejects a ticket from a different OIDC run", async () => {
   const db = dbWith({
@@ -133,8 +133,9 @@ test("source bundle endpoint rejects a ticket from a different OIDC run", async 
   });
   const ticket = "t".repeat(43);
   const response = await handleB2RevisionRunnerRequest({
-    request("/internal/b2-revision-runner/source-bundle", {
-      method: "GET", authorization: "Bearer " + ticket
+    new Request("https://devstudio.invalid/internal/b2-revision-runner/source-bundle", {
+      method: "GET", headers: { authorization: "Bearer valid-oidc-token",
+        "x-b2-revision-ticket": ticket, "cf-connecting-ip": "192.0.2.10" }
     }),
     env: { ...env, DB: db }, verifyOidc,
     inspectorFactory: async () => { throw new Error("must_not_read_b2"); },

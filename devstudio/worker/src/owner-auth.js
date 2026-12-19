@@ -166,6 +166,14 @@ export async function handleOwnerAuthRequest({ request, env, config, action, cre
         acceptedInvite ? "account.invitation.accepted" : "account.registration.pending",
         JSON.stringify({ email: registrationEmail, role: accountRole, invited: Boolean(acceptedInvite) })).run();
     } catch {
+      // Roll back partial D1 state and the newly-created Firebase identity.
+      try {
+        if (acceptedInvite) await env.DB.prepare(
+          "UPDATE devstudio_team_invites SET used_by=NULL,used_at=NULL WHERE invite_id=? AND used_by=?"
+        ).bind(acceptedInvite.invite_id, created.data.localId).run();
+        await env.DB.prepare("DELETE FROM devstudio_accounts WHERE user_id=?").bind(created.data.localId).run();
+      } catch { /* Preserve the original safe failure response. */ }
+      await firebaseRequest(config, "delete", { idToken: created.data.idToken });
       authServiceDiagnostic("registration_account_record_failed");
       return unavailable();
     }

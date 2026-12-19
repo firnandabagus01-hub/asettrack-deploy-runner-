@@ -211,6 +211,14 @@ async function loadTeam(){
         const saveRole=element("button","live-refresh","Simpan peran");saveRole.type="button";saveRole.addEventListener("click",async()=>{saveRole.disabled=true;try{await apiPatch("/api/v1/team/accounts/"+encodeURIComponent(account.user_id),{role:roleSelect.value});toast("Peran akun diperbarui.");await loadTeam()}catch(error){toast("Gagal mengubah peran: "+String(error.message||"request_failed"))}finally{saveRole.disabled=false}});
         card.append(roleSelect,saveRole);
       }
+      if(session?.is_owner){
+        const permissionLabel=element("label","","Override izin (JSON; true=aktif, false=nonaktif)");
+        const permissionInput=element("textarea","live-refresh");permissionInput.rows=4;permissionInput.value=JSON.stringify(account.permission_overrides||{},null,2);
+        const savePermissions=element("button","live-refresh","Simpan override izin");savePermissions.type="button";
+        savePermissions.addEventListener("click",async()=>{let overrides;try{overrides=JSON.parse(permissionInput.value);if(!overrides||typeof overrides!=="object"||Array.isArray(overrides))throw Error("Format harus objek JSON")}catch(error){toast("JSON izin tidak valid: "+String(error.message));return}
+          savePermissions.disabled=true;try{await apiPatch("/api/v1/team/accounts/"+encodeURIComponent(account.user_id),{permission_overrides:overrides});toast("Override izin disimpan.");await loadTeam()}catch(error){toast("Gagal menyimpan izin: "+String(error.message||"request_failed"))}finally{savePermissions.disabled=false}});
+        card.append(permissionLabel,permissionInput,savePermissions);
+      }
       root.append(card);
     }
   }catch(error){root.replaceChildren(element("p","live-empty","Daftar akun belum dapat dimuat: "+String(error.message||"service_unavailable")))}

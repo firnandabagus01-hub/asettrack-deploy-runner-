@@ -1,4 +1,4 @@
-﻿name: One-time DVB2 derived-key migration
+name: One-time DVB2 derived-key migration
 
 on:
   workflow_dispatch:

@@ -124,6 +124,93 @@ def main():
         "SELECT COUNT(*) FROM revision_verifications WHERE revision_id='r2'"
     ).fetchone()[0] == 0
 
+    # B2-native runner tickets bind the encrypted container, decrypted archive,
+    # manifest, target project, and exact staging workflow identity.
+    for project_id, slug, revision_id, target in (
+        ("p3", "asettrack-android", "b2-android", "android-group"),
+        ("p4", "asettrack-website", "b2-website", "website"),
+    ):
+        db.execute(
+            "INSERT INTO projects(project_id,slug,display_name) VALUES(?,?,?)",
+            (project_id, slug, slug),
+        )
+        db.execute(
+            """INSERT INTO revisions
+               (revision_id,project_id,source_object_key,manifest_object_key,
+                source_sha256,manifest_sha256,created_by)
+               VALUES(?,?,?,?,?,?,?)""",
+            (revision_id, project_id, "devstudio/source/bundle.enc",
+             "devstudio/workspace/manifests/" + revision_id + ".json",
+             "a" * 64, "b" * 64, "owner"),
+        )
+        db.execute(
+            """INSERT INTO source_vault_registrations
+               (registration_id,project_id,revision_id,container_object_key,container_sha256,
+                container_bytes,archive_sha256,archive_bytes,archive_entries,
+                manifest_object_key,manifest_sha256,validation_level,registered_by)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("registration-" + revision_id, project_id, revision_id,
+             "devstudio/source/bundle.enc", "c" * 64, 1024, "a" * 64, 2048, 205,
+             "devstudio/workspace/manifests/" + revision_id + ".json", "b" * 64,
+             "archive_safety_required_paths", "owner"),
+        )
+        db.execute(
+            """INSERT INTO source_revision_access_tickets
+               (ticket_id,ticket_sha256,ticket_kind,registration_id,project_id,revision_id,target,
+                container_object_key,container_sha256,container_bytes,source_sha256,archive_bytes,
+                manifest_object_key,manifest_sha256,repository_id,owner_id,workflow_sha,
+                workflow_ref,environment,run_id,run_attempt,expires_at)
+               VALUES(?,?,'verify-download',?,?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,'2099-12-31T23:59:59.000Z')""",
+            ("ticket-" + revision_id, "d" * 63 + ("1" if target == "android-group" else "2"), "registration-" + revision_id,
+             project_id, revision_id, target, "devstudio/source/bundle.enc", "c" * 64,
+             1024, "a" * 64, 2048, "devstudio/workspace/manifests/" + revision_id + ".json",
+             "b" * 64, "1488826638", "352497178", "e" * 40,
+             "100000000001" if target == "android-group" else "100000000002"),
+        )
+        rejected(
+            db,
+            """INSERT INTO source_revision_access_tickets
+               (ticket_id,ticket_sha256,ticket_kind,registration_id,project_id,revision_id,target,
+                container_object_key,container_sha256,container_bytes,source_sha256,archive_bytes,
+                manifest_object_key,manifest_sha256,repository_id,owner_id,workflow_sha,
+                workflow_ref,environment,run_id,run_attempt,expires_at)
+               VALUES(?,?,'verify-download',?,?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,'2099-12-31T23:59:59.000Z')""",
+            ("bad-ticket-" + revision_id, "f" * 64, "registration-" + revision_id,
+             project_id, revision_id, target, "devstudio/source/other.enc", "c" * 64,
+             1024, "a" * 64, 2048, "devstudio/workspace/manifests/" + revision_id + ".json",
+             "b" * 64, "1488826638", "352497178", "e" * 40,
+             "100000000003" if target == "android-group" else "100000000004"),
+            "B2 ticket with a mismatched encrypted container object key",
+        )
+        db.execute(
+            "UPDATE source_revision_access_tickets SET consumed_at='2026-12-19T00:00:00.000Z' WHERE ticket_id=?",
+            ("ticket-" + revision_id,),
+        )
+        rejected(
+            db,
+            "UPDATE source_revision_access_tickets SET consumed_at='2026-12-19T00:01:00.000Z' WHERE ticket_id=?",
+            ("ticket-" + revision_id,),
+            "B2 verification ticket replay",
+        )
+        rejected(
+            db,
+            "UPDATE source_revision_access_tickets SET workflow_ref='refs/heads/other' WHERE ticket_id=?",
+            ("ticket-" + revision_id,),
+            "B2 ticket workflow identity mutation",
+        )
+        rejected(
+            db,
+            "DELETE FROM source_revision_access_tickets WHERE ticket_id=?",
+            ("ticket-" + revision_id,),
+            "B2 ticket audit deletion",
+        )
+    assert db.execute(
+        "SELECT COUNT(*) FROM audit_events WHERE action='source.b2_revision_ticket.issued'"
+    ).fetchone()[0] == 2
+    assert db.execute(
+        "SELECT COUNT(*) FROM audit_events WHERE action='source.b2_revision_ticket.consumed'"
+    ).fetchone()[0] == 2
+
     # An approved immutable patch creates a separate delta revision, never a build attestation.
     db.execute(
         """INSERT INTO code_change_requests
@@ -362,6 +449,8 @@ def main():
     print("PASS: immutable revisions/jobs and legal job transitions")
     print("PASS: fixed Website and Android Group build target allow-list")
     print("PASS: project-scoped append-only audit events")
+    print("PASS: B2-native runner tickets bind exact container/archive/manifest/project/workflow identity")
+    print("PASS: B2-native tickets reject mismatches, identity mutation, deletion, and replay")
     print("DEVSTUDIO_D1_MIGRATION_ACCEPTANCE=PASS")
 
 

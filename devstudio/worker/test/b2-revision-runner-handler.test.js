@@ -122,7 +122,7 @@ test("ticket endpoint binds a B2 revision to the authenticated workflow run", as
 test("source bundle endpoint rejects a ticket from a different OIDC run", async () => {
   const db = dbWith({
     first: async sql => sql.includes("FROM source_revision_access_tickets") ? ({
-      ticket_id: "ticket-1", project_id: "project-asettrack-website",
+      ticket_id: "11111111-1111-4111-8111-111111111111", project_id: "project-asettrack-website",
       revision_id: "b2-revision-website", target: "website",
       container_object_key: "devstudio/source/bundle.enc", container_sha256: "c".repeat(64),
       container_bytes: 1024, source_sha256: "a".repeat(64), archive_bytes: 2048,

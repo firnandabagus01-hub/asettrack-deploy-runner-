@@ -68,8 +68,8 @@ jobs:
           const fail = () => { process.stderr.write("Migration failed closed; no secret material was printed.\\n"); process.exit(1); };
           const bucketId = "14e9650daea37a5dad2a021d";
           const bucketName = "palapa-devstudio-vault";
-          const objectName = "devstudio/source/CURRENT-source-bundle.enc";
-          const expectedSha256 = "c08341e11cbeadace23bc69e52919a88c9dd15cda1d1c8d3200a8cf8613fcab7";
+          const objectName = "devstudio/source/CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
+          const expectedSha256 = "0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772";
           try {
             const basic = Buffer.from(process.env.B2_KEY_ID + ":" + process.env.B2_APP_KEY).toString("base64");
             const authResponse = await fetch("https://api.backblazeb2.com/b2api/v4/b2_authorize_account", { headers: { authorization: "Basic " + basic } });
@@ -88,13 +88,13 @@ jobs:
             if (!listResponse.ok) fail();
             const listing = await listResponse.json();
             const matches = (listing.files || []).filter(f => f.fileName === objectName && f.action !== "hide");
-            if (matches.length !== 1 || !matches[0].fileId || Number(matches[0].contentLength) !== 11479816) fail();
+            if (matches.length !== 1 || !matches[0].fileId || Number(matches[0].contentLength) !== 7731064) fail();
             const url = new URL(auth.apiInfo.storageApi.downloadUrl + "/b2api/v4/b2_download_file_by_id");
             url.searchParams.set("fileId", matches[0].fileId);
             const response = await fetch(url, { headers: { authorization: auth.authorizationToken } });
             if (!response.ok) fail();
             const bundle = Buffer.from(await response.arrayBuffer());
-            if (bundle.length !== 11479816 || createHash("sha256").update(bundle).digest("hex") !== expectedSha256 ||
+            if (bundle.length !== 7731064 || createHash("sha256").update(bundle).digest("hex") !== expectedSha256 ||
                 bundle.subarray(0, 8).toString("ascii") !== "DVB2ENC1") fail();
             const derived = pbkdf2Sync(process.env.PASSPHRASE, bundle.subarray(8, 24), 300000, 64, "sha1");
             bundle.fill(0);

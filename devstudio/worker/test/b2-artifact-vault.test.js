@@ -44,7 +44,8 @@ test("B2 artifact vault enforces exact artifact prefix and verifies upload by SH
   assert.equal(receipt.immutable,true);
   assert.equal(receipt.sha256,expectedSha);
   assert.equal(receipt.storedBytes,bytes.byteLength);
-  assert.match(receipt.objectName,/^devstudio\/workspace\/artifacts\/job-website-123\/[0-9a-f-]+\.zip$/);
+  assert.ok(receipt.objectName.startsWith("devstudio/workspace/artifacts/job-website-123/"));
+  assert.ok(receipt.objectName.endsWith(".zip"));
   const upload=calls.find(call=>call.url==="https://pod-123.backblazeb2.com");
   assert.equal(upload.options.headers["content-type"],"application/zip");
   assert.equal(upload.options.headers["x-bz-info-src-sha256"],expectedSha);

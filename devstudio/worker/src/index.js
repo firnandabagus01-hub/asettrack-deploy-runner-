@@ -577,7 +577,9 @@ async function createProjectJob(request, session, env, config, slug) {
       Object.keys(body).sort().join(",") !== "environment,revision_id,target" ||
       typeof body.revision_id !== "string" || !body.revision_id ||
       body.revision_id.length > 128 ||
-      body.target !== "website" || body.environment !== "staging")
+      typeof body.target !== "string" || typeof body.environment !== "string")
+    return json({ error: "invalid_build_request" }, 400);
+  if (body.target !== "website" || body.environment !== "staging")
     return json({ error: "build_target_not_available" }, 409);
   try {
     const ip = request.headers.get("cf-connecting-ip");

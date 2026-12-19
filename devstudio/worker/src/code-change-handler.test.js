@@ -189,7 +189,9 @@ test("configured DevStudio owner may review their own submitted patch with an au
   assert.equal(response.status, 200);
   assert.equal((await response.json()).change.status, "rejected");
   assert.equal(updates.length, 1);
-  assert.equal(updates[0][5], 1);
+  assert.equal(updates[0][1], "__devstudio_configured_owner__");
+  assert.equal(updates[0][2], "owner-uid");
+  assert.equal(updates[0][6], 1);
 });
 
 test("configured owner can review own patch when project membership is operator", async () => {
@@ -217,7 +219,9 @@ test("configured owner can review own patch when project membership is operator"
   assert.equal(response.status, 200);
   assert.equal((await response.json()).change.status, "rejected");
   assert.equal(updates.length, 1);
-  assert.equal(updates[0][5], 1);
+  assert.equal(updates[0][1], "__devstudio_configured_owner__");
+  assert.equal(updates[0][2], "owner-uid");
+  assert.equal(updates[0][6], 1);
 });
 
 test("non-owner admin cannot self-review a submitted patch", async () => {

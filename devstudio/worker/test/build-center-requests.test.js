@@ -50,7 +50,14 @@ test("Build Center creates a queued job only for a member, fixed target and non-
     prepare(sql) {
       calls.push({ sql, values: [] });
       const call = calls[calls.length - 1];
-      return { bind(...values) { call.values = values; return { sql, values }; } };
+      return { bind(...values) {
+        call.values = values;
+        return { sql, values, async first() {
+          if (sql.includes("FROM projects p") && sql.includes("source_intake_claims"))
+            return { claim_id: "claim-immutable-01" };
+          return null;
+        } };
+      } };
     },
     async batch(statements) {
       assert.equal(statements.length, 2);
@@ -65,15 +72,48 @@ test("Build Center creates a queued job only for a member, fixed target and non-
   assert.equal(result.job.revision_id, body.revision_id);
   assert.equal(result.job.target, "website");
   assert.equal(result.job.environment, "staging");
-  assert.equal(result.dispatch, "disabled_pending_runner_verifier");
-  assert.match(calls[0].sql, /INNER JOIN project_memberships/);
-  assert.match(calls[0].sql, /INNER JOIN revisions/);
-  assert.match(calls[0].sql, /INNER JOIN revision_verifications v/);
-  assert.match(calls[0].sql, /v\.source_sha256 = r\.source_sha256 AND v\.manifest_sha256 = r\.manifest_sha256/);
-  assert.match(calls[0].sql, /INNER JOIN environments/);
-  assert.match(calls[0].sql, /m\.role IN \('operator','admin'\)/);
-  assert.match(calls[1].sql, /build\.requested/);
-  assert.deepEqual(calls[0].values.slice(1), ["website", UID, UID, body.revision_id, "staging", "asettrack-dev"]);
+  assert.equal(result.claim_id, "claim-immutable-01");
+  assert.equal(result.dispatch, "manual_workflow_dispatch_required");
+  assert.equal(result.workflow, "devstudio-staging.yml");
+  assert.match(calls[0].sql, /INNER JOIN project_memberships m/);
+  assert.match(calls[0].sql, /m\.user_id = \? AND m\.role IN \('operator','admin'\)/);
+  assert.match(calls[0].sql, /INNER JOIN source_intake_claims c/);
+  assert.match(calls[0].sql, /c\.storage_status IN \('stored','accounted'\)/);
+  assert.match(calls[0].sql, /c\.source_readback_verified_at IS NOT NULL/);
+  assert.match(calls[0].sql, /c\.manifest_readback_verified_at IS NOT NULL/);
+  assert.match(calls[0].sql, /c\.verification_id = v\.verification_id/);
+  assert.match(calls[1].sql, /INNER JOIN project_memberships/);
+  assert.match(calls[1].sql, /INNER JOIN revision_verifications v/);
+  assert.match(calls[1].sql, /INNER JOIN source_intake_claims c/);
+  assert.match(calls[1].sql, /INNER JOIN environments e ON e.project_id = p.project_id AND e.name = 'staging'/);
+  assert.match(calls[1].sql, /m\.role IN \('operator','admin'\)/);
+  assert.match(calls[2].sql, /build\.requested/);
+  assert.match(calls[2].values[2], /claim-immutable-01/);
+  assert.deepEqual(calls[0].values, [UID, body.revision_id, "asettrack-dev"]);
+  assert.equal(calls[1].values[1], UID);
+  assert.deepEqual(calls[1].values.slice(2), [UID, body.revision_id, "claim-immutable-01", "asettrack-dev"]);
+});
+
+test("Build Center fails closed when a verified B2 source claim is missing", async () => {
+  let batchCalled = false;
+  const DB = {
+    prepare(sql) { return { bind(...values) { return { sql, values, async first() { return null; } }; } }; },
+    async batch() { batchCalled = true; throw new Error("must not insert a job"); }
+  };
+  const response = await worker.fetch(request(body, { cookie: await cookie() }), enabled(DB));
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "verified_b2_source_claim_required" });
+  assert.equal(batchCalled, false);
+});
+
+test("Build Center refuses Android and Development until dedicated staging workflows exist", async () => {
+  const session = await cookie();
+  const noDb = enabled({ batch() { throw new Error("must not execute"); } });
+  for (const unavailable of [{ ...body, target: "android-group" }, { ...body, environment: "development" }]) {
+    const response = await worker.fetch(request(unavailable, { cookie: session }), noDb);
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "build_target_not_available" });
+  }
 });
 
 test("Build Center rejects viewers, missing CSRF, cross-origin and production requests", async () => {
@@ -85,21 +125,25 @@ test("Build Center rejects viewers, missing CSRF, cross-origin and production re
   const crossOrigin = await worker.fetch(request(body, { cookie: await cookie(), origin: "https://evil.example" }), noDb);
   assert.equal(crossOrigin.status, 403);
   const production = await worker.fetch(request({ ...body, environment: "production" }, { cookie: await cookie() }), noDb);
-  assert.equal(production.status, 400);
+  assert.equal(production.status, 409);
 });
 
 test("Build Center rejects arbitrary targets, extra fields, malformed JSON and overlarge requests", async () => {
   const DB = { batch() { throw new Error("must not write invalid request"); } };
   const e = enabled(DB);
   for (const invalid of [
-    { ...body, target: "arbitrary-shell" },
-    { ...body, target: "infrastructure-check" },
     { ...body, workflow: "user-supplied.yml" },
-    { ...body, environment: "production" },
     { ...body, revision_id: "" }
   ]) {
     const response = await worker.fetch(request(invalid, { cookie: await cookie() }), e);
     assert.equal(response.status, 400);
+  }
+  const unsupportedEnvironment = await worker.fetch(request({ ...body, environment: "production" }, { cookie: await cookie() }), e);
+  assert.equal(unsupportedEnvironment.status, 409);
+  for (const target of ["arbitrary-shell", "infrastructure-check"]) {
+    const response = await worker.fetch(request({ ...body, target }, { cookie: await cookie() }), e);
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "build_target_not_available" });
   }
 });
 
@@ -112,7 +156,9 @@ test("Build Center rate limits and fails closed if atomic audit/job batch fails"
   }));
   assert.equal(rateLimited.status, 429);
   const failed = await worker.fetch(request(body, { cookie: session }), enabled({
-    prepare() { return { bind() { return {}; } }; },
+    prepare(sql) { return { bind(...values) { return { sql, values, async first() {
+      return { claim_id: "claim-immutable-01" };
+    } }; } }; },
     async batch() { throw new Error("private database failure"); }
   }));
   assert.equal(failed.status, 503);

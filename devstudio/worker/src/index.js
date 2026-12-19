@@ -577,9 +577,10 @@ async function createProjectJob(request, session, env, config, slug) {
       Object.keys(body).sort().join(",") !== "environment,revision_id,target" ||
       typeof body.revision_id !== "string" || !body.revision_id ||
       body.revision_id.length > 128 ||
-      !["website", "android-group"].includes(body.target) ||
-      !["development", "staging"].includes(body.environment))
+      typeof body.target !== "string" || typeof body.environment !== "string")
     return json({ error: "invalid_build_request" }, 400);
+  if (body.target !== "website" || body.environment !== "staging")
+    return json({ error: "build_target_not_available" }, 409);
   try {
     const ip = request.headers.get("cf-connecting-ip");
     if (!ip || ip.length > 64) return unavailable();
@@ -592,32 +593,62 @@ async function createProjectJob(request, session, env, config, slug) {
         return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
       return unavailable();
     }
+    const claim = await env.DB.prepare(
+      `SELECT c.claim_id
+       FROM projects p
+       INNER JOIN project_memberships m
+         ON m.project_id = p.project_id AND m.user_id = ? AND m.role IN ('operator','admin')
+       INNER JOIN revisions r ON r.project_id = p.project_id AND r.revision_id = ?
+       INNER JOIN revision_verifications v
+         ON v.project_id = r.project_id AND v.revision_id = r.revision_id
+        AND v.source_sha256 = r.source_sha256 AND v.manifest_sha256 = r.manifest_sha256
+       INNER JOIN source_intake_claims c
+         ON c.project_id = r.project_id AND c.revision_id = r.revision_id
+        AND c.target = 'website' AND c.source_sha256 = r.source_sha256
+        AND c.manifest_sha256 = r.manifest_sha256
+        AND c.storage_status IN ('stored','accounted')
+        AND c.source_readback_verified_at IS NOT NULL
+        AND c.manifest_readback_verified_at IS NOT NULL
+        AND c.verification_id = v.verification_id
+       WHERE p.slug = ? AND p.status = 'active' LIMIT 1`
+    ).bind(session.uid, body.revision_id, slug).first();
+    if (!claim?.claim_id) return json({ error: "verified_b2_source_claim_required" }, 409);
+
     const jobId = crypto.randomUUID();
     const insertJob = env.DB.prepare(
       `INSERT INTO jobs (job_id, project_id, revision_id, environment_id, target, status, requested_by)
-       SELECT ?, p.project_id, r.revision_id, e.environment_id, ?, 'queued', ?
+       SELECT ?, p.project_id, r.revision_id, e.environment_id, 'website', 'queued', ?
        FROM projects p
        INNER JOIN project_memberships m ON m.project_id = p.project_id AND m.user_id = ?
        INNER JOIN revisions r ON r.project_id = p.project_id AND r.revision_id = ?
        INNER JOIN revision_verifications v
          ON v.project_id = r.project_id AND v.revision_id = r.revision_id
         AND v.source_sha256 = r.source_sha256 AND v.manifest_sha256 = r.manifest_sha256
-       INNER JOIN environments e ON e.project_id = p.project_id AND e.name = ?
+       INNER JOIN source_intake_claims c
+         ON c.project_id = r.project_id AND c.revision_id = r.revision_id
+        AND c.claim_id = ? AND c.target = 'website'
+        AND c.source_sha256 = r.source_sha256 AND c.manifest_sha256 = r.manifest_sha256
+        AND c.storage_status IN ('stored','accounted')
+        AND c.source_readback_verified_at IS NOT NULL
+        AND c.manifest_readback_verified_at IS NOT NULL
+        AND c.verification_id = v.verification_id
+       INNER JOIN environments e ON e.project_id = p.project_id AND e.name = 'staging'
        WHERE p.slug = ? AND p.status = 'active' AND m.role IN ('operator','admin')`
-    ).bind(jobId, body.target, session.uid, session.uid, body.revision_id, body.environment, slug);
+    ).bind(jobId, session.uid, session.uid, body.revision_id, claim.claim_id, slug);
     const audit = env.DB.prepare(
       `INSERT INTO audit_events (event_id, project_id, actor_id, action, resource_type, resource_id, details_json)
        SELECT ?, j.project_id, ?, 'build.requested', 'job', j.job_id, ?
        FROM jobs j WHERE j.job_id = ? AND j.requested_by = ?`
     ).bind(crypto.randomUUID(), session.uid,
-      JSON.stringify({ target: body.target, environment: body.environment, revision_id: body.revision_id }),
+      JSON.stringify({ target: "website", environment: "staging", revision_id: body.revision_id, claim_id: claim.claim_id }),
       jobId, session.uid);
     const results = await env.DB.batch([insertJob, audit]);
     const inserted = Number(results?.[0]?.meta?.changes ?? 0);
     const audited = Number(results?.[1]?.meta?.changes ?? 0);
     if (inserted !== 1 || audited !== 1) return json({ error: "project_revision_not_found" }, 404);
-    return json({ job: { job_id: jobId, revision_id: body.revision_id, target: body.target,
-      environment: body.environment, status: "queued" }, dispatch: "disabled_pending_runner_verifier" }, 202);
+    return json({ job: { job_id: jobId, revision_id: body.revision_id, target: "website",
+      environment: "staging", status: "queued" }, claim_id: claim.claim_id,
+      dispatch: "manual_workflow_dispatch_required", workflow: "devstudio-staging.yml" }, 202);
   } catch {
     return unavailable();
   }

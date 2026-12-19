@@ -18,14 +18,17 @@ async function sessionCookie() {
   return "devstudio_session=" + body + "." + Buffer.from(signature).toString("base64url");
 }
 
-function makeDb(changes = [1, 1]) {
+function makeDb(changes = [1, 1], claimId = "claim-verified-001") {
   const statements = [];
   return {
     statements,
     prepare(sql) {
       const item = { sql, values: [] };
       statements.push(item);
-      return { bind(...values) { item.values = values; return item; } };
+      return { bind(...values) {
+        item.values = values;
+        return { ...item, async first() { return claimId ? { claim_id: claimId } : null; } };
+      } };
     },
     async batch(items) {
       assert.equal(items.length, 2, "job creation and audit insertion must be atomic");
@@ -63,49 +66,62 @@ async function submit(environment, db, overrides = {}, target = "website") {
   return worker.fetch(request, env);
 }
 
-test("Development and Staging accept only verified revisions and remain queued without dispatch", async () => {
-  for (const target of ["website", "android-group"]) {
-   for (const environment of ["development", "staging"]) {
+test("Website Staging queues only a revision with a matching verified B2 source claim", async () => {
+  const db = makeDb();
+  const response = await submit("staging", db, {}, "website");
+  assert.equal(response.status, 202);
+  const result = await response.json();
+  assert.equal(result.job.environment, "staging");
+  assert.equal(result.job.target, "website");
+  assert.equal(result.job.status, "queued");
+  assert.equal(result.claim_id, "claim-verified-001");
+  assert.equal(result.dispatch, "manual_workflow_dispatch_required");
+  assert.match(db.statements[0].sql, /INNER JOIN project_memberships m/);
+  assert.match(db.statements[0].sql, /INNER JOIN revision_verifications v/);
+  assert.match(db.statements[0].sql, /INNER JOIN source_intake_claims c/);
+  assert.match(db.statements[0].sql, /c.source_readback_verified_at IS NOT NULL/);
+  assert.match(db.statements[0].sql, /c.manifest_readback_verified_at IS NOT NULL/);
+  assert.match(db.statements[0].sql, /c.verification_id = v.verification_id/);
+  assert.match(db.statements[1].sql, /INNER JOIN source_intake_claims c/);
+  assert.match(db.statements[2].sql, /build.requested/);
+  assert.deepEqual(db.statements[0].values, [UID, "revision-verified-001", "asettrack-dev"]);
+  assert.deepEqual(db.statements[1].values.slice(2), [UID, "revision-verified-001", "claim-verified-001", "asettrack-dev"]);
+});
+
+test("Android Group and Development remain locked until their dedicated workflows are accepted", async () => {
+  for (const [target, environment] of [["android-group", "staging"], ["website", "development"]]) {
     const db = makeDb();
     const response = await submit(environment, db, {}, target);
-    assert.equal(response.status, 202, environment);
-    const result = await response.json();
-    assert.equal(result.job.environment, environment);
-    assert.equal(result.job.status, "queued");
-    assert.equal(result.dispatch, "disabled_pending_runner_verifier");
-    assert.match(db.statements[0].sql, /INNER JOIN revision_verifications v/);
-    assert.match(db.statements[0].sql, /v.source_sha256 = r.source_sha256 AND v.manifest_sha256 = r.manifest_sha256/);
-    assert.match(db.statements[1].sql, /build.requested/);
-    assert.deepEqual(db.statements[0].values.slice(1), [
-      target, UID, UID, "revision-verified-001", environment, "asettrack-dev"
-    ]);
-   }
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "build_target_not_available" });
+    assert.deepEqual(db.statements, []);
   }
 });
 
 test("Production is rejected before any database write or dispatch", async () => {
   const db = makeDb();
   const response = await submit("production", db);
-  assert.equal(response.status, 400);
+  assert.equal(response.status, 409);
   assert.deepEqual(db.statements, []);
-  assert.deepEqual(await response.json(), { error: "invalid_build_request" });
+  assert.deepEqual(await response.json(), { error: "build_target_not_available" });
 });
 
-test("A revision without a matching immutable attestation cannot create a job", async () => {
-  const db = makeDb([0, 0]);
+test("A revision without a matching immutable attestation and B2 claim cannot create a job", async () => {
+  const db = makeDb([1, 1], null);
   const response = await submit("staging", db);
-  assert.equal(response.status, 404);
-  assert.deepEqual(await response.json(), { error: "project_revision_not_found" });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "verified_b2_source_claim_required" });
+  assert.equal(db.statements.length, 1);
   assert.match(db.statements[0].sql, /INNER JOIN revision_verifications v/);
-  assert.match(db.statements[0].sql, /v.source_sha256 = r.source_sha256 AND v.manifest_sha256 = r.manifest_sha256/);
+  assert.match(db.statements[0].sql, /INNER JOIN source_intake_claims c/);
 });
 
 test("Missing API flag, D1, or rate limiter fails closed", async () => {
   const db = makeDb();
-  const response = await submit("development", db, { DEVSTUDIO_API_ENABLED: "false" });
+  const response = await submit("staging", db, { DEVSTUDIO_API_ENABLED: "false" });
   assert.equal(response.status, 503);
   assert.deepEqual(db.statements, []);
-  const noLimiter = await submit("development", db, { API_RATE_LIMITER: undefined });
+  const noLimiter = await submit("staging", db, { API_RATE_LIMITER: undefined });
   assert.equal(noLimiter.status, 503);
   assert.deepEqual(db.statements, []);
 });

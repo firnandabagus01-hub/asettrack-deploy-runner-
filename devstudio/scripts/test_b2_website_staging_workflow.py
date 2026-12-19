@@ -7,7 +7,7 @@ import sys
 path=Path(".github/workflows/devstudio-b2-website-staging.yml")
 text=path.read_text(encoding="utf-8")
 trigger=text.split("permissions:",1)[0]
-if not re.search(r"(?m)^  workflow_dispatch:\\s*$",trigger):
+if not re.search(r"(?m)^  workflow_dispatch:\s*$",trigger):
     raise SystemExit("FAIL: B2 Website staging must be manual-only")
 for forbidden in ("push:","pull_request:","schedule:","release:","workflow_run:"):
     if forbidden in trigger:
@@ -60,8 +60,8 @@ for label,pattern in {
     "dependency cache":r"actions/cache",
     "Docker socket mount":r"/var/run/docker.sock",
     "automatic deploy":r"wrangler deploy|cloudflare deploy",
-    "secrets passed into project build":r"(?i)secrets\\.",
-    "host-network project build":r"docker run[^\\n]*--network=(?:bridge|host)",
+    "secrets passed into project build":r"(?i)secrets\.",
+    "host-network project build":r"docker run[^\n]*--network=(?:bridge|host)",
 }.items():
     if re.search(pattern,text):
         raise SystemExit("FAIL: forbidden "+label+" detected")

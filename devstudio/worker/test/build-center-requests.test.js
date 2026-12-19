@@ -125,7 +125,7 @@ test("Build Center rejects viewers, missing CSRF, cross-origin and production re
   const crossOrigin = await worker.fetch(request(body, { cookie: await cookie(), origin: "https://evil.example" }), noDb);
   assert.equal(crossOrigin.status, 403);
   const production = await worker.fetch(request({ ...body, environment: "production" }, { cookie: await cookie() }), noDb);
-  assert.equal(production.status, 400);
+  assert.equal(production.status, 409);
 });
 
 test("Build Center rejects arbitrary targets, extra fields, malformed JSON and overlarge requests", async () => {
@@ -133,12 +133,13 @@ test("Build Center rejects arbitrary targets, extra fields, malformed JSON and o
   const e = enabled(DB);
   for (const invalid of [
     { ...body, workflow: "user-supplied.yml" },
-    { ...body, environment: "production" },
     { ...body, revision_id: "" }
   ]) {
     const response = await worker.fetch(request(invalid, { cookie: await cookie() }), e);
     assert.equal(response.status, 400);
   }
+  const unsupportedEnvironment = await worker.fetch(request({ ...body, environment: "production" }, { cookie: await cookie() }), e);
+  assert.equal(unsupportedEnvironment.status, 409);
   for (const target of ["arbitrary-shell", "infrastructure-check"]) {
     const response = await worker.fetch(request({ ...body, target }, { cookie: await cookie() }), e);
     assert.equal(response.status, 409);

@@ -1,0 +1,378 @@
+import { verifyGitHubActionsOidcToken } from "./github-oidc-verifier.js";
+import { createB2SourceVaultInspector } from "./b2-source-vault-inspector.js";
+import { createB2WorkspaceVault } from "./b2-workspace-vault.js";
+import { decryptDvb2SourceBundle } from "./dvb2-source-decrypt.js";
+import { inspectSourceZip } from "./source-zip-safety.js";
+import { sha256Hex } from "./source-intake-contract.js";
+
+const TICKET_PATH = "/internal/b2-revision-runner/tickets";
+const BUNDLE_PATH = "/internal/b2-revision-runner/source-bundle";
+const MAX_CONTAINER_BYTES = 50 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES = 250 * 1024 * 1024;
+const MAX_MANIFEST_BYTES = 8 * 1024;
+const TARGETS = Object.freeze({
+  "android-group": Object.freeze({
+    slug: "asettrack-android",
+    required: [
+      "ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.properties",
+      "ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.jar",
+      "ANDROID/04_PRODUCTION_WORK/gradlew"
+    ],
+    alternatives: [
+      "ANDROID/04_PRODUCTION_WORK/app/build.gradle",
+      "ANDROID/04_PRODUCTION_WORK/app/build.gradle.kts"
+    ],
+    settings: [
+      "ANDROID/04_PRODUCTION_WORK/settings.gradle",
+      "ANDROID/04_PRODUCTION_WORK/settings.gradle.kts"
+    ]
+  }),
+  website: Object.freeze({
+    slug: "asettrack-website",
+    required: [
+      "WEBSITE/02_WORKING/package.json",
+      "WEBSITE/02_WORKING/package-lock.json",
+      "WEBSITE/02_WORKING/src/App.jsx"
+    ]
+  })
+});
+
+function json(status, payload) {
+  return new Response(JSON.stringify(payload), { status, headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store", "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer"
+  }});
+}
+function reject(reason, status = 400) { return json(status, { error: reason }); }
+function unavailable() { return reject("service_unavailable", 503); }
+function base64url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+function decodeBase64Url(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value)) return null;
+  try {
+    const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(normalized + "=");
+    const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+    return base64url(bytes) === value ? bytes : null;
+  } catch { return null; }
+}
+function bearer(request) {
+  const match = (request.headers.get("authorization") || "").match(/^Bearer ([A-Za-z0-9_-]{100,8192})$/);
+  return match ? match[1] : null;
+}
+function ticketBearer(request) {
+  const match = (request.headers.get("x-b2-revision-ticket") || "").match(/^([A-Za-z0-9_-]{43})$/);
+  return match ? match[1] : null;
+}
+function expectedOidc(env) {
+  return {
+    audience: env.DEVSTUDIO_OIDC_AUDIENCE,
+    repository: env.DEVSTUDIO_GITHUB_REPOSITORY,
+    repositoryId: env.DEVSTUDIO_GITHUB_REPOSITORY_ID,
+    ownerId: env.DEVSTUDIO_GITHUB_OWNER_ID,
+    ref: "refs/heads/main",
+    workflowRef: env.DEVSTUDIO_STAGING_WORKFLOW_REF,
+    workflowSha: env.DEVSTUDIO_STAGING_WORKFLOW_SHA,
+    environment: "staging"
+  };
+}
+function configured(env) {
+  const expected = expectedOidc(env);
+  return env.B2_REVISION_RUNNER_ENABLED === "true" &&
+    env.SOURCE_REVISION_ACCESS_TICKETS_READY === "true" &&
+    env.B2_SOURCE_DECRYPT_CHECK_ENABLED === "true" &&
+    env.DB && typeof env.DB.prepare === "function" && typeof env.DB.batch === "function" &&
+    typeof env.API_RATE_LIMITER?.limit === "function" &&
+    typeof env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID === "string" &&
+    typeof env.B2_SOURCE_INSPECTION_APPLICATION_KEY === "string" &&
+    typeof env.B2_WORKSPACE_KEY_ID === "string" &&
+    typeof env.B2_WORKSPACE_APPLICATION_KEY === "string" &&
+    typeof env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64 === "string" &&
+    typeof env.B2_SOURCE_EXPECTED_BUCKET_ID === "string" &&
+    typeof env.B2_SOURCE_EXPECTED_BUCKET_NAME === "string" &&
+    Object.values(expected).every(value => typeof value === "string" && value.length > 0);
+}
+async function authenticate(request, env, verifyOidc) {
+  const token = bearer(request);
+  if (!token) return { response: reject("unauthorized", 401) };
+  const result = await verifyOidc({ token, expected: expectedOidc(env) });
+  if (!result?.ok) return { response: reject("unauthorized", 401) };
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!ip || ip.length > 64) return { response: unavailable() };
+  const claims = result.value;
+  try {
+    const [runLimit, ipLimit] = await Promise.all([
+      env.API_RATE_LIMITER.limit({ key: "b2-revision-runner:run:" + claims.runId + ":" + claims.runAttempt }),
+      env.API_RATE_LIMITER.limit({ key: "b2-revision-runner:ip:" + ip })
+    ]);
+    if (runLimit?.success === false || ipLimit?.success === false)
+      return { response: reject("rate_limited", 429) };
+    if (!runLimit?.success || !ipLimit?.success) return { response: unavailable() };
+  } catch { return { response: unavailable() }; }
+  return { claims };
+}
+async function readBoundedJson(request, maximum) {
+  if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json"))
+    return null;
+  if (!request.body?.getReader) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maximum) { await reader.cancel(); return null; }
+      chunks.push(value);
+    }
+  } catch { return null; }
+  finally { try { reader.releaseLock(); } catch {} }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  catch { return null; }
+}
+function archiveHasTarget(entries, target) {
+  const names = new Set(entries.map(name => String(name).toLowerCase()));
+  const required = target.required.every(name => names.has(name.toLowerCase()));
+  if (target === TARGETS.website) return required;
+  return required &&
+    target.settings.some(name => names.has(name.toLowerCase())) &&
+    target.alternatives.some(name => names.has(name.toLowerCase()));
+}
+
+/**
+ * B2-native verification path. It is isolated from legacy Source Intake tickets and
+ * does not depend on DEVSTUDIO_API_ENABLED or mutate the source container.
+ */
+export async function handleB2RevisionRunnerRequest({
+  request, env, verifyOidc = verifyGitHubActionsOidcToken,
+  inspectorFactory = createB2SourceVaultInspector,
+  workspaceFactory = createB2WorkspaceVault,
+  decrypt = decryptDvb2SourceBundle,
+  inspectZip = inspectSourceZip
+}) {
+  if (!request || !env || !configured(env)) return unavailable();
+  const url = new URL(request.url);
+  if (url.search || url.hash) return reject("not_found", 404);
+
+  if (url.pathname === TICKET_PATH) {
+    if (request.method !== "POST") return reject("method_not_allowed", 405);
+    const auth = await authenticate(request, env, verifyOidc);
+    if (auth.response) return auth.response;
+    const body = await readBoundedJson(request, 2048);
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).sort().join(",") !== "revision_id,target" ||
+        typeof body.revision_id !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id) ||
+        !Object.hasOwn(TARGETS, body.target))
+      return reject("invalid_b2_revision_ticket_request");
+    const target = body.target;
+    const expectedSlug = TARGETS[target].slug;
+    const claims = auth.claims;
+    try {
+      const row = await env.DB.prepare(
+        "SELECT s.registration_id,s.project_id,s.revision_id,s.container_object_key,s.container_sha256," +
+        "s.container_bytes,s.archive_sha256,s.archive_bytes,s.manifest_object_key,s.manifest_sha256," +
+        "s.validation_level,r.source_object_key,r.source_sha256,r.manifest_object_key AS revision_manifest_key," +
+        "r.manifest_sha256 AS revision_manifest_sha,p.slug " +
+        "FROM source_vault_registrations s " +
+        "INNER JOIN revisions r ON r.project_id=s.project_id AND r.revision_id=s.revision_id " +
+        "INNER JOIN projects p ON p.project_id=s.project_id " +
+        "WHERE s.revision_id=? AND p.slug=? AND p.status='active' " +
+        "AND s.validation_level='archive_safety_required_paths' " +
+        "AND r.source_object_key=s.container_object_key AND r.source_sha256=s.archive_sha256 " +
+        "AND r.manifest_object_key=s.manifest_object_key AND r.manifest_sha256=s.manifest_sha256 " +
+        "AND NOT EXISTS (SELECT 1 FROM revision_verifications v WHERE v.project_id=s.project_id AND v.revision_id=s.revision_id)"
+      ).bind(body.revision_id, expectedSlug).first();
+      if (!row) return reject("registered_unverified_b2_revision_not_found", 404);
+      const ticket = base64url(crypto.getRandomValues(new Uint8Array(32)));
+      const ticketHash = await sha256Hex(new TextEncoder().encode(ticket));
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      const result = await env.DB.prepare(
+        "INSERT INTO source_revision_access_tickets " +
+        "(ticket_id,ticket_sha256,ticket_kind,registration_id,project_id,revision_id,target," +
+        "container_object_key,container_sha256,container_bytes,source_sha256,archive_bytes," +
+        "manifest_object_key,manifest_sha256,repository_id,owner_id,workflow_sha,workflow_ref," +
+        "environment,run_id,run_attempt,expires_at) " +
+        "VALUES(?,?,'verify-download',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+      ).bind(
+        crypto.randomUUID(), ticketHash, row.registration_id, row.project_id, row.revision_id,
+        target, row.container_object_key, row.container_sha256, row.container_bytes,
+        row.archive_sha256, row.archive_bytes, row.manifest_object_key, row.manifest_sha256,
+        claims.repositoryId, claims.ownerId, claims.workflowSha, claims.workflowRef,
+        claims.environment, claims.runId, Number(claims.runAttempt), expiresAt
+      ).run();
+      if (result?.success === false || Number(result?.meta?.changes) !== 1)
+        return reject("b2_revision_ticket_issue_rejected", 409);
+      return json(201, {
+        ticket, ticket_kind: "verify-download", revision_id: row.revision_id,
+        target, source_sha256: row.archive_sha256, manifest_sha256: row.manifest_sha256,
+        expires_at: expiresAt
+      });
+    } catch (error) {
+      const reason = /^[A-Za-z0-9_]+$/.test(error?.message || "") ? error.message : "b2_revision_ticket_issue_failed";
+      return reject(reason, 503);
+    }
+  }
+
+  if (url.pathname === BUNDLE_PATH) {
+    if (request.method !== "GET") return reject("method_not_allowed", 405);
+    const auth = await authenticate(request, env, verifyOidc);
+    if (auth.response) return auth.response;
+    const ticket = ticketBearer(request);
+    if (!ticket) return reject("unauthorized", 401);
+    const ticketHash = await sha256Hex(new TextEncoder().encode(ticket));
+    let container = null, archive = null, manifest = null;
+    try {
+      const claims = auth.claims;
+      const row = await env.DB.prepare(
+        "SELECT t.ticket_id,t.project_id,t.revision_id,t.target,t.container_object_key,t.container_sha256," +
+        "t.container_bytes,t.source_sha256,t.archive_bytes,t.manifest_object_key,t.manifest_sha256," +
+        "t.repository_id,t.owner_id,t.workflow_sha,t.workflow_ref,t.environment,t.run_id,t.run_attempt," +
+        "t.expires_at,s.validation_level,p.slug " +
+        "FROM source_revision_access_tickets t " +
+        "INNER JOIN source_vault_registrations s ON s.registration_id=t.registration_id " +
+        "INNER JOIN projects p ON p.project_id=t.project_id " +
+        "WHERE t.ticket_sha256=? AND t.ticket_kind='verify-download' AND t.consumed_at IS NULL " +
+        "AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(ticketHash).first();
+      if (!row) return reject("b2_revision_ticket_not_found_or_expired", 404);
+      if (row.repository_id !== claims.repositoryId || row.owner_id !== claims.ownerId ||
+          row.workflow_sha !== claims.workflowSha || row.workflow_ref !== claims.workflowRef ||
+          row.environment !== claims.environment || row.run_id !== claims.runId ||
+          Number(row.run_attempt) !== Number(claims.runAttempt))
+        return reject("b2_revision_ticket_workflow_identity_mismatch", 403);
+      if (row.validation_level !== "archive_safety_required_paths" ||
+          TARGETS[row.target]?.slug !== row.slug)
+        return reject("b2_revision_registration_identity_mismatch", 409);
+
+      const inspector = await inspectorFactory({
+        applicationKeyId: env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID,
+        applicationKey: env.B2_SOURCE_INSPECTION_APPLICATION_KEY,
+        expectedBucketId: env.B2_SOURCE_EXPECTED_BUCKET_ID,
+        expectedBucketName: env.B2_SOURCE_EXPECTED_BUCKET_NAME
+      });
+      const workspace = await workspaceFactory({
+        applicationKeyId: env.B2_WORKSPACE_KEY_ID,
+        applicationKey: env.B2_WORKSPACE_APPLICATION_KEY,
+        expectedBucketId: env.B2_SOURCE_EXPECTED_BUCKET_ID,
+        expectedBucketName: env.B2_SOURCE_EXPECTED_BUCKET_NAME
+      });
+      [container, manifest] = await Promise.all([
+        inspector.readImmutable({
+          objectName: row.container_object_key, expectedSha256: row.container_sha256,
+          maximumBytes: MAX_CONTAINER_BYTES
+        }),
+        workspace.readImmutable({
+          objectName: row.manifest_object_key, expectedSha256: row.manifest_sha256,
+          maximumBytes: MAX_MANIFEST_BYTES
+        })
+      ]);
+      if (container?.readbackVerified !== true || container.storedBytes !== row.container_bytes ||
+          manifest?.readbackVerified !== true || manifest.bytes.byteLength < 2)
+        return unavailable();
+
+      archive = await decrypt({
+        containerBytes: container.bytes,
+        derivedKeyBase64: env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64,
+        maximumContainerBytes: MAX_CONTAINER_BYTES,
+        maximumPlaintextBytes: MAX_ARCHIVE_BYTES
+      });
+      if (!(archive instanceof Uint8Array) || archive.byteLength !== row.archive_bytes ||
+          await sha256Hex(archive) !== row.source_sha256)
+        return reject("b2_revision_archive_sha256_mismatch", 422);
+      const inspection = inspectZip(archive);
+      if (!inspection?.ok || !Array.isArray(inspection.value?.entries) ||
+          !archiveHasTarget(inspection.value.entries, TARGETS[row.target]))
+        return reject("b2_revision_archive_safety_or_target_rejected", 422);
+
+      let manifestValue;
+      try { manifestValue = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(manifest.bytes)); }
+      catch { return reject("b2_revision_manifest_invalid", 422); }
+      const expectedManifest = {
+        archive_size: row.archive_bytes,
+        manifest_version: 1,
+        project_slug: row.slug,
+        revision_id: row.revision_id,
+        source_sha256: row.source_sha256,
+        target: row.target
+      };
+      if (!manifestValue || typeof manifestValue !== "object" || Array.isArray(manifestValue) ||
+          Object.keys(manifestValue).sort().join(",") !== Object.keys(expectedManifest).sort().join(",") ||
+          Object.entries(expectedManifest).some(([key, value]) => manifestValue[key] !== value))
+        return reject("b2_revision_manifest_identity_mismatch", 422);
+
+      const verifiedAt = new Date().toISOString();
+      const verificationId = crypto.randomUUID();
+      const verifier = "github-actions:" + claims.repositoryId + ":" + claims.runId + ":" + claims.runAttempt;
+      const report = {
+        archive_bytes: row.archive_bytes, archive_entries: inspection.value.entryCount,
+        container_sha256: row.container_sha256, manifest_sha256: row.manifest_sha256,
+        revision_id: row.revision_id, source_sha256: row.source_sha256,
+        target: row.target, verifier: "palapa-b2-native-worker", verifier_version: "1.0.0"
+      };
+      const reportSha = await sha256Hex(new TextEncoder().encode(JSON.stringify(report)));
+      const results = await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE source_revision_access_tickets SET consumed_at=? " +
+          "WHERE ticket_id=? AND consumed_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+        ).bind(verifiedAt, row.ticket_id),
+        env.DB.prepare(
+          "INSERT INTO revision_verifications " +
+          "(verification_id,project_id,revision_id,source_sha256,manifest_sha256,report_sha256," +
+          "verifier_version,verified_by,verified_at) VALUES(?,?,?,?,?,?,?,?,?)"
+        ).bind(verificationId, row.project_id, row.revision_id, row.source_sha256,
+          row.manifest_sha256, reportSha, "1.0.0", verifier, verifiedAt),
+        env.DB.prepare(
+          "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) " +
+          "VALUES(?,?,?,?,?,?,?)"
+        ).bind("b2-revision-verified:" + verificationId, verifier, "source.b2_revision.verified",
+          "revision", row.revision_id, row.project_id, JSON.stringify({
+            target: row.target, container_sha256: row.container_sha256,
+            source_sha256: row.source_sha256, manifest_sha256: row.manifest_sha256,
+            report_sha256: reportSha, verifier_version: "1.0.0", run_id: claims.runId,
+            run_attempt: Number(claims.runAttempt)
+          }))
+      ]);
+      if (!Array.isArray(results) || results.length !== 3 ||
+          results.some(result => result?.success === false) ||
+          Number(results[0]?.meta?.changes) !== 1 ||
+          Number(results[1]?.meta?.changes) !== 1 ||
+          Number(results[2]?.meta?.changes) !== 1)
+        return reject("b2_revision_attestation_write_rejected", 409);
+
+      const headers = new Headers({
+        "content-type": "application/zip",
+        "content-length": String(archive.byteLength),
+        "content-disposition": 'attachment; filename="' + row.target + "-source.zip" + '"',
+        "x-source-sha256": row.source_sha256,
+        "x-manifest-sha256": row.manifest_sha256,
+        "x-b2-container-sha256": row.container_sha256,
+        "x-b2-verification-id": verificationId,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer"
+      });
+      const responseBytes = archive;
+      archive = null;
+      return new Response(responseBytes, { status: 200, headers });
+    } catch (error) {
+      const reason = /^[A-Za-z0-9_]+$/.test(error?.message || "") ? error.message : "b2_revision_delivery_failed";
+      console.error("[DevStudio B2 revision runner]", JSON.stringify({ errorCode: reason }));
+      return reject(reason, 503);
+    } finally {
+      container?.bytes?.fill(0);
+      manifest?.bytes?.fill(0);
+      archive?.fill(0);
+    }
+  }
+
+  return reject("not_found", 404);
+}

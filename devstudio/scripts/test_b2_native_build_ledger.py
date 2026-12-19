@@ -136,7 +136,7 @@ db.execute(
        (artifact_id,job_id,project_id,revision_id,target,object_key,sha256,manifest_sha256,
         byte_length,content_type,file_name,run_id,run_attempt,readback_verified_at)
        VALUES('artifact-website','job-website','project-website','revision-website','website',
-        'devstudio/artifacts/website/job-website.zip',?,?,4096,'application/zip',
+        'devstudio/workspace/artifacts/website/job-website.zip',?,?,4096,'application/zip',
         'website-staging.zip','100000000001',1,?)""",
     (REPORT, MANIFEST, NOW),
 )
@@ -144,7 +144,7 @@ job = db.execute(
     "SELECT status,artifact_object_key,artifact_sha256 FROM jobs WHERE job_id='job-website'"
 ).fetchone()
 assert job == (
-    "succeeded", "devstudio/artifacts/website/job-website.zip", REPORT
+    "succeeded", "devstudio/workspace/artifacts/website/job-website.zip", REPORT
 ), job
 rejected(
     db,
@@ -152,7 +152,7 @@ rejected(
        (artifact_id,job_id,project_id,revision_id,target,object_key,sha256,manifest_sha256,
         byte_length,content_type,file_name,run_id,run_attempt,readback_verified_at)
        VALUES('artifact-duplicate','job-website','project-website','revision-website','website',
-        'devstudio/artifacts/website/other.zip',?,?,4096,'application/zip',
+        'devstudio/workspace/artifacts/website/other.zip',?,?,4096,'application/zip',
         'other.zip','100000000001',1,?)""",
     ("2" * 64, MANIFEST, NOW),
     "second artifact for completed job",

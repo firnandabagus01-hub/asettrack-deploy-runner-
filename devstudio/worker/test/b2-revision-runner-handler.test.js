@@ -525,10 +525,14 @@ test("result ticket endpoint rejects unsupported ticket kind", async () => {
 
 test("scheduled B2 Website runner polls only a verified queued staging job", async () => {
   let expectedEvents=[];
+  let querySql="";
   const db=dbWith({
-    first:async sql=>sql.includes("FROM jobs j")?({
-      job_id:"job-website-queue-01",revision_id:"b2-revision-website",target:"website"
-    }):null
+    first:async sql=>{
+      querySql=sql;
+      return sql.includes("FROM jobs j")?{
+        job_id:"job-website-queue-01",revision_id:"b2-revision-website",target:"website"
+      }:null;
+    }
   });
   const scheduleVerifier=async({token,expected})=>{
     expectedEvents=expected.eventNames;
@@ -545,9 +549,9 @@ test("scheduled B2 Website runner polls only a verified queued staging job", asy
     job_id:"job-website-queue-01",revision_id:"b2-revision-website",target:"website"
   });
   assert.deepEqual(expectedEvents,["workflow_dispatch","schedule"]);
-  assert.match(db.statements[0].sql,/j.status='queued'/);
-  assert.match(db.statements[0].sql,/source_vault_registrations/);
-  assert.match(db.statements[0].sql,/revision_verifications/);
+  assert.match(querySql,/j.status='queued'/);
+  assert.match(querySql,/source_vault_registrations/);
+  assert.match(querySql,/revision_verifications/);
 });
 
 test("scheduled B2 Website runner returns no content when no eligible job is queued", async () => {

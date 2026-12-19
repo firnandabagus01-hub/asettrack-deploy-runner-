@@ -20,6 +20,8 @@ const env = {
   B2_SOURCE_BUNDLE_DERIVED_KEY_B64: "x".repeat(88),
   B2_SOURCE_EXPECTED_BUCKET_ID: "14e9650daea37a5dad2a021d",
   B2_SOURCE_EXPECTED_BUCKET_NAME: "palapa-devstudio-vault",
+  // The handler checks D1 bindings before reaching the injected OIDC verifier.
+  DB: { prepare() {}, batch() {} },
   API_RATE_LIMITER: { limit: async () => ({ success: true }) }
 };
 

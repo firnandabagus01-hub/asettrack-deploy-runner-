@@ -48,7 +48,7 @@ export async function handleApprovedPatchApply({
   const match = url.pathname.match(/^\/api\/v1\/projects\/([a-z0-9][a-z0-9-]{0,62})\/code-changes\/([A-Za-z0-9_-]{8,100})\/apply$/);
   if (!match || url.search || url.hash) return json(404, { error: "not_found" });
   if (request.method !== "POST") return json(405, { error: "method_not_allowed", allow: "POST" });
-  if (session.role !== "admin") return json(403, { error: "forbidden" });
+  if (!["admin", "operator", "reviewer"].includes(session.role)) return json(403, { error: "forbidden" });
   if (request.headers.get("origin") !== env.APP_ORIGIN ||
       request.headers.get("x-csrf-token") !== session.csrf) return json(403, { error: "forbidden" });
   if (env.DEVSTUDIO_API_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER ||
@@ -73,7 +73,7 @@ export async function handleApprovedPatchApply({
       "SELECT c.change_id,c.project_id,c.base_revision_id,c.patch_object_key,c.patch_sha256,c.status,p.slug " +
       "FROM code_change_requests c INNER JOIN projects p ON p.project_id=c.project_id " +
       "INNER JOIN project_memberships m ON m.project_id=p.project_id " +
-      "WHERE c.change_id=? AND p.slug=? AND p.status='active' AND m.user_id=? AND m.role='admin' " +
+      "WHERE c.change_id=? AND p.slug=? AND p.status='active' AND m.user_id=? AND m.role IN ('admin','reviewer') " +
       "AND c.status='approved' LIMIT 1"
     ).bind(match[2], match[1], session.uid).first();
     if (!change) return json(404, { error: "approved_change_not_found" });

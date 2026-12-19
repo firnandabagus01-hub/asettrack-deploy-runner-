@@ -6,7 +6,7 @@ import sqlite3
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "schema"
 FUTURE = "2099-12-31T23:59:59.000Z"
-NOW = "2026-12-20T00:00:00.000Z"
+NOW = "2026-12-19T18:00:00.000Z"
 SOURCE = "a" * 64
 MANIFEST = "b" * 64
 CONTAINER = "c" * 64

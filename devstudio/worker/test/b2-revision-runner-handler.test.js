@@ -308,7 +308,7 @@ test("Android verification report accepts and audits the independently sourced G
     return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
   })();
   const encoded = btoa(String.fromCharCode(...reportBytes))
-    .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+    .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
   const db = dbWith({
     first: async sql => sql.includes("FROM source_revision_access_tickets") ? ({
       ticket_id: "11111111-1111-4111-8111-111111111111",
@@ -361,7 +361,7 @@ test("Android verification report rejects a missing or untrusted external checks
     const digest = await crypto.subtle.digest("SHA-256", bytes);
     const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
     const encoded = btoa(String.fromCharCode(...bytes))
-      .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+      .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
     const response = await handleB2RevisionRunnerRequest({
       request: request("/internal/b2-revision-runner/verification-report", {
         body: { ticket_id: "11111111-1111-4111-8111-111111111111",

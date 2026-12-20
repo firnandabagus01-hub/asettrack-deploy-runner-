@@ -22,16 +22,16 @@ def rejected(db, sql, params=(), label="operation"):
     raise AssertionError(f"Database accepted forbidden {label}")
 
 
-def add_ticket(db, ticket_id, kind, run_id="100000000001", digest=None, job_id="job-website"):
+def add_ticket(db, ticket_id, kind, run_id="100000000001", digest=None, job_id="job-website", expires_at=FUTURE, created_at=None):
     db.execute(
         """INSERT INTO b2_revision_build_tickets
            (ticket_id,ticket_sha256,ticket_kind,project_id,revision_id,job_id,target,
             source_sha256,manifest_sha256,repository_id,owner_id,workflow_sha,workflow_ref,
-            environment,run_id,run_attempt,expires_at)
+            environment,run_id,run_attempt,expires_at,created_at)
            VALUES(?,?,?,?,?,?, 'website',?,?, '1488826638','352497178',?,
-             'refs/heads/main','staging',?,1,?)""",
+             'refs/heads/main','staging',?,1,?,COALESCE(?,strftime('%Y-%m-%dT%H:%M:%fZ','now')))""",
         (ticket_id, digest or (str(len(ticket_id) % 10) * 64), kind,
-         "project-website", "revision-website", job_id, SOURCE, MANIFEST, WORKFLOW, run_id, FUTURE),
+         "project-website", "revision-website", job_id, SOURCE, MANIFEST, WORKFLOW, run_id, expires_at, created_at),
     )
 
 
@@ -122,7 +122,8 @@ db.execute(
     "INSERT INTO jobs(job_id,project_id,revision_id,environment_id,target,status,requested_by) "
     "VALUES('job-website-stale','project-website','revision-website','staging-website','website','queued','operator')"
 )
-add_ticket(db, "ticket-stale", "build-download", run_id="100000000010", digest="f" * 64, job_id="job-website-stale")
+add_ticket(db, "ticket-stale", "build-download", run_id="100000000010", digest="f" * 64, job_id="job-website-stale", expires_at="2026-12-20T00:00:00.000Z", created_at=NOW)
+db.execute("UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id='ticket-stale'", ("2026-12-20T00:30:00.000Z",))
 db.execute("UPDATE jobs SET status='running',runner_run_id='100000000010' WHERE job_id='job-website-stale'")
 db.execute("UPDATE jobs SET status='queued',runner_run_id=NULL WHERE job_id='job-website-stale'")
 assert db.execute("SELECT status,runner_run_id FROM jobs WHERE job_id='job-website-stale'").fetchone() == ('queued', None)

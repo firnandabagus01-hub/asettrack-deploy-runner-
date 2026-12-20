@@ -11,14 +11,21 @@ const row = {
 };
 function harness({dbRow=row,artifact={bytes,storedBytes:bytes.byteLength,sha256:sha,readbackVerified:true}}={}) {
   let vaultCalls=0;
+  const auditCalls=[];
   const env={
-    DEVSTUDIO_API_ENABLED:"false", DEVSTUDIO_BUILD_CENTER_ENABLED:"true", DB:{prepare(sql){return {bind(...args){return {first:async()=>dbRow,args}}}}},
+    DEVSTUDIO_API_ENABLED:"false", DEVSTUDIO_BUILD_CENTER_ENABLED:"true", DB:{prepare(sql){return {bind(...args){return {
+      first:async()=>dbRow,args,
+      run:async()=>{auditCalls.push({sql,args});return {success:true,meta:{changes:1}}}
+    }}}},
     API_RATE_LIMITER:{limit:async()=>({success:true})},
-    B2_ARTIFACT_APPLICATION_KEY_ID:"key-id",B2_ARTIFACT_APPLICATION_KEY:"key",
+    B2_ARTIFACT_READ_APPLICATION_KEY_ID:"read-key-id",B2_ARTIFACT_READ_APPLICATION_KEY:"read-key-secret",
     B2_ARTIFACT_EXPECTED_BUCKET_ID:"a".repeat(24),B2_ARTIFACT_EXPECTED_BUCKET_NAME:"palapa-devstudio-vault"
   };
   const vaultFactory=async config=>{
     assert.equal(config.requiredNamePrefix,"devstudio/artifacts/");
+    assert.deepEqual(config.requiredCapabilities,["listFiles","readFiles"]);
+    assert.equal(config.applicationKeyId,"read-key-id");
+    assert.equal(config.applicationKey,"read-key-secret");
     vaultCalls++;
     return {getImmutable:async input=>{
       assert.equal(input.objectName,row.artifact_object_key);
@@ -31,7 +38,7 @@ function harness({dbRow=row,artifact={bytes,storedBytes:bytes.byteLength,sha256:
     headers:{"cf-connecting-ip":"203.0.113.10"}
   });
   return {request,env,session:{uid:"member-1"},slug:"web",jobId:"job-123",vaultFactory,
-    get vaultCalls(){return vaultCalls}};
+    get vaultCalls(){return vaultCalls},get auditCalls(){return auditCalls}};
 }
 
 test("serves a verified staging artifact to a project member",async()=>{
@@ -43,6 +50,13 @@ test("serves a verified staging artifact to a project member",async()=>{
   assert.match(response.headers.get("content-disposition"),/\.zip"/);
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()),bytes);
   assert.equal(h.vaultCalls,1);
+  assert.equal(h.auditCalls.length,1);
+  assert.match(h.auditCalls[0].sql,/INSERT INTO audit_events/);
+  assert.equal(h.auditCalls[0].args[2],"build.artifact_downloaded");
+  assert.equal(h.auditCalls[0].args[3],"job");
+  assert.equal(h.auditCalls[0].args[4],"job-123");
+  assert.equal(h.auditCalls[0].args[5],"project-1");
+  assert.equal(JSON.parse(h.auditCalls[0].args[6]).artifact_sha256,sha);
 });
 
 test("does not reveal or fetch artifacts for a non-member project",async()=>{
@@ -80,4 +94,28 @@ test("artifact download follows the isolated Build Center flag rather than globa
   const response=await handleProjectArtifactDownload(h);
   assert.equal(response.status,503);
   assert.equal(h.vaultCalls,0);
+});
+
+
+test("does not fall back to the artifact writer key for downloads",async()=>{
+  const h=harness();
+  delete h.env.B2_ARTIFACT_READ_APPLICATION_KEY_ID;
+  delete h.env.B2_ARTIFACT_READ_APPLICATION_KEY;
+  h.env.B2_ARTIFACT_APPLICATION_KEY_ID="writer-key-id";
+  h.env.B2_ARTIFACT_APPLICATION_KEY="writer-key-secret";
+  const response=await handleProjectArtifactDownload(h);
+  assert.equal(response.status,503);
+  assert.equal(h.vaultCalls,0);
+  assert.equal(h.auditCalls.length,0);
+});
+
+test("fails closed when the permanent download audit event cannot be written",async()=>{
+  const h=harness();
+  h.env.DB={prepare(sql){return {bind(...args){return {
+    first:async()=>row,args,
+    run:async()=>({success:false,meta:{changes:0}})
+  }}}}};
+  const response=await handleProjectArtifactDownload(h);
+  assert.equal(response.status,503);
+  assert.equal(h.vaultCalls,1);
 });

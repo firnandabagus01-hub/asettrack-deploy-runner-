@@ -117,7 +117,10 @@ test("Android source candidate reports whether registration is missing or alread
     env:{...env,DB:db},verifyOidc:verifier
   });
   assert.equal(response.status,409);
-  assert.deepEqual(await response.json(),{error:"android_source_revision_already_verified"});
+  assert.deepEqual(await response.json(),{
+    error:"android_source_revision_already_verified",
+    revision_id:"b2-android-registered-verified",verification_status:"verified"
+  });
 });
 
 test("Android source candidate reports exact revision verification status without issuing a ticket", async () => {

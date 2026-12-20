@@ -9,7 +9,7 @@ const writerAuthPayload={
   apiInfo:{storageApi:{
     apiUrl:"https://api1.backblazeb2.com",
     downloadUrl:"https://f001.backblazeb2.com",
-    allowed:{capabilities:["writeFiles","deleteFiles","writeBucketEncryption","writeBucketLogging","writeBucketLifecycleRules","writeBucketNotifications","writeBucketReplications"],
+    allowed:{capabilities:["writeFiles","listFiles","readFiles","deleteFiles","writeBucketEncryption","writeBucketLogging","writeBucketLifecycleRules","writeBucketNotifications","writeBucketReplications"],
       buckets:[{id:bucketId,name:bucketName}],namePrefix:"devstudio/artifacts/"}
   }}
 };

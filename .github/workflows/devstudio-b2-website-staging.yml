@@ -3,6 +3,11 @@ name: DevStudio B2-native Website Staging Build
 run-name: DevStudio B2 website staging - ${{ inputs.job_id || 'queue-poll' }}
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/devstudio-b2-website-staging.yml'
+      - 'devstudio/**'
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:

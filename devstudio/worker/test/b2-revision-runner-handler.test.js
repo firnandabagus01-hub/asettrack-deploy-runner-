@@ -745,6 +745,42 @@ test("Website staging artifact endpoint reports a bounded diagnostic when the re
   });
 });
 
+test("artifact receipt endpoint verifies the exact immutable B2 receipt and succeeded job", async () => {
+  let expectedEvents=[];
+  const jobId="f7e69d05-a365-4f27-a12e-d59d3150bba5";
+  const revisionId="b2-4c597b6ecdc7-website";
+  const db=dbWith({first:async (sql,args)=>{
+    assert.match(sql,/build\.artifact\.readback_verified/);
+    assert.match(sql,/j\.status='succeeded'/);
+    assert.match(sql,/a\.run_id=\?/);
+    assert.equal(args[0],jobId);
+    assert.equal(args[1],revisionId);
+    assert.equal(args[2],"50643351746");
+    assert.equal(args[3],1);
+    return {artifact_id:"artifact-verified",object_key:"devstudio/artifacts/project-asettrack-website/"+jobId+"/50643351746-attempt-1-"+ "a".repeat(64)+".zip",
+      sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),byte_length:12345,
+      content_type:"application/zip",file_name:"website-staging.zip",run_id:"50643351746",
+      run_attempt:1,readback_verified_at:"2026-12-20T15:23:00.000Z"};
+  }});
+  const verifier=async({token,expected})=>{
+    expectedEvents=expected.eventNames;
+    return {ok:token===OIDC_TOKEN,value:{...claims,eventName:"workflow_run"}};
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/artifact-receipt",{
+      body:{job_id:jobId,revision_id:revisionId,artifact_run_id:"50643351746",artifact_run_attempt:"1"}
+    }),
+    env:{...env,DB:db},verifyOidc:verifier
+  });
+  assert.equal(response.status,200);
+  const value=await response.json();
+  assert.equal(value.status,"succeeded");
+  assert.equal(value.readback_verified,true);
+  assert.equal(value.immutable,true);
+  assert.equal(value.run_id,"50643351746");
+  assert.deepEqual(expectedEvents,["workflow_run","workflow_dispatch"]);
+});
+
 test("Website staging artifact endpoint rejects artifact digest mismatch before consuming ticket", async () => {
   const artifact=new Uint8Array([1,2,3]);
   const response=await handleB2RevisionRunnerRequest({

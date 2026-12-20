@@ -6,9 +6,6 @@ import { analyzeJsxSource } from "./jsx-source-reader.js";
 import { loadSourceRevisionDeltaChain, applySourceDeltaToFile } from "./source-revision-delta.js";
 
 const PATH = "/api/v1/admin/source-vault/file";
-const OBJECT_NAME = "devstudio/source/CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
-const EXPECTED_SHA256 = "0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772";
-const STORED_BYTES = 7731064;
 const MAX_CONTAINER_BYTES = 50 * 1024 * 1024;
 const MAX_PLAINTEXT_BYTES = 250 * 1024 * 1024;
 const MAX_FILE_BYTES = 256 * 1024;
@@ -149,7 +146,12 @@ export async function handleB2SourceFile({ request, env, session,
       requestedPath.split("/").some(part => !part || part === "." || part === "..") ||
       DENIED_NAME.test(requestedPath) || !ALLOWED_EXTENSIONS.test(requestedPath))
     return json(403, { error: "source_file_type_or_path_blocked" });
-  if (env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED !== "true" || !env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64 ||
+  const sourceObjectName = env.B2_SOURCE_BUNDLE_OBJECT_NAME;
+  const sourceSha256 = env.B2_SOURCE_BUNDLE_SHA256;
+  const sourceBytes = Number(env.B2_SOURCE_BUNDLE_BYTES);
+  if (!/^devstudio\/source\/[A-Za-z0-9._/-]+$/.test(sourceObjectName || "") ||
+      !/^[a-f0-9]{64}$/.test(sourceSha256 || "") || !Number.isSafeInteger(sourceBytes) || sourceBytes <= 0 ||
+      env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED !== "true" || !env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64 ||
       !env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID || !env.B2_SOURCE_INSPECTION_APPLICATION_KEY ||
       !env.B2_SOURCE_EXPECTED_BUCKET_ID || !env.B2_SOURCE_EXPECTED_BUCKET_NAME ||
       typeof env.API_RATE_LIMITER?.limit !== "function")
@@ -200,13 +202,13 @@ export async function handleB2SourceFile({ request, env, session,
     });
     diagnosticStage = "b2_object_read";
     stored = await inspector.readImmutable({
-      objectName: baseline?.container_object_key || OBJECT_NAME,
-      expectedSha256: baseline?.container_sha256 || EXPECTED_SHA256,
+      objectName: baseline?.container_object_key || sourceObjectName,
+      expectedSha256: baseline?.container_sha256 || sourceSha256,
       maximumBytes: MAX_CONTAINER_BYTES
     });
     if (!stored.readbackVerified ||
-        stored.sha256 !== (baseline?.container_sha256 || EXPECTED_SHA256) ||
-        stored.storedBytes !== (baseline?.container_bytes || STORED_BYTES))
+        stored.sha256 !== (baseline?.container_sha256 || sourceSha256) ||
+        stored.storedBytes !== (baseline?.container_bytes || sourceBytes))
       return json(503, { error: "source_bundle_identity_rejected" });
     diagnosticStage = "decrypt";
     plaintext = await decrypt({
@@ -233,7 +235,7 @@ export async function handleB2SourceFile({ request, env, session,
       ? analyzeJsxSource(overlay.content, { filePath: requestedPath }) : null;
     return json(200, { path: requestedPath, content: overlay.content, bytes,
       sourceOfTruth: "backblaze-b2", readOnly: true, revisionId: revisionId || null,
-      containerSha256: baseline?.container_sha256 || EXPECTED_SHA256,
+      containerSha256: baseline?.container_sha256 || sourceSha256,
       appliedDeltas: deltaChain.length, jsxAnalysis });
   } catch (error) {
     const recognizedCode = typeof error?.message === "string" &&

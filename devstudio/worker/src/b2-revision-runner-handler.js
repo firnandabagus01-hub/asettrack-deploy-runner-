@@ -88,7 +88,7 @@ function expectedOidc(env, workflowFile = "devstudio-b2-source-verification.yml"
     ref: "refs/heads/main",
     workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/" + workflowFile + "@refs/heads/main",
     eventNames: workflowFile === "devstudio-b2-website-staging.yml" ? ["workflow_dispatch","schedule","push"] :
-      (workflowFile === "devstudio-b2-artifact-receipt-check.yml" ? ["workflow_run","workflow_dispatch"] : ["workflow_dispatch"]),
+      (workflowFile === "devstudio-b2-artifact-receipt-check.yml" ? ["push","workflow_dispatch"] : ["workflow_dispatch"]),
     workflowSha: null,
     environment: "staging"
   };

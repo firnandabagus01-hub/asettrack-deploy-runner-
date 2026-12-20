@@ -163,10 +163,41 @@ async function readBoundedJson(request, maximum) {
 }
 async function readBoundedBytes(request, maximum) {
   const declared = request.headers.get("content-length");
-  if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > maximum))
-    return null;
-  if (!request.body?.getReader) return null;
+  if (declared !== null && !/^\\d+$/.test(declared))
+    return { ok:false, reason:"content_length_invalid" };
+  const expected = declared === null ? null : Number(declared);
+  if (expected !== null && (!Number.isSafeInteger(expected) || expected > maximum))
+    return { ok:false, reason:"content_length_exceeds_limit" };
+  if (!request.body?.getReader)
+    return { ok:false, reason:"body_stream_unavailable" };
   const reader = request.body.getReader();
+  if (expected !== null) {
+    let bytes;
+    try { bytes = new Uint8Array(expected); }
+    catch { try { reader.releaseLock(); } catch {} return { ok:false, reason:"body_buffer_allocation_failed" }; }
+    let total = 0;
+    try {
+      while (true) {
+        const {done,value}=await reader.read();
+        if (done) break;
+        if (total + value.byteLength > maximum || total + value.byteLength > expected) {
+          try { await reader.cancel(); } catch {}
+          bytes.fill(0);
+          return { ok:false, reason:"body_stream_exceeds_declared_length" };
+        }
+        bytes.set(value,total);
+        total += value.byteLength;
+      }
+    } catch {
+      bytes.fill(0);
+      return { ok:false, reason:"body_stream_read_failed" };
+    } finally { try { reader.releaseLock(); } catch {} }
+    if (total !== expected) {
+      bytes.fill(0);
+      return { ok:false, reason:"content_length_mismatch" };
+    }
+    return { ok:true, bytes };
+  }
   const chunks = [];
   let total = 0;
   try {
@@ -174,15 +205,15 @@ async function readBoundedBytes(request, maximum) {
       const {done,value}=await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > maximum) { await reader.cancel(); return null; }
+      if (total > maximum) { await reader.cancel(); return { ok:false, reason:"body_stream_exceeds_limit" }; }
       chunks.push(value);
     }
-  } catch { return null; }
+  } catch { return { ok:false, reason:"body_stream_read_failed" }; }
   finally { try { reader.releaseLock(); } catch {} }
   const bytes = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk,offset); offset += chunk.byteLength; }
-  return bytes;
+  return { ok:true, bytes };
 }
 
 function archiveHasTarget(entries, target) {
@@ -577,8 +608,12 @@ export async function handleB2RevisionRunnerRequest({
     if (contentType!=="application/zip" || !/^[a-f0-9]{64}$/.test(sourceSha) ||
         !/^[a-f0-9]{64}$/.test(manifestSha))
       return reject("invalid_b2_artifact_metadata");
-    const bytes=await readBoundedBytes(request,MAX_ARTIFACT_BYTES);
-    if (!bytes || bytes.byteLength<1) return reject("b2_artifact_body_invalid_or_too_large",413);
+    const bodyResult=await readBoundedBytes(request,MAX_ARTIFACT_BYTES);
+    if (!bodyResult?.ok)
+      return json(413,{error:"b2_artifact_body_invalid_or_too_large",
+        diagnostic_code:bodyResult?.reason || "body_read_failed"});
+    const bytes=bodyResult.bytes;
+    if (bytes.byteLength<1) return reject("b2_artifact_body_invalid_or_too_large",413);
     try {
       const actualSha=await sha256Hex(bytes);
       if (actualSha!==sourceSha) return reject("b2_artifact_sha256_mismatch",422);

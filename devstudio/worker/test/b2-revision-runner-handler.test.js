@@ -720,6 +720,38 @@ test("scheduled B2 Website runner returns no content when no eligible job is que
 });
 
 
+test("scheduled B2 Website runner discovers only an expired unconsumed orphan admission", async () => {
+  const jobId="f7e69d05-a365-4f27-a12e-d59d3150bba5";
+  const revisionId="b2-4c597b6ecdc7-website";
+  const previousRunId="50619817659";
+  const sql=[];
+  const db=dbWith({first:async query=>{
+    sql.push(query);
+    if(sql.length===1) return null;
+    return {job_id:jobId,revision_id:revisionId,target:"website",previous_run_id:previousRunId};
+  }});
+  const scheduleVerifier=async({token,expected})=>({
+    ok:token===OIDC_TOKEN,value:{...claims,eventName:"schedule"}
+  });
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/next-job",{
+      method:"GET",headers:{authorization:"Bearer "+OIDC_TOKEN,"cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:db},verifyOidc:scheduleVerifier
+  });
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{
+    job_id:jobId,revision_id:revisionId,target:"website",previous_run_id:previousRunId
+  });
+  assert.equal(sql.length,2);
+  assert.match(sql[1],/t\.ticket_kind='build-download'/);
+  assert.match(sql[1],/t\.run_id=j\.runner_run_id/);
+  assert.match(sql[1],/t\.consumed_at IS NULL/);
+  assert.match(sql[1],/t\.expires_at <= strftime/);
+  assert.match(sql[1],/NOT EXISTS \(SELECT 1 FROM b2_build_artifacts/);
+  assert.match(sql[1],/j\.status='running'/);
+});
+
 test("build ticket admission trusts durable D1 read-back, not batch changes metadata", async () => {
   const jobId = "f7e69d05-a365-4f27-a12e-d59d3150bba5";
   const revisionId = "b2-4c597b6ecdc7-website";

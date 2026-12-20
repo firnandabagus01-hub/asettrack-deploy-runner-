@@ -48,7 +48,10 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT_NAME" == "schedule" ]]; then
+          # Empty manual inputs mean queue-poll mode, matching the optional input
+          # descriptions. Supplying either identifier selects explicit-job mode.
+          if [[ "$EVENT_NAME" == "schedule" ]] ||
+             [[ "$EVENT_NAME" == "workflow_dispatch" && -z "$INPUT_JOB_ID" && -z "$INPUT_REVISION_ID" ]]; then
             oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
             oidc_response="$(curl --fail --silent --show-error --max-time 20 \
               -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
@@ -81,6 +84,10 @@ jobs:
           else
             JOB_ID="$INPUT_JOB_ID"
             REVISION_ID="$INPUT_REVISION_ID"
+            [[ -n "$JOB_ID" && -n "$REVISION_ID" ]] || {
+              echo "::error::Provide both job_id and revision_id for explicit-job mode, or leave both empty to poll the queue."
+              exit 2
+            }
             [[ "$JOB_ID" =~ ^[A-Za-z0-9-]{16,64}$ ]] || { echo "::error::Invalid staging job ID."; exit 2; }
             [[ "$REVISION_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::Invalid B2 source revision ID."; exit 2; }
           fi

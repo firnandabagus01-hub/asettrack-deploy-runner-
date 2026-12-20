@@ -1,5 +1,7 @@
 name: Verify DevStudio B2 Website artifact receipt
 
+# Main-branch updates to this file trigger an authenticated read-only receipt check.
+
 on:
   push:
     branches: [main]

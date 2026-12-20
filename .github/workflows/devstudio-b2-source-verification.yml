@@ -165,7 +165,7 @@ jobs:
           oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
           unset oidc_response
           echo "::add-mask::${oidc_token}"
-          status="$(curl --silent --show-error --max-time 120 --output "$work/source-response.json" --write-out '%{http_code}' \
+          status="$(curl --silent --show-error --max-time 120 --write-out '%{http_code}' \
             -H "Authorization: Bearer $oidc_token" \
             -H "X-B2-Revision-Ticket: $ticket" \
             -D "$work/source.headers" --output "$work/source.zip" \
@@ -183,8 +183,6 @@ jobs:
           PY
             exit 1
           fi
-          mv "$work/source.zip" "$work/source-response-body.zip"
-          mv "$work/source-response-body.zip" "$work/source.zip"
           unset ticket oidc_token
           python3 - "$work/source.headers" "$work/manifest.json" "$work/tickets.json" <<'PY'
           import base64, json, pathlib, sys

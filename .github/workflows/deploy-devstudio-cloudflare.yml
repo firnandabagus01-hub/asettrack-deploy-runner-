@@ -1,6 +1,11 @@
 name: Deploy PALAPA DevStudio Worker
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'devstudio/worker/**'
+      - '.github/workflows/deploy-devstudio-cloudflare.yml'
   workflow_dispatch:
     inputs:
       confirm_production_deploy:
@@ -20,7 +25,7 @@ jobs:
     name: Validate and deploy DevStudio
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.ref == 'refs/heads/main' && inputs.confirm_production_deploy == 'DEPLOY_PALAPA_DEVSTUDIO'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.confirm_production_deploy == 'DEPLOY_PALAPA_DEVSTUDIO')
     defaults:
       run:
         working-directory: devstudio/worker

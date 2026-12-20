@@ -30,7 +30,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: ${{ needs.resolve-source.outputs.source_sha }}
+          ref: main
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source

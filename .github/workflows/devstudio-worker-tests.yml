@@ -1,6 +1,12 @@
 name: DevStudio Worker tests
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "devstudio/worker/**"
+      - ".github/workflows/devstudio-worker-tests.yml"
   pull_request:
     paths:
       - "devstudio/worker/**"

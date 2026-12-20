@@ -309,3 +309,29 @@ test("B2 source prefix inspection validates provider metadata and reads only fou
   assert.equal(downloadCalls[1].headers.range, "bytes=0-3");
 });
 
+
+
+test("B2 capability rejections retain precise safe mismatch metadata", async () => {
+  const missing = fakeProvider({ capabilities: ["listFiles", "readFiles"] });
+  await assert.rejects(
+    () => createB2PrivateSourceVault({ ...config, fetchImpl: missing.fetchImpl }),
+    error => {
+      assert.equal(error.message, "b2_source_key_required_capability_missing");
+      assert.deepEqual(error.missingCapabilities, ["writeFiles"]);
+      return true;
+    }
+  );
+  const unexpected = fakeProvider({ capabilities: ["listFiles", "readFiles", "deleteFiles"] });
+  await assert.rejects(
+    () => createB2PrivateSourceVault({
+      ...config, requiredNamePrefix: "devstudio/artifacts/",
+      requiredCapabilities: ["listFiles", "readFiles"],
+      fetchImpl: unexpected.fetchImpl
+    }),
+    error => {
+      assert.equal(error.message, "b2_source_key_unexpected_capability_present");
+      assert.deepEqual(error.unexpectedCapabilities, ["deleteFiles"]);
+      return true;
+    }
+  );
+});

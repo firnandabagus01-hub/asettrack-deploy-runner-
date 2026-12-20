@@ -6,12 +6,33 @@ import { inspectSourceZip } from "./source-zip-safety.js";
 import { sha256Hex } from "./source-intake-contract.js";
 
 const PATH = "/api/v1/admin/source-vault/register-revisions";
-const OBJECT_NAME = "devstudio/source/CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
-const EXPECTED_CONTAINER_SHA256 = "0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772";
-const EXPECTED_CONTAINER_BYTES = 7731064;
+const DEFAULT_sourceContainer.objectName = "devstudio/source/CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
+const DEFAULT_CONTAINER_SHA256 = "0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772";
+const DEFAULT_CONTAINER_BYTES = 7731064;
 const MAX_CONTAINER_BYTES = 50 * 1024 * 1024;
 const MAX_PLAINTEXT_BYTES = 250 * 1024 * 1024;
 const encoder = new TextEncoder();
+
+function sourceContainerConfig(env) {
+  const supplied = [
+    env.B2_SOURCE_BUNDLE_sourceContainer.objectName,
+    env.B2_SOURCE_BUNDLE_SHA256,
+    env.B2_SOURCE_BUNDLE_BYTES
+  ];
+  if (supplied.every(value => value === undefined || value === "")) {
+    return { objectName: DEFAULT_sourceContainer.objectName, sha256: DEFAULT_CONTAINER_SHA256,
+      bytes: DEFAULT_CONTAINER_BYTES };
+  }
+  if (supplied.some(value => value === undefined || value === "")) return null;
+  const objectName = String(env.B2_SOURCE_BUNDLE_sourceContainer.objectName);
+  const sha256 = String(env.B2_SOURCE_BUNDLE_SHA256);
+  const bytes = Number(env.B2_SOURCE_BUNDLE_BYTES);
+  if (!objectName.startsWith("devstudio/source/") || objectName.length > 512 ||
+      objectName.includes("\\\\") || objectName.split("/").some(part => !part || part === "." || part === "..") ||
+      !/^[a-f0-9]{64}$/.test(sha256) || !Number.isSafeInteger(bytes) ||
+      bytes < 1 || bytes > MAX_CONTAINER_BYTES) return null;
+  return { objectName, sha256, bytes };
+}
 
 function json(status, payload) {
   return new Response(JSON.stringify(payload), { status, headers: {
@@ -93,9 +114,9 @@ async function ensureProject(env, session, target) {
   }
   return project;
 }
-async function registerTarget({ env, session, workspace, archiveSha, archiveBytes, archiveEntries, target }) {
+async function registerTarget({ env, session, workspace, archiveSha, archiveBytes, archiveEntries, target, sourceContainer }) {
   const project = await ensureProject(env, session, target);
-  const revisionId = "b2-" + EXPECTED_CONTAINER_SHA256.slice(0, 12) + "-" + target.target;
+  const revisionId = "b2-" + sourceContainer.sha256.slice(0, 12) + "-" + target.target;
   const manifest = {
     manifest_version: 1,
     project_slug: project.slug,
@@ -133,7 +154,7 @@ async function registerTarget({ env, session, workspace, archiveSha, archiveByte
       throw new Error("source_revision_existing_identity_mismatch");
     manifestObjectKey = existingRevision.manifest_object_key;
   } else {
-    const manifestId = "manifest-" + target.target + "-" + EXPECTED_CONTAINER_SHA256.slice(0, 12);
+    const manifestId = "manifest-" + target.target + "-" + sourceContainer.sha256.slice(0, 12);
     const storedManifest = await workspace.putImmutable({
       changeId: manifestId, bytes: manifestBytes, expectedSha256: manifestSha, purpose: "manifest"
     });
@@ -147,14 +168,14 @@ async function registerTarget({ env, session, workspace, archiveSha, archiveByte
     env.DB.prepare(
       "INSERT OR IGNORE INTO revisions(revision_id,project_id,source_object_key,manifest_object_key,source_sha256,manifest_sha256,created_by) " +
       "VALUES(?,?,?,?,?,?,?)"
-    ).bind(revisionId, project.project_id, OBJECT_NAME, manifestObjectKey,
+    ).bind(revisionId, project.project_id, sourceContainer.objectName, manifestObjectKey,
       archiveSha, manifestSha, session.uid),
     env.DB.prepare(
       "INSERT OR IGNORE INTO source_vault_registrations(registration_id,project_id,revision_id,container_object_key,container_sha256,container_bytes," +
       "archive_sha256,archive_bytes,archive_entries,manifest_object_key,manifest_sha256,validation_level,registered_by) " +
       "VALUES(?,?,?,?,?,?,?,?,?,?,?,'archive_safety_required_paths',?)"
-    ).bind(registrationId, project.project_id, revisionId, OBJECT_NAME,
-      EXPECTED_CONTAINER_SHA256, EXPECTED_CONTAINER_BYTES, archiveSha, archiveBytes,
+    ).bind(registrationId, project.project_id, revisionId, sourceContainer.objectName,
+      sourceContainer.sha256, sourceContainer.bytes, archiveSha, archiveBytes,
       archiveEntries, manifestObjectKey, manifestSha, session.uid)
   ]);
   if (!Array.isArray(results) || results.length !== 2 ||
@@ -195,6 +216,8 @@ export async function handleB2SourceRevisionRegistration({
       !env.B2_SOURCE_EXPECTED_BUCKET_ID || !env.B2_SOURCE_EXPECTED_BUCKET_NAME ||
       !env.API_RATE_LIMITER)
     return json(503, { error: "source_revision_registration_configuration_unavailable" });
+  const sourceContainer = sourceContainerConfig(env);
+  if (!sourceContainer) return json(503, { error: "source_revision_container_configuration_rejected" });
   const limited = await rateLimit(request, session, env);
   if (limited === "limited") return json(429, { error: "rate_limited" });
   if (!limited) return json(503, { error: "service_unavailable" });
@@ -215,11 +238,11 @@ export async function handleB2SourceRevisionRegistration({
       expectedBucketName: env.B2_SOURCE_EXPECTED_BUCKET_NAME
     });
     stored = await inspector.readImmutable({
-      objectName: OBJECT_NAME, expectedSha256: EXPECTED_CONTAINER_SHA256,
+      objectName: sourceContainer.objectName, expectedSha256: sourceContainer.sha256,
       maximumBytes: MAX_CONTAINER_BYTES
     });
-    if (!stored.readbackVerified || stored.storedBytes !== EXPECTED_CONTAINER_BYTES ||
-        stored.sha256 !== EXPECTED_CONTAINER_SHA256)
+    if (!stored.readbackVerified || stored.storedBytes !== sourceContainer.bytes ||
+        stored.sha256 !== sourceContainer.sha256)
       return json(503, { error: "source_bundle_identity_rejected" });
     plaintext = await decrypt({
       containerBytes: stored.bytes,
@@ -251,12 +274,12 @@ export async function handleB2SourceRevisionRegistration({
     for (const target of targets) {
       registrations.push(await registerTarget({
         env, session, workspace, archiveSha, archiveBytes: plaintext.byteLength,
-        archiveEntries: archive.value.entryCount, target
+        archiveEntries: archive.value.entryCount, target, sourceContainer
       }));
     }
     return json(201, {
       registered: true, sourceOfTruth: "backblaze-b2",
-      source_object_name: OBJECT_NAME, container_sha256: EXPECTED_CONTAINER_SHA256,
+      source_object_name: sourceContainer.objectName, container_sha256: sourceContainer.sha256,
       archive_sha256: archiveSha, archive_entries: archive.value.entryCount,
       source_bytes_returned: false, build_eligible: false, registrations
     });

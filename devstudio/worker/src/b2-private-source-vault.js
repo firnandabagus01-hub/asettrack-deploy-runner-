@@ -117,7 +117,7 @@ export async function createB2PrivateSourceVault({
   // replication, notification, or deletion APIs. Destructive/admin capabilities
   // remain rejected; provider-side bucket and prefix restrictions remain mandatory.
   const permittedOptionalCapabilities = new Set([
-    "listBuckets", "readBuckets", "readBucketEncryption", "readBucketNotifications",
+    "listBuckets", "readBuckets", "readBucketLifecycleRules", "readBucketEncryption", "readBucketNotifications",
     "readBucketLogging", "readBucketReplications", "shareFiles"
   ]);
   const unexpectedCapabilities = capabilities.filter(capability =>

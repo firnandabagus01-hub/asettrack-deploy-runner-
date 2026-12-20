@@ -1,4 +1,4 @@
-import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
+import { createB2ArtifactVault } from "./b2-artifact-vault.js";
 
 function response(status, payload) {
   return new Response(JSON.stringify(payload), { status, headers: {
@@ -38,7 +38,7 @@ function safeDiagnostic(error) {
  * Diagnostic fields are allowlisted categories only; no provider details leak.
  */
 export async function handleArtifactVaultProbe({ request, env, session,
-  vaultFactory = createB2PrivateSourceVault }) {
+  vaultFactory = createB2ArtifactVault }) {
   if (!request || !env || !session) return response(503, { error: "service_unavailable" });
   if (request.method !== "GET") return response(405, { error: "method_not_allowed" });
   if (session.role !== "admin") return response(403, { error: "forbidden" });
@@ -55,34 +55,34 @@ export async function handleArtifactVaultProbe({ request, env, session,
       return response(429, { error: "rate_limited" });
     if (!uidLimit?.success || !ipLimit?.success) return response(503, { error: "service_unavailable" });
 
-    const common = {
-      expectedBucketId: env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
-      expectedBucketName: env.B2_ARTIFACT_EXPECTED_BUCKET_NAME,
-      requiredNamePrefix: "devstudio/artifacts/"
-    };
-    const probeOne = async (applicationKeyId, applicationKey, capabilities) => {
-      if (typeof applicationKeyId !== "string" || !applicationKeyId ||
-          typeof applicationKey !== "string" || !applicationKey)
-        return { status: "not_configured", diagnostic: "worker_secret_missing", missingCapabilities: [], unexpectedCapabilities: [] };
+    const applicationKeyId = env.B2_ARTIFACT_APPLICATION_KEY_ID;
+    const applicationKey = env.B2_ARTIFACT_APPLICATION_KEY;
+    let combined;
+    if (typeof applicationKeyId !== "string" || !applicationKeyId ||
+        typeof applicationKey !== "string" || !applicationKey) {
+      combined = { status: "not_configured", diagnostic: "worker_secret_missing",
+        missingCapabilities: [], unexpectedCapabilities: [] };
+    } else {
       try {
-        const vault = await vaultFactory({ ...common, applicationKeyId, applicationKey,
-          requiredCapabilities: capabilities });
+        const vault = await vaultFactory({
+          applicationKeyId, applicationKey,
+          readerApplicationKeyId: env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
+          readerApplicationKey: env.B2_ARTIFACT_READ_APPLICATION_KEY,
+          expectedBucketId: env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
+          expectedBucketName: env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
+        });
         const result = await vault.probe();
-        return result?.connected === true && result?.prefixScoped === true
+        combined = result?.connected === true && result?.prefixScoped === true
           ? { status: "connected", diagnostic: "none", missingCapabilities: [], unexpectedCapabilities: [] }
           : { status: "unavailable", diagnostic: "probe_result_invalid", missingCapabilities: [], unexpectedCapabilities: [] };
       } catch (error) {
-        return { status: "unavailable", diagnostic: safeDiagnostic(error),
+        combined = { status: "unavailable", diagnostic: safeDiagnostic(error),
           missingCapabilities: safeCapabilityNames(error?.missingCapabilities),
           unexpectedCapabilities: safeCapabilityNames(error?.unexpectedCapabilities) };
       }
-    };
-    const [writer, reader] = await Promise.all([
-      probeOne(env.B2_ARTIFACT_APPLICATION_KEY_ID, env.B2_ARTIFACT_APPLICATION_KEY,
-        ["writeFiles"]),
-      probeOne(env.B2_ARTIFACT_READ_APPLICATION_KEY_ID, env.B2_ARTIFACT_READ_APPLICATION_KEY,
-        ["listFiles", "readFiles"])
-    ]);
+    }
+    const writer = combined;
+    const reader = combined;
     return response(200, {
       bucket: "configured",
       prefix: "devstudio/artifacts/",

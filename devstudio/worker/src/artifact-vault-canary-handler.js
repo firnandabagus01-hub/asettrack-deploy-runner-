@@ -23,7 +23,7 @@ export async function handleArtifactVaultCanary({ request, env, session, vaultFa
   const owner = String(env.DEVSTUDIO_OWNER_EMAIL || "").trim().toLowerCase();
   if (session.role !== "admin" || !owner || String(session.email || "").trim().toLowerCase() !== owner)
     return json(403, { error: "owner_only" });
-  if (env.B2_ARTIFACT_CANARY_ENABLED !== "true" ||
+  if (env.B2_ARTIFACT_UPLOAD_ENABLED !== "true" ||
       !env.DB || typeof env.DB.prepare !== "function" ||
       typeof env.API_RATE_LIMITER?.limit !== "function" ||
       !env.B2_ARTIFACT_APPLICATION_KEY_ID || !env.B2_ARTIFACT_APPLICATION_KEY ||

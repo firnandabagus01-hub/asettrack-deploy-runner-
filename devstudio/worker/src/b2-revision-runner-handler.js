@@ -659,7 +659,18 @@ export async function handleB2RevisionRunnerRequest({
       ).bind(ticketId,ticketHash,body.ticket_kind,row.project_id,row.revision_id,row.job_id,row.target,
         row.source_sha256,row.manifest_sha256,claims.repositoryId,claims.ownerId,claims.workflowSha,
         claims.ref,claims.runId,Number(claims.runAttempt),expiresAt).run();
-      if (inserted?.success===false || Number(inserted?.meta?.changes)!==1)
+      if (inserted?.success===false)
+        return reject("b2_result_ticket_issue_rejected",409);
+      // INSERT audit triggers may affect D1 change metadata; verify the exact ticket row.
+      const persistedTicket=await env.DB.prepare(
+        "SELECT ticket_id FROM b2_revision_build_tickets WHERE ticket_id=? AND ticket_sha256=? " +
+        "AND ticket_kind=? AND project_id=? AND revision_id=? AND job_id=? AND target='website' " +
+        "AND repository_id=? AND owner_id=? AND workflow_sha=? AND workflow_ref=? " +
+        "AND environment='staging' AND run_id=? AND run_attempt=? AND expires_at=? AND consumed_at IS NULL"
+      ).bind(ticketId,ticketHash,body.ticket_kind,row.project_id,row.revision_id,row.job_id,
+        claims.repositoryId,claims.ownerId,claims.workflowSha,claims.ref,claims.runId,
+        Number(claims.runAttempt),expiresAt).first();
+      if (persistedTicket?.ticket_id!==ticketId)
         return reject("b2_result_ticket_issue_rejected",409);
       return json(201,{ticket,ticket_id:ticketId,ticket_kind:body.ticket_kind,
         job_id:row.job_id,revision_id:row.revision_id,expires_at:expiresAt});

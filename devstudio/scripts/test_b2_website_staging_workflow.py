@@ -113,6 +113,9 @@ if "/internal/b2-revision-runner/artifact-receipt" not in receipt or "id-token: 
 if re.search(r"(?i)secrets\.",receipt):
     raise SystemExit("FAIL: artifact receipt check must not receive secrets")
 worker=Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8")
+index_worker=Path("devstudio/worker/src/index.js").read_text(encoding="utf-8")
+if 'url.pathname === "/internal/b2-revision-runner/artifact-receipt"' not in index_worker:
+    raise SystemExit("FAIL: artifact receipt endpoint must be routed through the Worker entrypoint")
 if "devstudio-b2-artifact-receipt-check.yml" not in worker or "build.artifact.readback_verified" not in worker:
     raise SystemExit("FAIL: Worker receipt endpoint must bind the exact OIDC workflow and immutable read-back audit")
 if "Number(inserted?.meta?.changes)!==1" in worker:

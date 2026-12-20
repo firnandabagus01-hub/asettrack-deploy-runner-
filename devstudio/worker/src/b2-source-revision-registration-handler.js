@@ -6,7 +6,7 @@ import { inspectSourceZip } from "./source-zip-safety.js";
 import { sha256Hex } from "./source-intake-contract.js";
 
 const PATH = "/api/v1/admin/source-vault/register-revisions";
-const DEFAULT_sourceContainer.objectName = "devstudio/source/CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
+const DEFAULT_OBJECT_NAME = "devstudio/source/CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
 const DEFAULT_CONTAINER_SHA256 = "0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772";
 const DEFAULT_CONTAINER_BYTES = 7731064;
 const MAX_CONTAINER_BYTES = 50 * 1024 * 1024;
@@ -15,20 +15,20 @@ const encoder = new TextEncoder();
 
 function sourceContainerConfig(env) {
   const supplied = [
-    env.B2_SOURCE_BUNDLE_sourceContainer.objectName,
+    env.B2_SOURCE_BUNDLE_OBJECT_NAME,
     env.B2_SOURCE_BUNDLE_SHA256,
     env.B2_SOURCE_BUNDLE_BYTES
   ];
   if (supplied.every(value => value === undefined || value === "")) {
-    return { objectName: DEFAULT_sourceContainer.objectName, sha256: DEFAULT_CONTAINER_SHA256,
+    return { objectName: DEFAULT_OBJECT_NAME, sha256: DEFAULT_CONTAINER_SHA256,
       bytes: DEFAULT_CONTAINER_BYTES };
   }
   if (supplied.some(value => value === undefined || value === "")) return null;
-  const objectName = String(env.B2_SOURCE_BUNDLE_sourceContainer.objectName);
+  const objectName = String(env.B2_SOURCE_BUNDLE_OBJECT_NAME);
   const sha256 = String(env.B2_SOURCE_BUNDLE_SHA256);
   const bytes = Number(env.B2_SOURCE_BUNDLE_BYTES);
   if (!objectName.startsWith("devstudio/source/") || objectName.length > 512 ||
-      objectName.includes("\\\\") || objectName.split("/").some(part => !part || part === "." || part === "..") ||
+      objectName.includes("\\") || objectName.split("/").some(part => !part || part === "." || part === "..") ||
       !/^[a-f0-9]{64}$/.test(sha256) || !Number.isSafeInteger(bytes) ||
       bytes < 1 || bytes > MAX_CONTAINER_BYTES) return null;
   return { objectName, sha256, bytes };

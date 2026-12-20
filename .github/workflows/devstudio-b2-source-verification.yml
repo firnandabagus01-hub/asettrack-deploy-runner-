@@ -379,6 +379,15 @@ jobs:
           lines=["## Android offline dependency input preflight","",
                  "Source archive SHA-256: "+str(report.get("source_archive_sha256","unavailable")),
                  "Preflight status: "+str(report.get("status","rejected")),
+                 "AGP versions: "+", ".join(report.get("android_gradle_plugin_versions",[])),
+                 "Kotlin versions: "+", ".join(report.get("kotlin_plugin_versions",[])),
+                 "Build files: "+", ".join(report.get("build_files",[])),
+                 "Plugins: "+", ".join(x.get("id","")+"@"+x.get("version","") for x in report.get("plugin_declarations",[])),
+                 "Direct dependency coordinates: "+", ".join(report.get("dependency_coordinates",[])),
+                 "Repository hosts: "+", ".join(report.get("repository_hosts",[])),
+                 "Version catalog aliases: "+", ".join(report.get("version_catalog_aliases",[])),
+                 "Lockfiles: "+", ".join(report.get("lockfiles",[])),
+                 "Verification metadata: "+", ".join(report.get("verification_metadata",[])),
                  "Project code executed: **No**",""]
           missing=report.get("missing_requirements",[])
           if missing:

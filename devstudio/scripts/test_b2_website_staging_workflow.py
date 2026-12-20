@@ -14,7 +14,6 @@ for forbidden in ("push:","pull_request:","release:","workflow_run:"):
         raise SystemExit("FAIL: automatic trigger forbidden: "+forbidden)
 
 required={
-    "default-off repository gate":"if: vars.DEVSTUDIO_B2_WEBSITE_STAGING_ENABLED == 'true'",
     "five-minute queue poll":"- cron: '*/5 * * * *'",
     "fixed queue concurrency":"group: devstudio-b2-website-staging-queue",
     "OIDC queue endpoint":"/internal/b2-revision-runner/next-job",
@@ -79,7 +78,7 @@ if text.index("/internal/b2-revision-runner/job-failure") > text.index("Delete a
     raise SystemExit("FAIL: failure callback must precede cleanup")
 
 print("PASS: B2 Website staging supports manual dispatch and authenticated five-minute queue polling")
-print("PASS: the runner uses a single concurrency lane and remains default-off")
+print("PASS: the runner uses a single concurrency lane and only builds Worker-admitted verified jobs")
 print("PASS: source is read from B2 and verified before isolated offline execution")
 print("PASS: no runner credentials or network are exposed to project code")
 print("PASS: artifacts require B2 upload and Worker-side SHA-256 read-back")

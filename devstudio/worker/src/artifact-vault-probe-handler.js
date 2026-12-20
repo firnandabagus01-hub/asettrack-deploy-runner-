@@ -9,7 +9,12 @@ function response(status, payload) {
   }});
 }
 
-// Expose only a closed set of diagnostic categories; never serialize provider errors.
+// Expose only bounded capability identifiers; never serialize provider errors or secrets.
+function safeCapabilityNames(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(item => typeof item === "string" && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(item)).slice(0, 32);
+}
+
 function safeDiagnostic(error) {
   const code = typeof error?.message === "string" ? error.message : "";
   if (code === "b2_private_source_vault_configuration_invalid") return "worker_configuration_rejected";
@@ -81,8 +86,12 @@ export async function handleArtifactVaultProbe({ request, env, session,
       prefix: "devstudio/artifacts/",
       writer: writer.status,
       writer_diagnostic: writer.diagnostic,
+      writer_missing_capabilities: writer.missingCapabilities,
+      writer_unexpected_capabilities: writer.unexpectedCapabilities,
       reader: reader.status,
       reader_diagnostic: reader.diagnostic,
+      reader_missing_capabilities: reader.missingCapabilities,
+      reader_unexpected_capabilities: reader.unexpectedCapabilities,
       upload_activation: "locked",
       website_build: "not_started",
       android_build: "not_started"

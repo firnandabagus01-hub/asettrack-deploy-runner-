@@ -89,19 +89,17 @@ test("probe uses one combined prefix-scoped artifact key when no separate reader
 
 test("probe reports only bounded capability names for precise repair", async () => {
   const result = await handleArtifactVaultProbe({ request: request(), env, session,
-    vaultFactory: async options => {
-      const error = options.requiredCapabilities.includes("writeFiles")
-        ? new Error("b2_source_key_required_capability_missing")
-        : new Error("b2_source_key_unexpected_capability_present");
-      if (options.requiredCapabilities.includes("writeFiles")) error.missingCapabilities = ["writeFiles"];
-      else error.unexpectedCapabilities = ["deleteFiles", "unexpected/provider-secret"];
+    vaultFactory: async () => {
+      const error = new Error("b2_artifact_key_scope_or_capabilities_rejected");
+      error.missingCapabilities = ["writeFiles"];
+      error.unexpectedCapabilities = ["deleteFiles", "unexpected/provider-secret"];
       throw error;
     }
   });
   const body = await result.json();
   assert.deepEqual(body.writer_missing_capabilities, ["writeFiles"]);
   assert.deepEqual(body.reader_unexpected_capabilities, ["deleteFiles"]);
-  assert.deepEqual(body.writer_unexpected_capabilities, []);
-  assert.deepEqual(body.reader_missing_capabilities, []);
+  assert.deepEqual(body.writer_unexpected_capabilities, ["deleteFiles"]);
+  assert.deepEqual(body.reader_missing_capabilities, ["writeFiles"]);
   assert.equal(JSON.stringify(body).includes("provider-secret"), false);
 });

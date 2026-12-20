@@ -368,7 +368,11 @@ export async function handleB2RevisionRunnerRequest({
         ).bind(body.job_id,body.revision_id).first();
         let diagnosticCode = "job_identity_not_found";
         if (state) {
-          if (state.job_status !== "queued") diagnosticCode = "job_status_not_queued";
+          if (state.job_status !== "queued") {
+            const knownStatuses = ["running","failed","succeeded","cancelled"];
+            diagnosticCode = knownStatuses.includes(state.job_status)
+              ? "job_status_" + state.job_status : "job_status_other";
+          }
           else if (state.runner_run_id) diagnosticCode = "job_already_claimed";
           else if (state.slug !== "asettrack-website") diagnosticCode = "project_slug_mismatch";
           else if (state.project_status !== "active") diagnosticCode = "project_inactive";

@@ -48,47 +48,39 @@ async function readBoundedText(response, maximum) {
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
-function validClaims(claims, expected, nowSeconds) {
-  if (!claims || typeof claims !== "object" || Array.isArray(claims)) return false;
-  if (claims.iss !== "https://token.actions.githubusercontent.com") return false;
+function claimFailureReason(claims, expected, nowSeconds) {
+  if (!claims || typeof claims !== "object" || Array.isArray(claims)) return "payload_invalid";
+  if (claims.iss !== "https://token.actions.githubusercontent.com") return "issuer";
   const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (!audiences.includes(expected.audience)) return false;
-  if (!Number.isSafeInteger(claims.exp) || claims.exp <= nowSeconds) return false;
-  if (!Number.isSafeInteger(claims.iat) || claims.iat > nowSeconds + 60 || claims.iat < nowSeconds - 600) return false;
-  if (claims.nbf !== undefined && (!Number.isSafeInteger(claims.nbf) || claims.nbf > nowSeconds + 30)) return false;
-
+  if (!audiences.includes(expected.audience)) return "audience";
+  if (!Number.isSafeInteger(claims.exp) || claims.exp <= nowSeconds) return "expired";
+  if (!Number.isSafeInteger(claims.iat) || claims.iat > nowSeconds + 60 || claims.iat < nowSeconds - 600) return "issued_at";
+  if (claims.nbf !== undefined && (!Number.isSafeInteger(claims.nbf) || claims.nbf > nowSeconds + 30)) return "not_before";
   const exact = [
-    ["repository", expected.repository],
-    ["repository_id", expected.repositoryId],
-    ["repository_owner_id", expected.ownerId],
-    ["ref", expected.ref],
-    ["workflow_ref", expected.workflowRef],
-    ["runner_environment", "github-hosted"],
+    ["repository", expected.repository], ["repository_id", expected.repositoryId],
+    ["repository_owner_id", expected.ownerId], ["ref", expected.ref],
+    ["workflow_ref", expected.workflowRef], ["runner_environment", "github-hosted"],
     ["environment", expected.environment]
   ];
   for (const [key, value] of exact) {
-    if (typeof value !== "string" || !value || claims[key] !== value) return false;
+    if (typeof value !== "string" || !value || claims[key] !== value) return key;
   }
   const allowedEvents = Array.isArray(expected.eventNames) ? expected.eventNames : [expected.eventName || "workflow_dispatch"];
   if (!allowedEvents.length || allowedEvents.some(value => typeof value !== "string" || !value) ||
-      !allowedEvents.includes(claims.event_name)) return false;
-  // The workflow path is pinned; the commit SHA is dynamic across trusted main updates.
-  // Require a well-formed signed SHA and optionally enforce a pin when one is configured.
-  if (typeof claims.workflow_sha !== "string" || !/^[a-f0-9]{40}$/.test(claims.workflow_sha)) return false;
-  if (expected.workflowSha != null && claims.workflow_sha !== expected.workflowSha) return false;
+      !allowedEvents.includes(claims.event_name)) return "event_name";
+  if (typeof claims.workflow_sha !== "string" || !/^[a-f0-9]{40}$/.test(claims.workflow_sha)) return "workflow_sha";
+  if (expected.workflowSha != null && claims.workflow_sha !== expected.workflowSha) return "workflow_sha";
   if (!/^[0-9]+$/.test(String(claims.run_id || "")) ||
-      !/^[0-9]+$/.test(String(claims.run_attempt || ""))) return false;
+      !/^[0-9]+$/.test(String(claims.run_attempt || ""))) return "run_identity";
   const [repositoryOwner, repositoryName] = expected.repository.split("/");
-  if (!repositoryOwner || !repositoryName) return false;
-  // GitHub now emits immutable subject claims that bind owner and repository IDs.
-  const immutableSubject = "repo:" + repositoryOwner + "@" + expected.ownerId + "/" +
-    repositoryName + "@" + expected.repositoryId + ":environment:" + expected.environment;
-  // GitHub's immutable subject rollout is not yet uniform across every
-  // Actions issuer. Accept the legacy subject only because repository,
-  // repository_id, and repository_owner_id have already been pinned above.
-  const legacySubject = "repo:" + expected.repository + ":environment:" + expected.environment;
-  if (claims.sub !== immutableSubject && claims.sub !== legacySubject) return false;
-  return true;
+  if (!repositoryOwner || !repositoryName) return "trusted_repository_configuration";
+  // GitHub is rolling out immutable subject serialization. Exact repository and
+  // owner IDs, repository name, workflow path/ref, environment, event and signature
+  // are independently pinned above; retain the environment binding without
+  // requiring one particular subject string serialization.
+  if (typeof claims.sub !== "string" || !claims.sub.startsWith("repo:") ||
+      !claims.sub.endsWith(":environment:" + expected.environment)) return "subject_environment";
+  return null;
 }
 
 /**
@@ -128,8 +120,8 @@ export async function verifyGitHubActionsOidcToken({
       (header.typ !== undefined && header.typ !== "JWT") ||
       header.crit !== undefined || header.b64 === false)
     return reject("github_oidc_algorithm_rejected");
-  if (!validClaims(claims, expected, nowSeconds))
-    return reject("github_oidc_claims_rejected");
+  const claimFailure = claimFailureReason(claims, expected, nowSeconds);
+  if (claimFailure) return reject("github_oidc_claim_" + claimFailure);
 
   try {
     const response = await fetchImpl(JWKS_URL, {

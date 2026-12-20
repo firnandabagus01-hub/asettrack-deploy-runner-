@@ -68,3 +68,11 @@ A missing dependency capsule is a hard stop, not a reason to relax network isola
 - Debug, staging, legacy, or non-Group package variants.
 - Production APK publication or automatic deployment.
 - Any paid runner, billing activation, or payment method.
+
+## Implemented capsule verification contract
+
+The automation repository now contains `devstudio/scripts/verify_android_dependency_capsule.py`. It verifies a ZIP capsule without extracting it or executing Gradle. The required `capsule-manifest.json` binds the exact Android Group revision/source SHA-256, pinned Gradle distribution identity, Android Gradle Plugin and Kotlin versions, source lockfile digests, dependency-verification metadata digest, HTTPS repository allow-list, and a complete per-artifact path/size/SHA-256 inventory.
+
+The verifier rejects path traversal, duplicate or unlisted members, special files, encrypted/unsupported ZIP entries, non-HTTPS repositories, artifacts outside the Gradle module cache, revision mismatch, missing integrity metadata, and any artifact byte or inventory mismatch. Its synthetic adversarial tests run in Foundation Validation.
+
+**Scope boundary:** this is the capsule *acceptance verifier*, not a capsule generator or an activation signal. It does not access B2, run Gradle, create a capsule from the live AsetTrack source, prove the source has dependency locking/verification metadata, or establish an Android sandbox image digest. Android Staging therefore remains locked until those independent inputs are produced and verified. Do not infer readiness from this verifier's CI passing.

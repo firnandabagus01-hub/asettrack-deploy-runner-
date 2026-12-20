@@ -207,9 +207,7 @@ export async function handleB2RevisionRunnerRequest({
   const url = new URL(request.url);
   if (url.search || url.hash) return reject("not_found", 404);
   const buildPaths = [BUILD_TICKET_PATH,NEXT_JOB_PATH,RESULT_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,BUILD_FAILURE_PATH];
-  if (buildPaths.includes(url.pathname) && env.B2_WEBSITE_STAGING_RUNNER_ENABLED !== "true")
-    return unavailable();
-  if (url.pathname === BUILD_ARTIFACT_PATH &&
+  if (buildPaths.includes(url.pathname) &&
       (env.B2_ARTIFACT_UPLOAD_ENABLED !== "true" ||
        typeof env.B2_ARTIFACT_APPLICATION_KEY_ID !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY_ID ||
        typeof env.B2_ARTIFACT_APPLICATION_KEY !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY ||

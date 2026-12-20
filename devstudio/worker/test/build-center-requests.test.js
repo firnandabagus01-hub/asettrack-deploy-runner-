@@ -208,10 +208,14 @@ test("Build Center queues a verified B2-native Website revision without a legacy
     }
   };
   const e=enabled(DB);
-  e.B2_WEBSITE_STAGING_RUNNER_ENABLED="true";
+  e.B2_REVISION_RUNNER_ENABLED="true";
+  e.SOURCE_REVISION_ACCESS_TICKETS_READY="true";
+  e.SOURCE_VAULT_DECRYPT_CHECK_ENABLED="true";
   e.B2_ARTIFACT_UPLOAD_ENABLED="true";
   e.B2_ARTIFACT_APPLICATION_KEY_ID="artifact-key-id";
   e.B2_ARTIFACT_APPLICATION_KEY="artifact-key-secret";
+  e.B2_ARTIFACT_READ_APPLICATION_KEY_ID="artifact-reader-key-id";
+  e.B2_ARTIFACT_READ_APPLICATION_KEY="artifact-reader-key-secret";
   e.B2_ARTIFACT_EXPECTED_BUCKET_ID="14e9650daea37a5dad2a021d";
   e.B2_ARTIFACT_EXPECTED_BUCKET_NAME="palapa-devstudio-vault";
   const response=await worker.fetch(request(body,{cookie:await cookie()},"asettrack-website"),e);
@@ -247,10 +251,14 @@ test("Build Center rejects B2 Website runner admission on a non-Website project 
     async batch() { batchCalled = true; return []; }
   };
   const e = enabled(DB);
-  e.B2_WEBSITE_STAGING_RUNNER_ENABLED = "true";
+  e.B2_REVISION_RUNNER_ENABLED = "true";
+  e.SOURCE_REVISION_ACCESS_TICKETS_READY = "true";
+  e.SOURCE_VAULT_DECRYPT_CHECK_ENABLED = "true";
   e.B2_ARTIFACT_UPLOAD_ENABLED = "true";
   e.B2_ARTIFACT_APPLICATION_KEY_ID = "artifact-key-id";
   e.B2_ARTIFACT_APPLICATION_KEY = "artifact-key-secret";
+  e.B2_ARTIFACT_READ_APPLICATION_KEY_ID = "artifact-reader-key-id";
+  e.B2_ARTIFACT_READ_APPLICATION_KEY = "artifact-reader-key-secret";
   e.B2_ARTIFACT_EXPECTED_BUCKET_ID = "14e9650daea37a5dad2a021d";
   e.B2_ARTIFACT_EXPECTED_BUCKET_NAME = "palapa-devstudio-vault";
   const response = await worker.fetch(

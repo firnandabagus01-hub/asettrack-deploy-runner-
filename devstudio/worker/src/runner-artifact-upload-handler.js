@@ -34,6 +34,7 @@ function configuredRunner(env) {
 function configuredArtifactVault(env) {
   return configuredRunner(env) &&
     ["B2_ARTIFACT_APPLICATION_KEY_ID","B2_ARTIFACT_APPLICATION_KEY",
+      "B2_ARTIFACT_READ_APPLICATION_KEY_ID","B2_ARTIFACT_READ_APPLICATION_KEY",
       "B2_ARTIFACT_EXPECTED_BUCKET_ID","B2_ARTIFACT_EXPECTED_BUCKET_NAME"]
       .every(key => typeof env[key] === "string" && env[key].length > 0);
 }
@@ -127,18 +128,39 @@ export async function handleRunnerArtifactUpload({
     const extension = row.target === "android-group" ? "apk" : "zip";
     const objectName = "devstudio/artifacts/" + row.project_id + "/" + row.job_id + "/run-" +
       claims.runId + "-attempt-" + claims.runAttempt + "-" + actualSha + "." + extension;
-    const vault = await vaultFactory({
+    const writer = await vaultFactory({
       applicationKeyId: env.B2_ARTIFACT_APPLICATION_KEY_ID,
       applicationKey: env.B2_ARTIFACT_APPLICATION_KEY,
       expectedBucketId: env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
       expectedBucketName: env.B2_ARTIFACT_EXPECTED_BUCKET_NAME,
-      requiredNamePrefix: "devstudio/artifacts/"
+      requiredNamePrefix: "devstudio/artifacts/",
+      requiredCapabilities: ["writeFiles"]
     });
-    const stored = await vault.putImmutable({
+    const stored = await writer.putImmutable({
       objectName, bytes, expectedSha256: actualSha, contentType: type
     });
-    if (!stored?.readbackVerified || stored.sha256 !== actualSha ||
-        stored.storedBytes !== bytes.byteLength) return reject("artifact_readback_failed",503);
+    if (!stored?.uploadReceiptVerified || stored.sha256 !== actualSha ||
+        stored.storedBytes !== bytes.byteLength || stored.objectName !== objectName)
+      return reject("artifact_upload_receipt_failed",503);
+
+    // The write-only credential never lists or downloads. A separate reader
+    // independently resolves the immutable object and verifies its SHA-256.
+    const reader = await vaultFactory({
+      applicationKeyId: env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
+      applicationKey: env.B2_ARTIFACT_READ_APPLICATION_KEY,
+      expectedBucketId: env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
+      expectedBucketName: env.B2_ARTIFACT_EXPECTED_BUCKET_NAME,
+      requiredNamePrefix: "devstudio/artifacts/",
+      requiredCapabilities: ["listFiles", "readFiles"]
+    });
+    const verified = await reader.getImmutable({
+      objectName, expectedSha256: actualSha, maximumBytes: MAX_ARTIFACT_BYTES
+    });
+    if (!verified?.readbackVerified || verified.sha256 !== actualSha ||
+        !(verified.bytes instanceof Uint8Array) ||
+        verified.bytes.byteLength !== bytes.byteLength ||
+        verified.storedBytes !== bytes.byteLength)
+      return reject("artifact_readback_failed",503);
 
     const finishedAt = new Date().toISOString();
     const actor = "github-actions:" + claims.repositoryId + ":" + claims.runId + ":" + claims.runAttempt;

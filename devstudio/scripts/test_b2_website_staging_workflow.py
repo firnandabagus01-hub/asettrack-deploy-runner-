@@ -92,7 +92,7 @@ allowed_firebase_secrets={
     "VITE_FIREBASE_STORAGE_BUCKET","VITE_FIREBASE_MESSAGING_SENDER_ID",
     "VITE_FIREBASE_APP_ID","VITE_FIREBASE_APPCHECK_SITE_KEY"
 }
-secret_refs=set(re.findall(r"\\$\\{\\{\\s*secrets\\.([A-Z0-9_]+)\\s*\\}\\}",text))
+secret_refs=set(re.findall(r"\$\{\{\s*secrets\.([A-Z0-9_]+)\s*\}\}",text))
 if secret_refs != allowed_firebase_secrets:
     raise SystemExit("FAIL: only the seven public Firebase web config values may enter the sandbox")
 if 'if [ "$VITE_FIREBASE_PROJECT_ID" != "palapa-toserba" ]' not in text:
@@ -106,7 +106,7 @@ if "workflow_run:" not in receipt or "workflow_dispatch:" not in receipt:
     raise SystemExit("FAIL: artifact receipt check must run after Worker deploy and support manual verification")
 if "/internal/b2-revision-runner/artifact-receipt" not in receipt or "id-token: write" not in receipt:
     raise SystemExit("FAIL: artifact receipt check must use the OIDC-protected Worker endpoint")
-if re.search(r"(?i)secrets\\.",receipt):
+if re.search(r"(?i)secrets\.",receipt):
     raise SystemExit("FAIL: artifact receipt check must not receive secrets")
 worker=Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8")
 if "devstudio-b2-artifact-receipt-check.yml" not in worker or "build.artifact.readback_verified" not in worker:

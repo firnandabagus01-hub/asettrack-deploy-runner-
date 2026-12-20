@@ -234,7 +234,11 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
-          oidc_token="$(cat "$work/oidc-token")"
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
+          oidc_response="$(curl --fail --silent --show-error --max-time 20 -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+          oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          unset oidc_response
+          echo "::add-mask::${oidc_token}"
           if [[ "$ALREADY_VERIFIED" == "true" ]]; then
             ticket_body="$(REVISION_ID="$REVISION_ID" python3 -c 'import json,os; print(json.dumps({"revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')"
             ticket_path="android-dependency-preflight-ticket"
@@ -252,7 +256,7 @@ jobs:
           import json, pathlib, sys
           try:
               value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-              code=value.get("error") or "unspecified"
+              code=value.get("diagnostic_code") or value.get("error") or "unspecified"
           except Exception:
               code="non_json_response"
           print("Worker error code:", str(code)[:120])

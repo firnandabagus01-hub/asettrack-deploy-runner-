@@ -122,7 +122,7 @@ db.execute(
     "INSERT INTO jobs(job_id,project_id,revision_id,environment_id,target,status,requested_by) "
     "VALUES('job-website-stale','project-website','revision-website','staging-website','website','queued','operator')"
 )
-add_ticket(db, "ticket-stale", "build-download", run_id="100000000010", job_id="job-website-stale")
+add_ticket(db, "ticket-stale", "build-download", run_id="100000000010", digest="f" * 64, job_id="job-website-stale")
 db.execute("UPDATE jobs SET status='running',runner_run_id='100000000010' WHERE job_id='job-website-stale'")
 db.execute("UPDATE jobs SET status='queued',runner_run_id=NULL WHERE job_id='job-website-stale'")
 assert db.execute("SELECT status,runner_run_id FROM jobs WHERE job_id='job-website-stale'").fetchone() == ('queued', None)

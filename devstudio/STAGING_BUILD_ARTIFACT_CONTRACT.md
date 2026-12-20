@@ -8,7 +8,7 @@ Build only from an immutable, previously verified source revision on a public Gi
 
 ## Fixed trust boundaries
 
-1. The private cloud vault is the target source of truth after migration acceptance. Until then, the PC folders are preserved as the temporary intake/recovery source; source enters the vault only through a separately controlled, checksum-verified owner-authorized intake process.
+1. The private Backblaze B2 vault (`devstudio/source/`) is the accepted source of truth for this project. Local PC folders are independent backup/recovery copies only and are not an intake prerequisite. GitHub remains control-plane/automation only; it must never become a source repository or artifact store.
 2. The workflow checks out only this automation repository. It must not check out an AsetTrack source repository or copy source into Git.
 3. Use only `ubuntu-24.04` GitHub-hosted runners. No self-hosted/private runner, paid runner, billing change, or payment method.
 4. The runner obtains a short-lived OIDC-bound ticket. B2 credentials remain exclusively in the Worker; never send them to a runner or build process.

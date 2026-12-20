@@ -27,7 +27,8 @@ test("probes writer and reader independently with exact artifact prefix and capa
   assert.equal(result.status, 200);
   assert.deepEqual(await result.json(), {
     bucket: "configured", prefix: "devstudio/artifacts/",
-    writer: "connected", reader: "connected",
+    writer: "connected", writer_diagnostic: "none",
+    reader: "connected", reader_diagnostic: "none",
     upload_activation: "locked", website_build: "not_started", android_build: "not_started"
   });
   assert.equal(calls.length, 2);
@@ -53,5 +54,7 @@ test("probe reports provider failures without leaking provider diagnostics", asy
   const body = await result.json();
   assert.equal(body.writer, "unavailable");
   assert.equal(body.reader, "unavailable");
+  assert.equal(body.writer_diagnostic, "probe_failed");
+  assert.equal(body.reader_diagnostic, "probe_failed");
   assert.equal(JSON.stringify(body).includes("secret-provider-detail"), false);
 });

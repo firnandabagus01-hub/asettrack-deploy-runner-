@@ -1,4 +1,5 @@
 name: DevStudio B2 Source Verification
+# Re-run the guarded latest-Android-source resolver after B2 registration.
 
 run-name: DevStudio B2 source verification - ${{ inputs.target || 'android-group' }} - ${{ inputs.revision_id || 'latest-unverified' }}
 

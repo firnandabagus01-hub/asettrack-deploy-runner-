@@ -74,6 +74,10 @@ jobs:
         run: python3 -m unittest devstudio/scripts/test_android_dependency_capsule.py
       - name: Compile Android dependency capsule verifier
         run: python3 -m py_compile devstudio/scripts/verify_android_dependency_capsule.py
+      - name: Test static Android dependency input preflight
+        run: python3 -m unittest devstudio/scripts/test_android_dependency_inputs.py
+      - name: Compile static Android dependency input preflight
+        run: python3 -m py_compile devstudio/scripts/inspect_android_dependency_inputs.py
       - name: Test vault reconciliation lease candidate migration
         run: python3 devstudio/scripts/test_vault_reconciliation_lease.py
       - name: Test vault reconciliation request nonce candidate migration

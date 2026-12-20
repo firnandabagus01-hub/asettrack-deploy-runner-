@@ -61,8 +61,8 @@ function safeId(value) {
  * Exposes immutable create + read-back only; no overwrite, hide, or delete API.
  */
 export async function createB2ArtifactVault({
-  applicationKeyId, applicationKey, expectedBucketId, expectedBucketName,
-  fetchImpl = fetch, timeoutMs = 15000
+  applicationKeyId, applicationKey, readerApplicationKeyId, readerApplicationKey,
+  expectedBucketId, expectedBucketName, fetchImpl = fetch, timeoutMs = 15000
 }) {
   if (typeof applicationKeyId !== "string" || !applicationKeyId ||
       typeof applicationKey !== "string" || !applicationKey ||
@@ -85,13 +85,13 @@ export async function createB2ArtifactVault({
   const storage = auth?.apiInfo?.storageApi;
   const allowed = storage?.allowed;
   const caps = allowed?.capabilities;
-  const expectedCaps = ["listFiles", "readFiles", "writeFiles"];
+  const expectedCaps = ["writeFiles"];
+  const writerOptionalCaps = new Set(["deleteFiles","writeBucketEncryption","writeBucketLogging",
+    "writeBucketLifecycleRules","writeBucketNotifications","writeBucketReplications","listBuckets"]);
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
-      !Array.isArray(caps) ||
-      caps.length !== expectedCaps.length ||
-      expectedCaps.some(cap => !caps.includes(cap)) ||
-      caps.includes("deleteFiles") ||
+      !Array.isArray(caps) || !expectedCaps.every(cap => caps.includes(cap)) ||
+      caps.some(cap => !expectedCaps.includes(cap) && !writerOptionalCaps.has(cap)) ||
       !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId ||
       allowed.buckets[0]?.name !== expectedBucketName ||
@@ -101,13 +101,36 @@ export async function createB2ArtifactVault({
   const apiBase = apiOrigin(storage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
   const downloadBase = apiOrigin(storage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
   const token = auth.authorizationToken;
+  if (typeof readerApplicationKeyId !== "string" || !readerApplicationKeyId ||
+      typeof readerApplicationKey !== "string" || !readerApplicationKey)
+    throw new Error("b2_artifact_reader_configuration_missing");
+  const readerResponse = await fetchImpl(AUTH_URL, {
+    method: "GET", headers: { authorization: "Basic " + btoa(readerApplicationKeyId + ":" + readerApplicationKey), accept: "application/json" },
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const readerAuth = await readJson(readerResponse);
+  const readerStorage = readerAuth?.apiInfo?.storageApi;
+  const readerAllowed = readerStorage?.allowed;
+  const readerCaps = readerAllowed?.capabilities;
+  const readerOptionalCaps = new Set(["listBuckets","readBuckets","readBucketLifecycleRules",
+    "readBucketEncryption","readBucketNotifications","readBucketLogging","readBucketReplications","shareFiles"]);
+  if (typeof readerAuth.authorizationToken !== "string" || !readerAuth.authorizationToken ||
+      typeof readerStorage?.apiUrl !== "string" || typeof readerStorage?.downloadUrl !== "string" ||
+      !Array.isArray(readerCaps) || !["listFiles","readFiles"].every(cap => readerCaps.includes(cap)) ||
+      readerCaps.some(cap => !["listFiles","readFiles"].includes(cap) && !readerOptionalCaps.has(cap)) ||
+      !Array.isArray(readerAllowed?.buckets) || readerAllowed.buckets.length !== 1 ||
+      readerAllowed.buckets[0]?.id !== expectedBucketId || readerAllowed.buckets[0]?.name !== expectedBucketName ||
+      readerAllowed.namePrefix !== KEY_PREFIX)
+    throw new Error("b2_artifact_reader_scope_or_capabilities_rejected");
+  const readerApiBase = apiOrigin(readerStorage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
+  const readerDownloadBase = apiOrigin(readerStorage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
+  const readerToken = readerAuth.authorizationToken;
 
-  async function apiJson(endpoint, body) {
-    const response = await fetchImpl(apiBase + "/b2api/v4/" + endpoint, {
+  async function apiJson(endpoint, body, readOnly = false) {
+    const response = await fetchImpl((readOnly ? readerApiBase : apiBase) + "/b2api/v4/" + endpoint, {
       method: "POST",
-      headers: { authorization: token, "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs)
+      headers: { authorization: readOnly ? readerToken : token, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs)
     });
     return readJson(response);
   }
@@ -118,7 +141,7 @@ export async function createB2ArtifactVault({
     async probe() {
       const listing = await apiJson("b2_list_file_names", {
         bucketId: expectedBucketId, prefix: PREFIX, maxFileCount: 1
-      });
+      }, true);
       if (!Array.isArray(listing.files) || listing.files.some(file =>
           typeof file?.fileName !== "string" || !file.fileName.startsWith(PREFIX)))
         throw new Error("b2_artifact_probe_response_rejected");
@@ -132,9 +155,9 @@ export async function createB2ArtifactVault({
           !Number.isSafeInteger(maximumBytes) || maximumBytes < 1 || maximumBytes > MAX_BYTES)
         throw new Error("b2_artifact_read_request_rejected");
       const encodedName = objectName.split("/").map(encodeURIComponent).join("/");
-      const url = downloadBase + "/file/" + encodeURIComponent(expectedBucketName) + "/" + encodedName;
+      const url = readerDownloadBase + "/file/" + encodeURIComponent(expectedBucketName) + "/" + encodedName;
       const response = await fetchImpl(url, {
-        method: "GET", headers: { authorization: token },
+        method: "GET", headers: { authorization: readerToken },
         signal: AbortSignal.timeout(timeoutMs)
       });
       const bytes = await readBytes(response, maximumBytes);
@@ -163,7 +186,7 @@ export async function createB2ArtifactVault({
         "-attempt-" + runAttempt + "-" + expectedSha256 + "." + extension;
       const existing = await apiJson("b2_list_file_names", {
         bucketId: expectedBucketId, prefix: objectName, maxFileCount: 1
-      });
+      }, true);
       if (Array.isArray(existing.files) && existing.files.some(file => file?.fileName === objectName))
         throw new Error("b2_artifact_object_already_exists");
       const upload = await apiJson("b2_get_upload_url", { bucketId: expectedBucketId });
@@ -194,10 +217,10 @@ export async function createB2ArtifactVault({
           receipt.fileName !== objectName || receipt.contentLength !== bytes.byteLength)
         throw new Error("b2_artifact_upload_receipt_mismatch");
 
-      const readbackUrl = new URL(downloadBase + "/b2api/v4/b2_download_file_by_id");
+      const readbackUrl = new URL(readerDownloadBase + "/b2api/v4/b2_download_file_by_id");
       readbackUrl.searchParams.set("fileId", receipt.fileId);
       const readback = await fetchImpl(readbackUrl.toString(), {
-        method: "GET", headers: { authorization: token },
+        method: "GET", headers: { authorization: readerToken },
         signal: AbortSignal.timeout(timeoutMs)
       });
       const readbackBytes = await readBytes(readback, MAX_BYTES);

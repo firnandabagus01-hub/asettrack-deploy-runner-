@@ -644,19 +644,31 @@ test("Website staging artifact endpoint rejects artifact digest mismatch before 
 
 
 test("result tickets are minted only for the active verified Website job and exact run", async () => {
-  let insertSql="";
-  const db=dbWith({
-    first:async sql=>sql.includes("FROM jobs j")?({
+  let insertSql="", readbackSql="";
+  const db=dbWith({first:async (sql,args)=>{
+    if(sql.includes("FROM jobs j")) return {
       job_id:"job-website-01",project_id:"project-asettrack-website",
       revision_id:"b2-revision-website",target:"website",status:"running",
       runner_run_id:claims.runId,source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64)
-    }):null
-  });
+    };
+    if(sql.includes("SELECT ticket_id FROM b2_revision_build_tickets")) {
+      readbackSql=sql;
+      return {ticket_id:args[0]};
+    }
+    return null;
+  }});
   const originalPrepare=db.prepare.bind(db);
   db.prepare=sql=>{
     const statement=originalPrepare(sql);
     const originalBind=statement.bind;
-    statement.bind=(...args)=>{if(sql.includes("INSERT INTO b2_revision_build_tickets"))insertSql=sql;return originalBind(...args);};
+    statement.bind=(...args)=>{
+      const bound=originalBind(...args);
+      if(sql.includes("INSERT INTO b2_revision_build_tickets")) {
+        insertSql=sql;
+        return {...bound,run:async()=>({success:true})};
+      }
+      return bound;
+    };
     return statement;
   };
   const response=await handleB2RevisionRunnerRequest({
@@ -670,8 +682,8 @@ test("result tickets are minted only for the active verified Website job and exa
   assert.equal(value.ticket_kind,"artifact-upload");
   assert.match(value.ticket,/^[A-Za-z0-9_-]{43}$/);
   assert.match(insertSql,/ticket_kind/);
+  assert.match(readbackSql,/consumed_at IS NULL/);
 });
-
 test("result ticket endpoint rejects unsupported ticket kind", async () => {
   const response=await handleB2RevisionRunnerRequest({
     request:request("/internal/b2-revision-runner/result-tickets",{

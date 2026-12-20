@@ -5,8 +5,6 @@ import { sha256Hex } from "./source-intake-contract.js";
 import { loadSourceRevisionDeltaChain, applySourceDeltasToPaths } from "./source-revision-delta.js";
 
 const PATH = "/api/v1/admin/source-vault/tree";
-const OBJECT_NAME = "devstudio/source/CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
-const EXPECTED_SHA256 = "0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772";
 const MAX_CONTAINER_BYTES = 50 * 1024 * 1024;
 const MAX_PLAINTEXT_BYTES = 250 * 1024 * 1024;
 const MAX_RETURNED_PATHS = 1000;
@@ -83,7 +81,12 @@ export async function handleB2SourceTree({ request, env, session,
       (projectSlug && !/^[a-z0-9][a-z0-9-]{0,62}$/.test(projectSlug)) ||
       (revisionId && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(revisionId)))
     return json(400, { error: "invalid_revision_selector" });
-  if (env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED !== "true" ||
+  const sourceObjectName = env.B2_SOURCE_BUNDLE_OBJECT_NAME;
+  const sourceSha256 = env.B2_SOURCE_BUNDLE_SHA256;
+  const sourceBytes = Number(env.B2_SOURCE_BUNDLE_BYTES);
+  if (!/^devstudio\/source\/[A-Za-z0-9._/-]+$/.test(sourceObjectName || "") ||
+      !/^[a-f0-9]{64}$/.test(sourceSha256 || "") || !Number.isSafeInteger(sourceBytes) || sourceBytes <= 0 ||
+      env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED !== "true" ||
       !env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64 ||
       !env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID ||
       !env.B2_SOURCE_INSPECTION_APPLICATION_KEY ||
@@ -132,13 +135,13 @@ export async function handleB2SourceTree({ request, env, session,
       expectedBucketName: env.B2_SOURCE_EXPECTED_BUCKET_NAME
     });
     stored = await inspector.readImmutable({
-      objectName: baseline?.container_object_key || OBJECT_NAME,
-      expectedSha256: baseline?.container_sha256 || EXPECTED_SHA256,
+      objectName: baseline?.container_object_key || sourceObjectName,
+      expectedSha256: baseline?.container_sha256 || sourceSha256,
       maximumBytes: MAX_CONTAINER_BYTES
     });
     if (!stored.readbackVerified ||
-        stored.sha256 !== (baseline?.container_sha256 || EXPECTED_SHA256) ||
-        stored.storedBytes !== (baseline?.container_bytes || 7731064))
+        stored.sha256 !== (baseline?.container_sha256 || sourceSha256) ||
+        stored.storedBytes !== (baseline?.container_bytes || sourceBytes))
       return json(503, { error: "source_bundle_identity_rejected" });
     plaintext = await decrypt({
       containerBytes: stored.bytes, derivedKeyBase64: env.B2_SOURCE_BUNDLE_DERIVED_KEY_B64,
@@ -153,8 +156,8 @@ export async function handleB2SourceTree({ request, env, session,
     if (paths.length > MAX_RETURNED_PATHS) return json(413, { error: "source_tree_path_limit" });
     return json(200, {
       connected: true, readOnly: true, sourceOfTruth: "backblaze-b2",
-      objectName: baseline?.container_object_key || OBJECT_NAME,
-      containerSha256: baseline?.container_sha256 || EXPECTED_SHA256,
+      objectName: baseline?.container_object_key || sourceObjectName,
+      containerSha256: baseline?.container_sha256 || sourceSha256,
       archiveEntries: paths.length, paths, sourceContentsReturned: false,
       revisionId: revisionId || null, appliedDeltas: deltaChain.length
     });

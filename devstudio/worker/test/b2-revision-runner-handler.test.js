@@ -101,6 +101,25 @@ test("Android source candidate resolves only the latest registered unverified re
   assert.deepEqual(expectedEvents,["workflow_dispatch","push"]);
 });
 
+test("Android source candidate reports whether registration is missing or already verified", async () => {
+  const db=dbWith({first:async sql=>{
+    if(sql.includes("NOT EXISTS (SELECT 1 FROM revision_verifications")) return null;
+    if(sql.includes("CASE WHEN EXISTS")) return {
+      revision_id:"b2-android-registered-verified",validation_level:"archive_safety_required_paths",verified:1
+    };
+    return null;
+  }});
+  const verifier=async({token})=>({ok:token===OIDC_TOKEN,value:{...claims,eventName:"push"}});
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-source-candidate",{
+      body:{target:"android-group"}
+    }),
+    env:{...env,DB:db},verifyOidc:verifier
+  });
+  assert.equal(response.status,409);
+  assert.deepEqual(await response.json(),{error:"android_source_revision_already_verified"});
+});
+
 test("ticket endpoint rejects malformed target/revision requests", async () => {
   const response = await handleB2RevisionRunnerRequest({
     request: request("/internal/b2-revision-runner/tickets", { body: { revision_id: "../source", target: "production" } }),

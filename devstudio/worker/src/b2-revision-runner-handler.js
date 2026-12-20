@@ -684,7 +684,21 @@ export async function handleB2RevisionRunnerRequest({
       ).bind(artifactId,row.job_id,row.project_id,row.revision_id,row.target,receipt.objectName,
         sourceSha,manifestSha,bytes.byteLength,contentType,"website-staging.zip",
         claims.runId,Number(claims.runAttempt),verifiedAt).run();
-      if (inserted?.success===false || Number(inserted?.meta?.changes)!==1)
+      if (inserted?.success===false)
+        return reject("b2_artifact_receipt_persistence_failed",503);
+      // The artifact trigger atomically completes the job. Confirm the immutable
+      // receipt and succeeded job from durable D1 state; do not depend on meta.changes.
+      const persistedArtifact=await env.DB.prepare(
+        "SELECT a.artifact_id FROM b2_build_artifacts a INNER JOIN jobs j ON j.job_id=a.job_id "+
+        "WHERE a.artifact_id=? AND a.job_id=? AND a.project_id=? AND a.revision_id=? AND a.target='website' "+
+        "AND a.object_key=? AND a.sha256=? AND a.manifest_sha256=? AND a.byte_length=? "+
+        "AND a.content_type=? AND a.file_name='website-staging.zip' AND a.run_id=? AND a.run_attempt=? "+
+        "AND a.readback_verified_at=? AND j.status='succeeded' AND j.runner_run_id=? "+
+        "AND j.artifact_object_key=a.object_key AND j.artifact_sha256=a.sha256"
+      ).bind(artifactId,row.job_id,row.project_id,row.revision_id,receipt.objectName,
+        sourceSha,manifestSha,bytes.byteLength,contentType,claims.runId,Number(claims.runAttempt),
+        verifiedAt,claims.runId).first();
+      if (persistedArtifact?.artifact_id!==artifactId)
         return reject("b2_artifact_receipt_persistence_failed",503);
       return json(201,{status:"succeeded",artifact_id:artifactId,job_id:row.job_id,
         revision_id:row.revision_id,object_key:receipt.objectName,sha256:sourceSha,

@@ -10,6 +10,7 @@ const TICKET_PATH = "/internal/b2-revision-runner/tickets";
 const BUNDLE_PATH = "/internal/b2-revision-runner/source-bundle";
 const REPORT_PATH = "/internal/b2-revision-runner/verification-report";
 const BUILD_TICKET_PATH = "/internal/b2-revision-runner/build-tickets";
+const RECONCILE_BUILD_PATH = "/internal/b2-revision-runner/reconcile-stale-build";
 const NEXT_JOB_PATH = "/internal/b2-revision-runner/next-job";
 const RESULT_TICKET_PATH = "/internal/b2-revision-runner/result-tickets";
 const BUILD_BUNDLE_PATH = "/internal/b2-revision-runner/build-source-bundle";
@@ -241,6 +242,61 @@ export async function handleB2RevisionRunnerRequest({
       if (!row) return new Response(null,{status:204,headers:{"cache-control":"no-store"}});
       return json(200,{job_id:row.job_id,revision_id:row.revision_id,target:row.target});
     } catch { return unavailable(); }
+  }
+
+  if (url.pathname === RECONCILE_BUILD_PATH) {
+    if (request.method !== "POST") return reject("method_not_allowed",405);
+    const auth = await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-website-staging.yml"));
+    if (auth.response) return auth.response;
+    const body = await readBoundedJson(request,2048);
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).sort().join(",") !== "job_id,previous_run_id,revision_id,target" ||
+        typeof body.job_id !== "string" || !/^[A-Za-z0-9-]{16,64}$/.test(body.job_id) ||
+        typeof body.revision_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id) ||
+        typeof body.previous_run_id !== "string" || !/^\\d{8,20}$/.test(body.previous_run_id) ||
+        body.target !== "website" || body.previous_run_id === auth.claims.runId)
+      return reject("invalid_stale_build_reconciliation_request");
+    try {
+      const stale = await env.DB.prepare(
+        "SELECT j.job_id,j.project_id,j.revision_id,j.runner_run_id,r.source_sha256,r.manifest_sha256 " +
+        "FROM jobs j INNER JOIN revisions r ON r.project_id=j.project_id AND r.revision_id=j.revision_id " +
+        "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id " +
+        "INNER JOIN projects p ON p.project_id=j.project_id " +
+        "WHERE j.job_id=? AND j.revision_id=? AND j.target='website' AND j.status='running' " +
+        "AND j.runner_run_id=? AND e.name='staging' AND e.approval_required=1 " +
+        "AND p.slug='asettrack-website' AND p.status='active' " +
+        "AND EXISTS (SELECT 1 FROM b2_revision_build_tickets t WHERE t.job_id=j.job_id " +
+        "AND t.revision_id=j.revision_id AND t.ticket_kind='build-download' " +
+        "AND t.run_id=? AND t.consumed_at IS NULL) " +
+        "AND NOT EXISTS (SELECT 1 FROM b2_build_artifacts a WHERE a.job_id=j.job_id)"
+      ).bind(body.job_id,body.revision_id,body.previous_run_id,body.previous_run_id).first();
+      if (!stale) return reject("stale_website_staging_job_not_reconcilable",409);
+      const eventId = "b2-build-reconcile:"+body.job_id+":"+auth.claims.runId+":"+auth.claims.runAttempt;
+      const results = await env.DB.batch([
+        env.DB.prepare("UPDATE jobs SET status='queued',runner_run_id=NULL WHERE job_id=? " +
+          "AND revision_id=? AND status='running' AND runner_run_id=?")
+          .bind(body.job_id,body.revision_id,body.previous_run_id),
+        env.DB.prepare("INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) " +
+          "VALUES(?,?,?,?,?,?,?)").bind(eventId,
+            "github-actions:"+auth.claims.repositoryId+":"+auth.claims.runId+":"+auth.claims.runAttempt,
+            "build.b2_revision_job.reconciled","job",body.job_id,stale.project_id,
+            JSON.stringify({revision_id:body.revision_id,target:"website",
+              previous_run_id:body.previous_run_id,reconciliation_run_id:auth.claims.runId,
+              reason:"orphaned_unconsumed_build_ticket_without_artifact"}))
+      ]);
+      if (!Array.isArray(results) || results.length !== 2 || results.some(result=>result?.success===false))
+        return reject("b2_build_job_reconciliation_rejected",409);
+      const queued = await env.DB.prepare(
+        "SELECT job_id FROM jobs WHERE job_id=? AND revision_id=? AND target='website' " +
+        "AND status='queued' AND runner_run_id IS NULL"
+      ).bind(body.job_id,body.revision_id).first();
+      if (queued?.job_id !== body.job_id) return reject("b2_build_job_reconciliation_rejected",409);
+      return json(200,{status:"reconciled",job_id:body.job_id,revision_id:body.revision_id,target:"website"});
+    } catch (error) {
+      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"b2_build_job_reconciliation_failed";
+      return reject(reason,503);
+    }
   }
 
   if (url.pathname === BUILD_TICKET_PATH) {

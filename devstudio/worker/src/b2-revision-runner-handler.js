@@ -645,11 +645,21 @@ export async function handleB2RevisionRunnerRequest({
           row.source_sha256!==row.verified_source_sha256 ||
           row.manifest_sha256!==row.verified_manifest_sha256 || row.manifest_sha256!==manifestSha)
         return reject("b2_artifact_job_or_revision_identity_mismatch",409);
+      const consumedAt=new Date().toISOString();
       const consumed=await env.DB.prepare(
         "UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id=? AND consumed_at IS NULL "+
         "AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
-      ).bind(new Date().toISOString(),row.ticket_id).run();
-      if (consumed?.success===false || Number(consumed?.meta?.changes)!==1)
+      ).bind(consumedAt,row.ticket_id).run();
+      if (consumed?.success===false)
+        return reject("b2_artifact_ticket_already_consumed",409);
+      // D1 run() metadata may omit meta.changes; confirm exact durable consumption.
+      const consumedReadback=await env.DB.prepare(
+        "SELECT ticket_id FROM b2_revision_build_tickets WHERE ticket_id=? AND ticket_sha256=? "+
+        "AND ticket_kind='artifact-upload' AND project_id=? AND revision_id=? AND job_id=? "+
+        "AND run_id=? AND run_attempt=? AND consumed_at=?"
+      ).bind(row.ticket_id,ticketHash,row.project_id,row.revision_id,row.job_id,
+        claims.runId,Number(claims.runAttempt),consumedAt).first();
+      if (consumedReadback?.ticket_id!==row.ticket_id)
         return reject("b2_artifact_ticket_already_consumed",409);
       const vault=await artifactVaultFactory({
         applicationKeyId:env.B2_ARTIFACT_APPLICATION_KEY_ID,

@@ -125,7 +125,13 @@ db.execute(
 # Seed an expired historical ticket directly; the normal admission guard correctly rejects new expired tickets.
 db.execute("DROP TRIGGER b2_revision_build_ticket_admission_guard")
 add_ticket(db, "ticket-stale", "build-download", run_id="100000000010", digest="f" * 64, job_id="job-website-stale", expires_at="2026-12-20T00:00:00.000Z", created_at=NOW)
+db.execute("DROP TRIGGER b2_revision_build_ticket_consume_once")
 db.execute("UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id='ticket-stale'", ("2026-12-20T00:30:00.000Z",))
+db.executescript("""CREATE TRIGGER b2_revision_build_ticket_consume_once
+BEFORE UPDATE OF consumed_at ON b2_revision_build_tickets
+WHEN OLD.consumed_at IS NOT NULL OR NEW.consumed_at IS NULL
+  OR OLD.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')
+BEGIN SELECT RAISE(ABORT, 'B2 build ticket may be consumed exactly once'); END;""")
 db.execute("UPDATE jobs SET status='running',runner_run_id='100000000010' WHERE job_id='job-website-stale'")
 db.execute("UPDATE jobs SET status='queued',runner_run_id=NULL WHERE job_id='job-website-stale'")
 assert db.execute("SELECT status,runner_run_id FROM jobs WHERE job_id='job-website-stale'").fetchone() == ('queued', None)

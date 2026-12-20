@@ -85,7 +85,7 @@ test("probes only the fixed B2 bucket and source prefix without exposing object 
     }
   });
 
-  assert.deepEqual(await vault.probe(), { connected: true, prefixScoped: true });
+  assert.deepEqual(await vault.probe(), { connected: true, prefixScoped: true, authorizationOnly: false });
   assert.deepEqual(listRequest, {
     bucketId, prefix: "devstudio/source/", maxFileCount: 1
   });
@@ -271,7 +271,7 @@ test("accepts the dedicated artifact prefix only when the B2 key is scoped to it
   });
 
   assert.deepEqual(vault.capabilities, ["listFiles", "readFiles", "writeFiles"]);
-  assert.deepEqual(await vault.probe(), { connected: true, prefixScoped: true });
+  assert.deepEqual(await vault.probe(), { connected: true, prefixScoped: true, authorizationOnly: false });
   assert.deepEqual(listRequest, {
     bucketId, prefix: "devstudio/artifacts/", maxFileCount: 1
   });

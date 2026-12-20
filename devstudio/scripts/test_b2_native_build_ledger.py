@@ -22,16 +22,16 @@ def rejected(db, sql, params=(), label="operation"):
     raise AssertionError(f"Database accepted forbidden {label}")
 
 
-def add_ticket(db, ticket_id, kind, run_id="100000000001", digest=None, job_id="job-website"):
+def add_ticket(db, ticket_id, kind, run_id="100000000001", digest=None, job_id="job-website", expires_at=FUTURE, created_at=None):
     db.execute(
         """INSERT INTO b2_revision_build_tickets
            (ticket_id,ticket_sha256,ticket_kind,project_id,revision_id,job_id,target,
             source_sha256,manifest_sha256,repository_id,owner_id,workflow_sha,workflow_ref,
-            environment,run_id,run_attempt,expires_at)
+            environment,run_id,run_attempt,expires_at,created_at)
            VALUES(?,?,?,?,?,?, 'website',?,?, '1488826638','352497178',?,
-             'refs/heads/main','staging',?,1,?)""",
+             'refs/heads/main','staging',?,1,?,COALESCE(?,strftime('%Y-%m-%dT%H:%M:%fZ','now')))""",
         (ticket_id, digest or (str(len(ticket_id) % 10) * 64), kind,
-         "project-website", "revision-website", job_id, SOURCE, MANIFEST, WORKFLOW, run_id, FUTURE),
+         "project-website", "revision-website", job_id, SOURCE, MANIFEST, WORKFLOW, run_id, expires_at, created_at),
     )
 
 
@@ -122,7 +122,16 @@ db.execute(
     "INSERT INTO jobs(job_id,project_id,revision_id,environment_id,target,status,requested_by) "
     "VALUES('job-website-stale','project-website','revision-website','staging-website','website','queued','operator')"
 )
-add_ticket(db, "ticket-stale", "build-download", run_id="100000000010", digest="f" * 64, job_id="job-website-stale")
+# Seed an expired historical ticket directly; the normal admission guard correctly rejects new expired tickets.
+db.execute("DROP TRIGGER b2_revision_build_ticket_admission_guard")
+add_ticket(db, "ticket-stale", "build-download", run_id="100000000010", digest="f" * 64, job_id="job-website-stale", expires_at="2026-12-20T00:00:00.000Z", created_at=NOW)
+db.execute("DROP TRIGGER b2_revision_build_ticket_consume_once")
+db.execute("UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id='ticket-stale'", ("2026-12-20T00:30:00.000Z",))
+db.executescript("""CREATE TRIGGER b2_revision_build_ticket_consume_once
+BEFORE UPDATE OF consumed_at ON b2_revision_build_tickets
+WHEN OLD.consumed_at IS NOT NULL OR NEW.consumed_at IS NULL
+  OR OLD.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')
+BEGIN SELECT RAISE(ABORT, 'B2 build ticket may be consumed exactly once'); END;""")
 db.execute("UPDATE jobs SET status='running',runner_run_id='100000000010' WHERE job_id='job-website-stale'")
 db.execute("UPDATE jobs SET status='queued',runner_run_id=NULL WHERE job_id='job-website-stale'")
 assert db.execute("SELECT status,runner_run_id FROM jobs WHERE job_id='job-website-stale'").fetchone() == ('queued', None)
@@ -192,7 +201,7 @@ assert db.execute(
 ).fetchone()[0] == 4
 assert db.execute(
     "SELECT COUNT(*) FROM audit_events WHERE action='build.b2_revision_ticket.consumed'"
-).fetchone()[0] == 1
+).fetchone()[0] == 2
 assert db.execute(
     "SELECT COUNT(*) FROM audit_events WHERE action='build.artifact.readback_verified'"
 ).fetchone()[0] == 1

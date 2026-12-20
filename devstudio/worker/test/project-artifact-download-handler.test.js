@@ -23,8 +23,8 @@ function harness({dbRow=row,artifact={bytes,storedBytes:bytes.byteLength,sha256:
   };
   const vaultFactory=async config=>{
     assert.equal(config.expectedBucketName,"palapa-devstudio-vault");
-    assert.equal(config.applicationKeyId,"read-key-id");
-    assert.equal(config.applicationKey,"read-key-secret");
+    assert.equal(config.applicationKeyId,env.B2_ARTIFACT_APPLICATION_KEY_ID);
+    assert.equal(config.applicationKey,env.B2_ARTIFACT_APPLICATION_KEY);
     vaultCalls++;
     return {readImmutable:async input=>{
       assert.equal(input.objectName,row.artifact_object_key);

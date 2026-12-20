@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "devstudio/worker/**"
+      - "devstudio/pages/**"
       - ".github/workflows/devstudio-worker-tests.yml"
   pull_request:
     paths:

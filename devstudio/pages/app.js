@@ -877,6 +877,25 @@ function renderWorkspaceData(){
   refreshBackup.type="button";
   refreshBackup.addEventListener("click",async()=>{refreshBackup.disabled=true;refreshBackup.textContent="Memuat…";try{await loadWorkspaceData();toast("Status Backup & Restore diperbarui.")}finally{refreshBackup.disabled=false;refreshBackup.textContent="Muat ulang status"}});
   backupActions.append(refreshBackup);
+  if(session?.is_owner===true){
+    const canaryButton=element("button","button-primary","Uji koneksi tulis & baca-balik B2");
+    const canaryStatus=element("pre","backup-registration-status","Canary belum dijalankan. Hanya menulis marker kecil ke devstudio/artifacts/artifact-canary/; tidak menyentuh source dan tidak menghapus objek.");
+    canaryButton.type="button";
+    canaryButton.addEventListener("click",async()=>{
+      if(!session?.is_owner||!session?.csrf_token)return;
+      canaryButton.disabled=true;canaryButton.textContent="Menjalankan canary…";
+      canaryStatus.textContent="Mengirim marker canary, membaca ulang objek, mencocokkan SHA-256, dan mencatat audit…";
+      try{
+        const result=await apiPost("/api/v1/admin/artifact-vault/canary",{});
+        if(result.status!=="verified"||result.readback_verified!==true||result.deleted!==false)throw Error("canary_response_not_verified");
+        canaryStatus.textContent=JSON.stringify(result,null,2);
+        toast("Canary B2 lulus: upload dan read-back SHA-256 terverifikasi.");
+      }catch(error){
+        canaryStatus.textContent="Canary belum berhasil: "+apiFailureMessage(error)+" ("+String(error.code||error.message||"unknown")+")";
+      }finally{canaryButton.disabled=false;canaryButton.textContent="Ulangi uji B2"}
+    });
+    backupActions.append(canaryButton,canaryStatus);
+  }
   if(session?.role==="admin"){
     const snapshotLink=element("a","button-secondary","Unduh snapshot terenkripsi");
     snapshotLink.href="/api/v1/admin/source-vault/download";

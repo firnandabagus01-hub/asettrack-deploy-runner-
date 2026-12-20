@@ -54,7 +54,7 @@ def validate_page():
     required = ("name=\"robots\" content=\"noindex,nofollow\"", "DEVELOPMENT",
         "AsetTrack Android", "AsetTrack Website", "Build Center", "Backup &amp; Restore",
         "Security", "Activity Log", "Code Studio", "AI Assistant",
-        "Editor patch terhubung", "Backup eksternal belum lengkap", "B2 · LOCKED", "Cloudflare Workers AI", 'id="ai-form"', 'id="ai-consent"',
+        "Editor patch terhubung", "Dropbox masih merupakan salinan lama", "B2 · VERIFIED", "Cloudflare Workers AI", 'id="ai-form"', 'id="ai-consent"',
         'href=\"/app.css\"', 'src=\"/app.js\"')
     for item in required:
         require(item in html, f"Dashboard content marker missing: {item}")

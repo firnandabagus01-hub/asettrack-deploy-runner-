@@ -153,7 +153,20 @@ jobs:
               target="android-group"
               mark_already_verified
               echo "Latest Android B2 revision is already attested; proceeding with read-only dependency preflight."
-            elif [[ "$status" != "200" ]]; then
+            elif [[ "$status" == "200" ]]; then
+              revision_id="$(python3 - "$work/candidate.json" <<'PY'
+          import json,pathlib,re,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("target")!="android-group": raise SystemExit("Candidate target mismatch.")
+          revision=value.get("revision_id","")
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",revision):
+              raise SystemExit("Candidate revision ID invalid.")
+          print(revision)
+          PY
+              )"
+              target="android-group"
+              echo "Resolved latest registered, unverified Android B2 source revision."
+            else
               echo "::error::Android B2 source candidate lookup failed (HTTP $status)."
               python3 - "$work/candidate.json" <<'PY'
           import json,pathlib,sys
@@ -166,18 +179,6 @@ jobs:
           PY
               exit 1
             fi
-            revision_id="$(python3 - "$work/candidate.json" <<'PY'
-          import json,pathlib,re,sys
-          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          if value.get("target")!="android-group": raise SystemExit("Candidate target mismatch.")
-          revision=value.get("revision_id","")
-          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",revision):
-              raise SystemExit("Candidate revision ID invalid.")
-          print(revision)
-          PY
-            )"
-            target="android-group"
-            echo "Resolved latest registered, unverified Android B2 source revision."
           else
             revision_id="$INPUT_REVISION_ID"
             target="$INPUT_TARGET"
@@ -254,7 +255,7 @@ jobs:
             exit 1
           fi
           python3 - "$work/ticket-response.json" "$work/tickets.json" <<'PY'
-          import json, pathlib, sys
+          import json, os, pathlib, sys
           value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           allowed=("android-dependency-preflight-download",) if os.environ.get("ALREADY_VERIFIED")=="true" else ("verify-download",)
           if value.get("ticket_kind") not in allowed or len(value.get("ticket","")) != 43:

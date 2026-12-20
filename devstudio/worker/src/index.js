@@ -628,7 +628,6 @@ async function createProjectJob(request, session, env, config, slug) {
           env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED!=="true" ||
           env.B2_ARTIFACT_UPLOAD_ENABLED!=="true" ||
           !env.B2_ARTIFACT_APPLICATION_KEY_ID || !env.B2_ARTIFACT_APPLICATION_KEY ||
-          !env.B2_ARTIFACT_READ_APPLICATION_KEY_ID || !env.B2_ARTIFACT_READ_APPLICATION_KEY ||
           !env.B2_ARTIFACT_EXPECTED_BUCKET_ID || !env.B2_ARTIFACT_EXPECTED_BUCKET_NAME)
         return unavailable();
       const jobId=crypto.randomUUID();
@@ -778,8 +777,9 @@ async function getSecurityPosture(request, session, env) {
       env.B2_ARTIFACT_EXPECTED_BUCKET_NAME);
     const artifactWriterConfigured = Boolean(env.B2_ARTIFACT_APPLICATION_KEY_ID &&
       env.B2_ARTIFACT_APPLICATION_KEY);
-    const artifactReaderConfigured = Boolean(env.B2_ARTIFACT_READ_APPLICATION_KEY_ID &&
-      env.B2_ARTIFACT_READ_APPLICATION_KEY);
+    // The same exact-prefix key can perform upload plus read-back when it has
+    // writeFiles, listFiles and readFiles; a separate reader remains optional.
+    const artifactReaderConfigured = artifactWriterConfigured;
     const artifactUploadConfigured = env.DEVSTUDIO_BUILD_CENTER_ENABLED === "true" &&
       env.B2_ARTIFACT_UPLOAD_ENABLED === "true" && artifactBucketConfigured &&
       artifactWriterConfigured && typeof env.API_RATE_LIMITER?.limit === "function";
@@ -789,7 +789,7 @@ async function getSecurityPosture(request, session, env) {
     const websiteRunnerConfigured = env.B2_REVISION_RUNNER_ENABLED === "true" &&
       env.SOURCE_REVISION_ACCESS_TICKETS_READY === "true" &&
       env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED === "true" &&
-      artifactUploadConfigured && artifactReaderConfigured;
+      artifactUploadConfigured;
     // Never expose environment values, secret presence details, account IDs, object keys,
     // or provider diagnostics.
     return json({ checks: [

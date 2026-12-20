@@ -1,5 +1,5 @@
 import { verifyGitHubActionsOidcToken } from "./github-oidc-verifier.js";
-import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
+import { createB2ArtifactVault } from "./b2-artifact-vault.js";
 import { sha256Hex } from "./source-intake-contract.js";
 
 const OWNER_ACTIVATION_REQUIRED = true;
@@ -64,7 +64,7 @@ async function readBounded(request, maximum = MAX_ARTIFACT_BYTES) {
 /** Upload one verified build artifact; source code is never executed by this endpoint. */
 export async function handleRunnerArtifactUpload({
   request, env, verifyOidc = verifyGitHubActionsOidcToken,
-  vaultFactory = createB2PrivateSourceVault, ownerActivationRequired = OWNER_ACTIVATION_REQUIRED
+  vaultFactory = createB2ArtifactVault, ownerActivationRequired = OWNER_ACTIVATION_REQUIRED
 }) {
   if (!request || !env) return reject("service_unavailable", 503);
   if (request.method !== "PUT") return reject("method_not_allowed", 405);
@@ -124,20 +124,21 @@ export async function handleRunnerArtifactUpload({
     if (row.target === "website" &&
         !(bytes[0] === 0x50 && bytes[1] === 0x4b)) return reject("website_archive_rejected",422);
 
-    const extension = row.target === "android-group" ? "apk" : "zip";
-    const objectName = "devstudio/artifacts/" + row.project_id + "/" + row.job_id + "/run-" +
-      claims.runId + "-attempt-" + claims.runAttempt + "-" + actualSha + "." + extension;
     const vault = await vaultFactory({
       applicationKeyId: env.B2_ARTIFACT_APPLICATION_KEY_ID,
       applicationKey: env.B2_ARTIFACT_APPLICATION_KEY,
+      readerApplicationKeyId: env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
+      readerApplicationKey: env.B2_ARTIFACT_READ_APPLICATION_KEY,
       expectedBucketId: env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
-      expectedBucketName: env.B2_ARTIFACT_EXPECTED_BUCKET_NAME,
-      requiredNamePrefix: "devstudio/artifacts/"
+      expectedBucketName: env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
     });
     const stored = await vault.putImmutable({
-      objectName, bytes, expectedSha256: actualSha, contentType: type
+      projectId: row.project_id, jobId: row.job_id, runId: claims.runId,
+      runAttempt: Number(claims.runAttempt), bytes, expectedSha256: actualSha, contentType: type
     });
-    if (!stored?.readbackVerified || stored.sha256 !== actualSha ||
+    const objectName = stored?.objectName;
+    if (typeof objectName !== "string" || !objectName.startsWith("devstudio/artifacts/") ||
+        !stored?.readbackVerified || stored.sha256 !== actualSha ||
         stored.storedBytes !== bytes.byteLength) return reject("artifact_readback_failed",503);
 
     const finishedAt = new Date().toISOString();

@@ -33,10 +33,9 @@ test("probes writer and reader independently with exact artifact prefix and capa
     reader_missing_capabilities: [], reader_unexpected_capabilities: [],
     upload_activation: "locked", website_build: "not_started", android_build: "not_started"
   });
-  assert.equal(calls.length, 2);
-  assert.deepEqual(calls[0].requiredCapabilities, ["writeFiles"]);
-  assert.deepEqual(calls[1].requiredCapabilities, ["listFiles", "readFiles"]);
-  assert.ok(calls.every(call => call.requiredNamePrefix === "devstudio/artifacts/"));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].applicationKeyId, env.B2_ARTIFACT_APPLICATION_KEY_ID);
+  assert.equal(calls[0].expectedBucketName, "palapa-devstudio-vault");
 });
 
 test("probe requires admin and explicit probe flag", async () => {
@@ -72,21 +71,35 @@ test("probe distinguishes safe B2 scope failures without leaking provider values
 });
 
 
+test("probe uses one combined prefix-scoped artifact key when no separate reader is configured", async () => {
+  const singleKeyEnv = { ...env };
+  delete singleKeyEnv.B2_ARTIFACT_READ_APPLICATION_KEY_ID;
+  delete singleKeyEnv.B2_ARTIFACT_READ_APPLICATION_KEY;
+  const result = await handleArtifactVaultProbe({ request: request(), env: singleKeyEnv, session,
+    vaultFactory: async options => {
+      assert.equal(options.applicationKeyId, "writer-id");
+      assert.equal(options.readerApplicationKeyId, undefined);
+      return { probe: async () => ({ connected: true, prefixScoped: true }) };
+    }
+  });
+  const body = await result.json();
+  assert.equal(body.writer, "connected");
+  assert.equal(body.reader, "connected");
+});
+
 test("probe reports only bounded capability names for precise repair", async () => {
   const result = await handleArtifactVaultProbe({ request: request(), env, session,
-    vaultFactory: async options => {
-      const error = options.requiredCapabilities.includes("writeFiles")
-        ? new Error("b2_source_key_required_capability_missing")
-        : new Error("b2_source_key_unexpected_capability_present");
-      if (options.requiredCapabilities.includes("writeFiles")) error.missingCapabilities = ["writeFiles"];
-      else error.unexpectedCapabilities = ["deleteFiles", "unexpected/provider-secret"];
+    vaultFactory: async () => {
+      const error = new Error("b2_artifact_key_scope_or_capabilities_rejected");
+      error.missingCapabilities = ["writeFiles"];
+      error.unexpectedCapabilities = ["deleteFiles", "unexpected/provider-secret"];
       throw error;
     }
   });
   const body = await result.json();
   assert.deepEqual(body.writer_missing_capabilities, ["writeFiles"]);
   assert.deepEqual(body.reader_unexpected_capabilities, ["deleteFiles"]);
-  assert.deepEqual(body.writer_unexpected_capabilities, []);
-  assert.deepEqual(body.reader_missing_capabilities, []);
+  assert.deepEqual(body.writer_unexpected_capabilities, ["deleteFiles"]);
+  assert.deepEqual(body.reader_missing_capabilities, ["writeFiles"]);
   assert.equal(JSON.stringify(body).includes("provider-secret"), false);
 });

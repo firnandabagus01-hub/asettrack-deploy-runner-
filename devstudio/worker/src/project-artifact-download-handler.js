@@ -1,4 +1,4 @@
-import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
+import { createB2ArtifactVault } from "./b2-artifact-vault.js";
 
 const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -15,7 +15,7 @@ function reject(error, status = 400) { return json(status, { error }); }
 function configured(env) {
   return env?.DEVSTUDIO_BUILD_CENTER_ENABLED === "true" && env.DB &&
     typeof env.DB.prepare === "function" && typeof env.API_RATE_LIMITER?.limit === "function" &&
-    ["B2_ARTIFACT_READ_APPLICATION_KEY_ID","B2_ARTIFACT_READ_APPLICATION_KEY",
+    ["B2_ARTIFACT_APPLICATION_KEY_ID","B2_ARTIFACT_APPLICATION_KEY",
       "B2_ARTIFACT_EXPECTED_BUCKET_ID","B2_ARTIFACT_EXPECTED_BUCKET_NAME"]
       .every(key => typeof env[key] === "string" && env[key].length > 0);
 }
@@ -27,7 +27,7 @@ function configured(env) {
  */
 export async function handleProjectArtifactDownload({
   request, env, session, slug, jobId,
-  vaultFactory = createB2PrivateSourceVault
+  vaultFactory = createB2ArtifactVault
 }) {
   if (!request || !env || !session) return reject("service_unavailable", 503);
   if (request.method !== "GET") return reject("method_not_allowed", 405);
@@ -74,14 +74,14 @@ export async function handleProjectArtifactDownload({
       return reject("artifact_metadata_rejected", 503);
 
     const vault = await vaultFactory({
-      applicationKeyId: env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
-      applicationKey: env.B2_ARTIFACT_READ_APPLICATION_KEY,
+      applicationKeyId: env.B2_ARTIFACT_APPLICATION_KEY_ID,
+      applicationKey: env.B2_ARTIFACT_APPLICATION_KEY,
+      readerApplicationKeyId: env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
+      readerApplicationKey: env.B2_ARTIFACT_READ_APPLICATION_KEY,
       expectedBucketId: env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
-      expectedBucketName: env.B2_ARTIFACT_EXPECTED_BUCKET_NAME,
-      requiredNamePrefix: "devstudio/artifacts/",
-      requiredCapabilities: ["listFiles", "readFiles"]
+      expectedBucketName: env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
     });
-    const artifact = await vault.getImmutable({
+    const artifact = await vault.readImmutable({
       objectName: row.artifact_object_key,
       expectedSha256: row.artifact_sha256,
       maximumBytes: MAX_ARTIFACT_BYTES

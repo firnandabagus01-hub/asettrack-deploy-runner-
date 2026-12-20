@@ -69,3 +69,26 @@ test("B2 artifact vault rejects wrong prefix and non-artifact content types whil
     bytes:new Uint8Array([1]),expectedSha256:"a".repeat(64),contentType:"text/html"}),
     /b2_artifact_content_type_rejected/);
 });
+
+
+test("B2 artifact vault supports one combined key for upload, listing and read-back",async()=>{
+  const calls=[];
+  const fetchImpl=async(url,options={})=>{
+    calls.push({url:String(url),options});
+    if(String(url).includes("b2_authorize_account")) {
+      assert.equal(options.headers.authorization,"Basic "+btoa("combined-key-id:combined-key-secret"));
+      return Response.json(writerAuthPayload);
+    }
+    if(String(url).includes("b2_list_file_names")) return Response.json({files:[]});
+    throw new Error("unexpected_b2_request");
+  };
+  const vault=await createB2ArtifactVault({
+    applicationKeyId:"combined-key-id",applicationKey:"combined-key-secret",
+    expectedBucketId:bucketId,expectedBucketName:bucketName,fetchImpl
+  });
+  const result=await vault.probe();
+  assert.deepEqual(result,{connected:true,prefixScoped:true});
+  assert.equal(calls.filter(call=>call.url.includes("b2_authorize_account")).length,2);
+  assert.ok(calls.every(call=>call.options.headers.authorization==="Basic "+btoa("combined-key-id:combined-key-secret") ||
+    call.options.headers.authorization==="account-token"));
+});

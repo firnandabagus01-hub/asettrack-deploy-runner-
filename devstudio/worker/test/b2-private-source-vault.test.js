@@ -119,7 +119,7 @@ const config = {
 test("B2 private source adapter requires bucket and prefix scoped read/write key", async () => {
   const bad = fakeProvider({ capabilities: ["listFiles","readFiles"] });
   await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: bad.fetchImpl }),
-    /b2_source_key_capabilities_mismatch/);
+    /b2_source_key_required_capability_missing/);
   const wrongPrefix = fakeProvider({ prefix: "source-transfer/" });
   await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: wrongPrefix.fetchImpl }),
     /b2_source_key_prefix_mismatch/);
@@ -128,10 +128,10 @@ test("B2 private source adapter requires bucket and prefix scoped read/write key
 test("B2 private source adapter rejects deleteFiles and every capability beyond exact read/write scope", async () => {
   const deleteCapability = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","deleteFiles"] });
   await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: deleteCapability.fetchImpl }),
-    /b2_source_key_.*_mismatch/);
+    /b2_source_key_unexpected_capability_present/);
   const accountWideCapability = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","listAllBucketNames"] });
   await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: accountWideCapability.fetchImpl }),
-    /b2_source_key_.*_mismatch/);
+    /b2_source_key_unexpected_capability_present/);
   const scopedWithListBuckets = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","listBuckets"] });
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: scopedWithListBuckets.fetchImpl });
   assert.deepEqual(vault.capabilities, ["listFiles", "readFiles", "writeFiles"]);

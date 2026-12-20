@@ -5,6 +5,11 @@ import worker from "../src/index.js";
 test("stale Website staging reconciliation is routed through the OIDC runner handler", async () => {
   const env = {
     APP_ORIGIN: "https://palapa-devstudio.firnanda-bagus01.workers.dev",
+    FIREBASE_PROJECT_ID: "palapa-devstudio",
+    FIREBASE_API_KEY: "test-public-api-key",
+    FIREBASE_AUTH_DOMAIN: "palapa-devstudio.firebaseapp.com",
+    FIREBASE_APP_ID: "test-app-id",
+    SESSION_SECRET: "s".repeat(40),
     ASSETS: { fetch: async () => new Response("assets") },
     B2_REVISION_RUNNER_ENABLED: "true",
     SOURCE_REVISION_ACCESS_TICKETS_READY: "true",

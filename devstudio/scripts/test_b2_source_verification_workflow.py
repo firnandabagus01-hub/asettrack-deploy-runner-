@@ -32,7 +32,8 @@ required = {
 
     "static Android dependency preflight": "inspect_android_dependency_inputs.py",
     "push candidate resolution": 'if [[ "$GITHUB_EVENT_NAME" == "push" ]]',
-    "B2 ticket endpoint": "/internal/b2-revision-runner/tickets",
+    "normal verification ticket path": 'ticket_path="tickets"',
+    "attested Android preflight ticket path": 'ticket_path="android-dependency-preflight-ticket"',
     "B2 source endpoint": "/internal/b2-revision-runner/source-bundle",
     "B2 report endpoint": "/internal/b2-revision-runner/verification-report",
     "source ticket sent separately from OIDC": "X-B2-Revision-Ticket",
@@ -57,7 +58,8 @@ for forbidden in (
     if forbidden in text:
         raise SystemExit(f"FAIL: forbidden build/cache/artifact behavior: {forbidden}")
 
-assert text.index("/internal/b2-revision-runner/tickets") < text.index("/internal/b2-revision-runner/source-bundle")
+assert text.index('ticket_path="tickets"') < text.index("/internal/b2-revision-runner/source-bundle")
+assert text.index('ticket_path="android-dependency-preflight-ticket"') < text.index("/internal/b2-revision-runner/source-bundle")
 assert text.index("/internal/b2-revision-runner/source-bundle") < text.index("verify_source_bundle.py")
 assert text.index("verify_source_bundle.py") < text.index("/internal/b2-revision-runner/verification-report")
 assert text.index("/internal/b2-revision-runner/verification-report") < text.index('rm -rf "$work"')

@@ -688,9 +688,10 @@ export async function handleB2RevisionRunnerRequest({
           row.environment !== claims.environment || row.run_id !== claims.runId ||
           Number(row.run_attempt) !== Number(claims.runAttempt))
         return reject("b2_revision_ticket_workflow_identity_mismatch", 403);
-      if (row.validation_level !== "archive_safety_required_paths" ||
-          TARGETS[row.target]?.slug !== row.slug)
-        return reject("b2_revision_registration_identity_mismatch", 409);
+      if (row.validation_level !== "archive_safety_required_paths")
+        return reject("b2_revision_registration_validation_level_mismatch", 409);
+      if (TARGETS[row.target]?.slug !== row.slug)
+        return reject("b2_revision_registration_project_slug_mismatch", 409);
 
       const inspector = await inspectorFactory({
         applicationKeyId: env.B2_SOURCE_INSPECTION_APPLICATION_KEY_ID,

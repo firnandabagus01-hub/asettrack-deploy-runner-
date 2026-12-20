@@ -81,7 +81,13 @@ jobs:
           assert re.fullmatch(r"devstudio/source/CURRENT-source-bundle-sanitized-[0-9]{8}T[0-9]{6}Z-[0-9]+\.enc", report["newObject"])
           assert re.fullmatch(r"[a-f0-9]{64}", report["newObjectSha256"])
           assert re.fullmatch(r"[a-f0-9]{64}", report["gradleDistributionSha256"])
-          print(json.dumps({k:v for k,v in report.items() if k not in ("excluded",)}, indent=2))
+          safe={k:v for k,v in report.items() if k not in ("excluded",)}
+          rendered=json.dumps(safe, indent=2)
+          print(rendered)
+          summary=pathlib.Path(__import__("os").environ["GITHUB_STEP_SUMMARY"])
+          summary.write_text("# B2 Android source repair — verified object identity\\n\\n"
+              "Encrypted object upload and read-back passed. Exact identity for registration follows.\\n\\n"
+              "```json\\n"+rendered+"\\n```\\n", encoding="utf-8")
           PY
 
       - name: Remove all temporary source and credential material

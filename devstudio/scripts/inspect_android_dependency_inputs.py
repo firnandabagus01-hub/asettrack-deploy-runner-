@@ -14,7 +14,7 @@ def safe_name(name):
         raise ValueError("android_source_path_rejected")
     return name
 
-def inspect(path):
+def inspect(path, external_gradle_distribution_sha256=None):
     with open(path, "rb") as f:
         if len(f.read(MAX_ARCHIVE + 1)) > MAX_ARCHIVE:
             raise ValueError("android_source_archive_too_large")
@@ -55,6 +55,13 @@ def inspect(path):
         distribution_sha = values.get("distributionSha256Sum","")
         if not HEX.fullmatch(distribution_sha):
             distribution_sha = None
+        external_sha = external_gradle_distribution_sha256.lower() if external_gradle_distribution_sha256 else None
+        if external_sha and not HEX.fullmatch(external_sha):
+            raise ValueError("android_external_gradle_distribution_checksum_invalid")
+        if distribution_sha and external_sha and distribution_sha.lower() != external_sha:
+            raise ValueError("android_gradle_distribution_checksum_conflict")
+        checksum_source = "source_wrapper" if distribution_sha else ("official_external_checksum" if external_sha else None)
+        distribution_sha = distribution_sha.lower() if distribution_sha else external_sha
 
         android_files = {n:info for n,info in files.items() if n.startswith(ROOT)}
         lock_paths = sorted(n for n in android_files if
@@ -84,7 +91,8 @@ def inspect(path):
             "source_archive_sha256": hashlib.sha256(open(path,"rb").read()).hexdigest(),
             "gradle_distribution_url":url,
             "gradle_version":match.group(1),
-            "gradle_distribution_sha256":distribution_sha.lower() if distribution_sha else None,
+            "gradle_distribution_sha256":distribution_sha,
+            "gradle_distribution_checksum_source":checksum_source,
             "android_gradle_plugin_versions":agp,
             "kotlin_plugin_versions":kotlin,
             "lockfiles":lock_paths,
@@ -96,9 +104,10 @@ def inspect(path):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--archive",required=True)
+    p.add_argument("--gradle-distribution-sha256",help="Trusted official Gradle distribution SHA-256 obtained independently from Gradle release checksums.")
     a=p.parse_args()
     try:
-        result=inspect(a.archive); print(json.dumps(result,sort_keys=True)); return 0 if result["ok"] else 2
+        result=inspect(a.archive,a.gradle_distribution_sha256); print(json.dumps(result,sort_keys=True)); return 0 if result["ok"] else 2
     except (OSError,ValueError,zipfile.BadZipFile,RuntimeError) as e:
         print(json.dumps({"ok":False,"status":"rejected","reason":str(e) or "android_source_preflight_failed","executed_project_code":False})); return 1
 if __name__=="__main__": raise SystemExit(main())

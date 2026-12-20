@@ -767,6 +767,22 @@ async function getSecurityPosture(request, session, env) {
       Boolean(env.B2_SOURCE_EXPECTED_BUCKET_ID) &&
       Boolean(env.B2_SOURCE_EXPECTED_BUCKET_NAME) &&
       typeof env.API_RATE_LIMITER?.limit === "function";
+    // Report only coarse configuration readiness. Never return secret values,
+    // key IDs, bucket IDs, or object names; presence does not prove credentials work.
+    const artifactBucketConfigured = Boolean(env.B2_ARTIFACT_EXPECTED_BUCKET_ID &&
+      env.B2_ARTIFACT_EXPECTED_BUCKET_NAME);
+    const artifactWriterConfigured = Boolean(env.B2_ARTIFACT_APPLICATION_KEY_ID &&
+      env.B2_ARTIFACT_APPLICATION_KEY);
+    const artifactReaderConfigured = Boolean(env.B2_ARTIFACT_READ_APPLICATION_KEY_ID &&
+      env.B2_ARTIFACT_READ_APPLICATION_KEY);
+    const artifactUploadConfigured = env.DEVSTUDIO_BUILD_CENTER_ENABLED === "true" &&
+      env.B2_ARTIFACT_UPLOAD_ENABLED === "true" && artifactBucketConfigured &&
+      artifactWriterConfigured && typeof env.API_RATE_LIMITER?.limit === "function";
+    const artifactDownloadConfigured = env.DEVSTUDIO_BUILD_CENTER_ENABLED === "true" &&
+      artifactBucketConfigured && artifactReaderConfigured &&
+      typeof env.API_RATE_LIMITER?.limit === "function";
+    const websiteRunnerConfigured = env.B2_WEBSITE_STAGING_RUNNER_ENABLED === "true" &&
+      artifactUploadConfigured;
     // Never expose environment values, secret presence details, account IDs, object keys,
     // or provider diagnostics.
     return json({ checks: [
@@ -777,6 +793,11 @@ async function getSecurityPosture(request, session, env) {
       { id: "rate_limiter", status: "configured" },
       { id: "private_source_vault", status: vaultStatus === "connected" ? "connected_legacy_key" : vaultStatus },
       { id: "source_vault_inspector", status: inspectorInputsPresent ? "configured_unverified" : "disabled" },
+      { id: "build_center", status: env.DEVSTUDIO_BUILD_CENTER_ENABLED === "true" ? "enabled" : "disabled" },
+      { id: "artifact_bucket", status: artifactBucketConfigured ? "configured_unverified" : "not_configured" },
+      { id: "artifact_upload", status: artifactUploadConfigured ? "configured_unverified" : "not_configured" },
+      { id: "artifact_download", status: artifactDownloadConfigured ? "configured_unverified" : "not_configured" },
+      { id: "website_staging_runner", status: websiteRunnerConfigured ? "configured_unverified" : "not_configured" },
       { id: "runner_verifier", status: "not_connected" },
       { id: "storage_cost_controls", status: "owner_confirmation_required" },
       { id: "free_tier_confirmation", status: "owner_confirmation_required" },

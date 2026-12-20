@@ -197,7 +197,9 @@ class SourceBundleVerifierTests(unittest.TestCase):
                 "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n")
         original = self.archive.read_bytes()
         checksum = "b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06"
-        report = self.verify(gradle_distribution_sha256=checksum)
+        source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="android-group")
+        report = VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha,
+                                       gradle_distribution_sha256=checksum)
         self.assertTrue(report["ok"])
         self.assertEqual(self.archive.read_bytes(), original)
 
@@ -209,8 +211,10 @@ class SourceBundleVerifierTests(unittest.TestCase):
             archive.writestr("gradle/wrapper/gradle-wrapper.jar", b"synthetic")
             archive.writestr("gradle/wrapper/gradle-wrapper.properties",
                 "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n")
+        source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="android-group")
         with self.assertRaisesRegex(VERIFY.VerificationError, "android_external_gradle_distribution_checksum_invalid"):
-            self.verify(gradle_distribution_sha256="not-a-checksum")
+            VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha,
+                                 gradle_distribution_sha256="not-a-checksum")
 
     def test_website_requires_all_nine_import_columns(self):
         with zipfile.ZipFile(self.archive, "w") as archive:

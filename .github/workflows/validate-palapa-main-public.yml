@@ -240,3 +240,42 @@ jobs:
           test -n "$CURRENT_SHA"
           test "$CURRENT_SHA" = "$PINNED_SHA" || { echo "::error::Monorepo main advanced during validation; refusing production approval."; exit 1; }
           echo "Verified Website, Android, and workflow checks on current source: $PINNED_SHA"
+
+      - name: Write immutable source validation manifest
+        env:
+          PINNED_SHA: ${{ needs.resolve-source.outputs.source_sha }}
+          WEBSITE_SHA: ${{ needs.website-worker.outputs.source_sha }}
+          ANDROID_SHA: ${{ needs.android-release.outputs.source_sha }}
+          WORKFLOW_SHA: ${{ needs.workflow-lint.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          test "$PINNED_SHA" = "$WEBSITE_SHA"
+          test "$PINNED_SHA" = "$ANDROID_SHA"
+          test "$PINNED_SHA" = "$WORKFLOW_SHA"
+          python3 - <<'PY'
+          import json, os
+          data = {
+            "schema": "palapa-source-validation/v1",
+            "source_sha": os.environ["PINNED_SHA"],
+            "website_sha": os.environ["WEBSITE_SHA"],
+            "android_sha": os.environ["ANDROID_SHA"],
+            "workflow_sha": os.environ["WORKFLOW_SHA"],
+            "runner_repository": os.environ["GITHUB_REPOSITORY"],
+            "runner_commit": os.environ["GITHUB_SHA"],
+            "validation_run_id": os.environ["GITHUB_RUN_ID"],
+            "validation_workflow": "Validate Palapa main on public runner",
+            "validation_branch": "main",
+            "verified": True
+          }
+          with open("palapa-source-validation.json", "w") as f:
+            json.dump(data, f, sort_keys=True)
+            f.write("\\n")
+          PY
+
+      - name: Upload immutable source validation manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: palapa-source-validation
+          path: palapa-source-validation.json
+          if-no-files-found: error
+          retention-days: 30

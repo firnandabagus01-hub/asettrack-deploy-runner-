@@ -24,6 +24,8 @@ required = {
     "B2 report endpoint": "/internal/b2-revision-runner/verification-report",
     "source ticket sent separately from OIDC": "X-B2-Revision-Ticket",
     "offline verifier invoked": "devstudio/scripts/verify_source_bundle.py",
+    "official checksum sourced upstream": "services.gradle.org",
+    "external checksum passed to verifier": '--gradle-distribution-sha256 "$gradle_checksum"',
     "source temp workspace private": 'install -d -m 0700 "$work"',
     "cleanup always runs": "if: ${{ always() }}",
     "source workspace deleted": 'rm -rf "$work"',

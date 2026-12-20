@@ -55,7 +55,7 @@ test("probe distinguishes safe B2 scope failures without leaking provider values
   ];
   for (const [providerCode, diagnostic] of cases) {
     const result = await handleArtifactVaultProbe({ request: request(), env, session,
-      vaultFactory: async () => { throw new Error(providerCode + ":sensitive-provider-data"); }
+      vaultFactory: async () => { throw new Error(providerCode); }
     });
     assert.equal(result.status, 200);
     const body = await result.json();

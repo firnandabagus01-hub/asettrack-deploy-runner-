@@ -56,8 +56,8 @@ test("B2 artifact vault enforces exact artifact prefix and verifies upload by SH
 });
 
 test("B2 artifact vault rejects wrong prefix and non-artifact content types while isolating writer permissions",async()=>{
-  const wrongPrefix={...readerAuthPayload,apiInfo:{storageApi:{...readerAuthPayload.apiInfo.storageApi,
-    allowed:{...readerAuthPayload.apiInfo.storageApi.allowed,namePrefix:"devstudio/workspace/"}}}};
+  const wrongPrefix={...writerAuthPayload,apiInfo:{storageApi:{...writerAuthPayload.apiInfo.storageApi,
+    allowed:{...writerAuthPayload.apiInfo.storageApi.allowed,namePrefix:"devstudio/workspace/"}}}};
   await assert.rejects(()=>createB2ArtifactVault({applicationKeyId:"k",applicationKey:"s",
     expectedBucketId:bucketId,expectedBucketName:bucketName,
     fetchImpl:async()=>Response.json(wrongPrefix)}),/b2_artifact_key_scope_or_capabilities_rejected/);

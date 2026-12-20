@@ -189,7 +189,7 @@ rejected(
 
 assert db.execute(
     "SELECT COUNT(*) FROM audit_events WHERE action='build.b2_revision_ticket.issued'"
-).fetchone()[0] == 3
+).fetchone()[0] == 4
 assert db.execute(
     "SELECT COUNT(*) FROM audit_events WHERE action='build.b2_revision_ticket.consumed'"
 ).fetchone()[0] == 1

@@ -673,6 +673,41 @@ test("Website staging artifact endpoint requires scoped ticket and verified B2 r
   assert.equal(result.sha256,artifactSha);
 });
 
+test("Website staging artifact upload measures streamed bytes when Content-Length is malformed", async () => {
+  const artifact=new Uint8Array([80,75,3,4,1,2,3]);
+  const hash=async bytes=>{
+    const value=await crypto.subtle.digest("SHA-256",bytes);
+    return Array.from(new Uint8Array(value),b=>b.toString(16).padStart(2,"0")).join("");
+  };
+  const artifactSha=await hash(artifact);
+  const manifestSha="b".repeat(64);
+  const db=dbWith({first:async sql=>sql.includes("FROM b2_revision_build_tickets")?({
+    ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
+    revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
+    source_sha256:"a".repeat(64),manifest_sha256:manifestSha,repository_id:claims.repositoryId,
+    owner_id:claims.ownerId,workflow_sha:claims.workflowSha,workflow_ref:claims.ref,
+    environment:"staging",run_id:claims.runId,run_attempt:1,job_status:"running",
+    runner_run_id:claims.runId,verified_source_sha256:"a".repeat(64),
+    verified_manifest_sha256:manifestSha
+  }):null});
+  const request=new Request("https://devstudio.invalid/internal/b2-revision-runner/artifact-upload",{
+    method:"POST",headers:{authorization:"Bearer "+OIDC_TOKEN,
+      "x-b2-build-ticket":"t".repeat(43),"x-artifact-sha256":artifactSha,
+      "x-manifest-sha256":manifestSha,"content-type":"application/zip",
+      "cf-connecting-ip":"192.0.2.10"},body:artifact
+  });
+  request.headers.set("content-length","invalid-length");
+  const response=await handleB2RevisionRunnerRequest({
+    request,env:{...env,DB:db},verifyOidc,
+    artifactVaultFactory:async()=>({putImmutable:async()=>({
+      objectName:"devstudio/artifacts/project-asettrack-website/job-website-01/"+claims.runId+"-attempt-1-"+artifactSha+".zip",
+      storedBytes:artifact.byteLength,sha256:artifactSha,readbackVerified:true,immutable:true
+    })})
+  });
+  assert.equal(response.status,201);
+  assert.equal((await response.json()).readback_verified,true);
+});
+
 test("Website staging artifact endpoint reports a bounded diagnostic when the request body is unavailable", async () => {
   const response=await handleB2RevisionRunnerRequest({
     request:new Request("https://devstudio.invalid/internal/b2-revision-runner/artifact-upload",{

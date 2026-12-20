@@ -165,14 +165,26 @@ jobs:
           oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
           unset oidc_response
           echo "::add-mask::${oidc_token}"
-          if ! curl --fail --silent --show-error --max-time 120 \
+          status="$(curl --silent --show-error --max-time 120 --output "$work/source-response.json" --write-out '%{http_code}' \
             -H "Authorization: Bearer $oidc_token" \
             -H "X-B2-Revision-Ticket: $ticket" \
             -D "$work/source.headers" --output "$work/source.zip" \
-            "$WORKER_ORIGIN/internal/b2-revision-runner/source-bundle"; then
-            echo "::error::B2 source retrieval or Worker verification failed."
+            "$WORKER_ORIGIN/internal/b2-revision-runner/source-bundle" || true)"
+          if [[ "$status" != "200" ]]; then
+            echo "::error::B2 source retrieval rejected by Worker (HTTP $status)."
+            python3 - "$work/source.zip" <<'PY'
+          import json, pathlib, sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              code=value.get("error") or "unspecified"
+          except Exception:
+              code="non_json_response"
+          print("Worker error code:", str(code)[:120])
+          PY
             exit 1
           fi
+          mv "$work/source.zip" "$work/source-response-body.zip"
+          mv "$work/source-response-body.zip" "$work/source.zip"
           unset ticket oidc_token
           python3 - "$work/source.headers" "$work/manifest.json" "$work/tickets.json" <<'PY'
           import base64, json, pathlib, sys

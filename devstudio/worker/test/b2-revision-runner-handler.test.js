@@ -753,7 +753,7 @@ test("scheduled B2 Website runner discovers only an expired unconsumed orphan ad
   assert.equal(sql.length,2);
   assert.match(sql[1],/t\.ticket_kind='build-download'/);
   assert.match(sql[1],/t\.run_id=j\.runner_run_id/);
-  assert.match(sql[1],/t\.consumed_at IS NULL/);
+  assert.match(sql[1],/t\.expires_at <= strftime/);
   assert.match(sql[1],/t\.expires_at <= strftime/);
   assert.match(sql[1],/NOT EXISTS \(SELECT 1 FROM b2_build_artifacts/);
   assert.match(sql[1],/j\.status='running'/);

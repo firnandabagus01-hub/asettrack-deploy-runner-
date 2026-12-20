@@ -25,8 +25,7 @@ jobs:
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
     steps:
-      - name: Resolve and record current canonical monorepo main
-        id: source
+      - name: Checkout current canonical monorepo main
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
@@ -35,6 +34,7 @@ jobs:
           persist-credentials: false
           path: source
       - name: Export immutable source SHA
+        id: source
         working-directory: source
         run: |
           set -euo pipefail
@@ -222,17 +222,21 @@ jobs:
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
-      - name: Verify all jobs used the same current source commit
+      - name: Verify all jobs used the pinned source and main has not advanced
         working-directory: source
         env:
           WEBSITE_SHA: ${{ needs.website-worker.outputs.source_sha }}
           ANDROID_SHA: ${{ needs.android-release.outputs.source_sha }}
           WORKFLOW_SHA: ${{ needs.workflow-lint.outputs.source_sha }}
+          PINNED_SHA: ${{ needs.resolve-source.outputs.source_sha }}
+          GH_TOKEN: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
         run: |
           set -euo pipefail
-          CURRENT_SHA="$(git rev-parse HEAD)"
-          test -n "$WEBSITE_SHA"
+          test -n "$PINNED_SHA"
+          test "$WEBSITE_SHA" = "$PINNED_SHA" || { echo "::error::Website did not validate the pinned source."; exit 1; }
           test "$WEBSITE_SHA" = "$ANDROID_SHA" || { echo "::error::Website and Android jobs validated different source commits."; exit 1; }
           test "$WEBSITE_SHA" = "$WORKFLOW_SHA" || { echo "::error::Workflow lint validated a different source commit."; exit 1; }
-          test "$CURRENT_SHA" = "$WEBSITE_SHA" || { echo "::error::Monorepo main advanced during validation; refusing production approval."; exit 1; }
-          echo "Verified exact current source commit: $CURRENT_SHA"
+          CURRENT_SHA="$(git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" ls-remote https://github.com/firnandabagus01-hub/Palapa-Production-Work.git refs/heads/main | cut -f1)"
+          test -n "$CURRENT_SHA"
+          test "$CURRENT_SHA" = "$PINNED_SHA" || { echo "::error::Monorepo main advanced during validation; refusing production approval."; exit 1; }
+          echo "Verified Website, Android, and workflow checks on current source: $PINNED_SHA"

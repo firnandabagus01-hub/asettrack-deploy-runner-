@@ -1,4 +1,4 @@
-import hashlib, importlib.util, tempfile, unittest, zipfile
+import importlib.util, tempfile, unittest, zipfile
 from pathlib import Path
 
 SCRIPT=Path(__file__).with_name("inspect_android_dependency_inputs.py")
@@ -9,11 +9,10 @@ class AndroidDependencyPreflightTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         self.archive=Path(self.tmp.name)/"source.zip"
-        self.write(complete=True)
+        self.write()
     def tearDown(self): self.tmp.cleanup()
-    def write(self,complete):
-        wrapper=("distributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip\\n"
-                 "distributionSha256Sum="+"a"*64+"\\n")
+    def write(self, url="https://services.gradle.org/distributions/gradle-8.9-bin.zip", complete=True):
+        wrapper="distributionUrl="+url.replace(":","\\:")+"\n"+"distributionSha256Sum="+"a"*64+"\n"
         with zipfile.ZipFile(self.archive,"w",zipfile.ZIP_DEFLATED) as z:
             z.writestr("ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.properties",wrapper)
             z.writestr("ANDROID/04_PRODUCTION_WORK/app/build.gradle",
@@ -34,11 +33,8 @@ class AndroidDependencyPreflightTests(unittest.TestCase):
         self.assertIn("dependency_lockfiles",result["missing_requirements"])
         self.assertIn("gradle_verification_metadata",result["missing_requirements"])
     def test_rejects_untrusted_gradle_distribution_url(self):
-        self.write(complete=True)
-        with zipfile.ZipFile(self.archive,"a") as z:
-            z.writestr("ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.properties",
-                "distributionUrl=http://evil.test/gradle.zip")
-        with self.assertRaisesRegex(ValueError,"android_source_duplicate_path"):
+        self.write(url="http://evil.test/gradle.zip")
+        with self.assertRaisesRegex(ValueError,"android_gradle_distribution_url_unpinned_or_rejected"):
             MODULE.inspect(self.archive)
 
 if __name__=="__main__": unittest.main()

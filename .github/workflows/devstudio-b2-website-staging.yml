@@ -390,6 +390,17 @@ jobs:
             "$NODE_SANDBOX_IMAGE" sh -euc ': > /tmp/npm-globalrc; npm run lint && npm test && npm run build' \
             > "$work/sandbox-build.log" 2>&1; then
             echo "::error::Isolated offline website build failed; private build logs will be deleted."
+            python3 - "$work/sandbox-build.log" <<'PY'
+          import pathlib,re,sys
+          lines=pathlib.Path(sys.argv[1]).read_text(encoding="utf-8",errors="replace").splitlines()
+          selected=[line for line in lines[-120:] if re.search(r"error|failed|failure|not found|cannot|missing|expected|actual|assert|eslint|vite|test|warning",line,re.I)]
+          if not selected: selected=lines[-12:]
+          for line in selected[-24:]:
+              line=re.sub(r"https?://\\S+","[url]",line)
+              line=re.sub(r"(?i)(authorization|token|secret|password|api[_-]?key)\\s*[:=]\\s*\\S+",r"\\1=[redacted]",line)
+              line=re.sub(r"\\b[A-Za-z0-9_-]{40,}\\b","[redacted-token]",line)
+              print("Sandbox diagnostic:",line[:280])
+          PY
             exit 1
           fi
           test -d "$work/build/dist"

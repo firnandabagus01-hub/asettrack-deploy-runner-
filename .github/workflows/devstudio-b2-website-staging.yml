@@ -385,9 +385,9 @@ jobs:
             --cap-drop=ALL --security-opt no-new-privileges:true \
             --pids-limit=256 --memory=5g --cpus=2 --user=1000:1000 \
             -e CI=true -e HOME=/tmp \
-            -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/dev/null \
+            -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/tmp/npm-globalrc \
             -v "$work/build:/workspace:rw" -w /workspace \
-            "$NODE_SANDBOX_IMAGE" sh -euc 'npm run lint && npm test && npm run build' \
+            "$NODE_SANDBOX_IMAGE" sh -euc ': > /tmp/npm-globalrc; npm run lint && npm test && npm run build' \
             > "$work/sandbox-build.log" 2>&1; then
             echo "::error::Isolated offline website build failed; private build logs will be deleted."
             exit 1

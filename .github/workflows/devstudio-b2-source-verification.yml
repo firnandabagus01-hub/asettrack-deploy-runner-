@@ -1,8 +1,12 @@
 name: DevStudio B2 Source Verification
 
-run-name: DevStudio B2 source verification - ${{ inputs.target }} - ${{ inputs.revision_id }}
+run-name: DevStudio B2 source verification - ${{ inputs.target || 'android-group' }} - ${{ inputs.revision_id || 'latest-unverified' }}
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/devstudio-b2-source-verification.yml"
   workflow_dispatch:
     inputs:
       revision_id:
@@ -22,7 +26,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: devstudio-b2-source-verification-${{ inputs.revision_id }}
+  group: devstudio-b2-source-verification-${{ inputs.revision_id || 'android-group-latest' }}
   cancel-in-progress: false
 
 jobs:
@@ -43,11 +47,15 @@ jobs:
       - name: Validate request and create private temporary workspace
         shell: bash
         env:
-          REVISION_ID: ${{ inputs.revision_id }}
-          TARGET: ${{ inputs.target }}
+          REVISION_ID: ${{ steps.resolve_source.outputs.revision_id }}
+          TARGET: ${{ steps.resolve_source.outputs.target }}
         run: |
           set -euo pipefail
-          [[ "$REVISION_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::Invalid revision ID."; exit 2; }
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            TARGET="android-group"
+            REVISION_ID="AUTO"
+          fi
+          [[ "$REVISION_ID" == "AUTO" || "$REVISION_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::Invalid revision ID."; exit 2; }
           [[ "$TARGET" == "website" || "$TARGET" == "android-group" ]] || { echo "::error::Invalid target."; exit 2; }
           work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
           install -d -m 0700 "$work"
@@ -105,6 +113,58 @@ jobs:
           chmod 0600 "$work/oidc-token"
           unset oidc_token
           echo "GitHub OIDC token acquisition passed."
+
+      - name: Resolve latest registered Android source revision
+        id: resolve_source
+        shell: bash
+        env:
+          INPUT_REVISION_ID: ${{ inputs.revision_id }}
+          INPUT_TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            oidc_token="$(cat "$work/oidc-token")"
+            status="$(curl --silent --show-error --max-time 30 --output "$work/candidate.json" --write-out '%{http_code}' \
+              -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
+              --data '{"target":"android-group"}' "$WORKER_ORIGIN/internal/b2-revision-runner/android-source-candidate")"
+            unset oidc_token
+            if [[ "$status" != "200" ]]; then
+              echo "::error::Android B2 source candidate lookup failed (HTTP $status)."
+              python3 - "$work/candidate.json" <<'PY'
+          import json,pathlib,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              code=value.get("diagnostic_code") or value.get("error","unknown")
+          except Exception:
+              code="non_json_response"
+          print("Worker diagnostic:",str(code)[:120])
+          PY
+              exit 1
+            fi
+            revision_id="$(python3 - "$work/candidate.json" <<'PY'
+          import json,pathlib,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("target")!="android-group": raise SystemExit("Candidate target mismatch.")
+          revision=value.get("revision_id","")
+          import re
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",revision):
+              raise SystemExit("Candidate revision ID invalid.")
+          print(revision)
+          PY
+            )"
+            target="android-group"
+            echo "Resolved latest registered, unverified Android B2 source revision."
+          else
+            revision_id="$INPUT_REVISION_ID"
+            target="$INPUT_TARGET"
+          fi
+          [[ "$revision_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::Resolved revision ID invalid."; exit 2; }
+          [[ "$target" == "website" || "$target" == "android-group" ]] || { echo "::error::Resolved target invalid."; exit 2; }
+          printf '%s\n' "$revision_id" > "$work/revision-id"
+          printf '%s\n' "$target" > "$work/target"
+          echo "revision_id=$revision_id" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
 
       - name: Request one-time B2 revision ticket from DevStudio Worker
         shell: bash
@@ -184,7 +244,7 @@ jobs:
           fi
           unset ticket oidc_token
           python3 - "$work/source.headers" "$work/manifest.json" "$work/tickets.json" <<'PY'
-          import base64, json, pathlib, sys
+          import base64, json, os, pathlib, sys
           lines=pathlib.Path(sys.argv[1]).read_text(encoding="latin-1").splitlines()
           def header(name):
               values=[line.split(":",1)[1].strip() for line in lines if line.lower().startswith(name.lower()+":")]
@@ -197,7 +257,7 @@ jobs:
           if header("x-b2-revision-ticket-id") != ticket["ticket_id"]:
               raise SystemExit("Downloaded source ticket identity mismatch.")
           manifest=json.loads(raw)
-          if manifest.get("revision_id") != "${{ inputs.revision_id }}" or manifest.get("target") != "${{ inputs.target }}":
+          if manifest.get("revision_id") != os.environ["REVISION_ID"] or manifest.get("target") != os.environ["TARGET"]:
               raise SystemExit("Downloaded source manifest does not match requested revision.")
           PY
           source_sha="$(sha256sum "$work/source.zip" | cut -d' ' -f1)"
@@ -235,7 +295,7 @@ jobs:
           gradle_checksum="${gradle_checksum,,}"
           printf '%s\n' "$gradle_checksum" > "$work/gradle-distribution-sha256"
           echo "Official Gradle distribution SHA-256 from services.gradle.org: $gradle_checksum"
-          if [[ "${{ inputs.target }}" == "android-group" ]]; then
+          if [[ "$TARGET" == "android-group" ]]; then
             set +e
             python3 devstudio/scripts/inspect_android_dependency_inputs.py --archive "$work/source.zip" \
               --gradle-distribution-sha256 "$gradle_checksum" > "$work/android-dependency-preflight.json"

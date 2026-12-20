@@ -87,9 +87,9 @@ jobs:
           print(previous)
           PY
           )"
-            JOB_ID="$(printf '%s\\n' "$values" | sed -n '1p')"
-            REVISION_ID="$(printf '%s\\n' "$values" | sed -n '2p')"
-            PREVIOUS_RUN_ID="$(printf '%s\\n' "$values" | sed -n '3p')"
+            JOB_ID="$(printf '%s\n' "$values" | sed -n '1p')"
+            REVISION_ID="$(printf '%s\n' "$values" | sed -n '2p')"
+            PREVIOUS_RUN_ID="$(printf '%s\n' "$values" | sed -n '3p')"
           else
             JOB_ID="$INPUT_JOB_ID"
             REVISION_ID="$INPUT_REVISION_ID"

@@ -79,12 +79,17 @@ jobs:
               raise SystemExit("Queued B2 job identity rejected.")
           if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",revision):
               raise SystemExit("Queued B2 revision identity rejected.")
+          previous=value.get("previous_run_id","")
+          if previous and not re.fullmatch(r"[0-9]{8,20}",str(previous)):
+              raise SystemExit("Prior Website runner identity rejected.")
           print(job)
           print(revision)
+          print(previous)
           PY
           )"
-            JOB_ID="$(printf '%s\n' "$values" | sed -n '1p')"
-            REVISION_ID="$(printf '%s\n' "$values" | sed -n '2p')"
+            JOB_ID="$(printf '%s\\n' "$values" | sed -n '1p')"
+            REVISION_ID="$(printf '%s\\n' "$values" | sed -n '2p')"
+            PREVIOUS_RUN_ID="$(printf '%s\\n' "$values" | sed -n '3p')"
           else
             JOB_ID="$INPUT_JOB_ID"
             REVISION_ID="$INPUT_REVISION_ID"

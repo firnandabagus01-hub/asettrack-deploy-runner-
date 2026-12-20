@@ -750,11 +750,21 @@ export async function handleB2RevisionRunnerRequest({
         return reject("b2_revision_manifest_identity_mismatch", 422);
 
       const consumedAt = new Date().toISOString();
-      const consumed = await env.DB.prepare(
+      await env.DB.prepare(
         "UPDATE source_revision_access_tickets SET consumed_at=? " +
-        "WHERE ticket_id=? AND consumed_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
-      ).bind(consumedAt, row.ticket_id).run();
-      if (consumed?.success === false || Number(consumed?.meta?.changes) !== 1)
+        "WHERE ticket_id=? AND ticket_sha256=? AND consumed_at IS NULL " +
+        "AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(consumedAt, row.ticket_id, ticketHash).run();
+
+      // D1 runtime metadata is not a reliable cross-version indication of UPDATE
+      // changes. Confirm the exact one-time transition durably before returning
+      // the source bytes. The unique timestamp makes a previously consumed ticket
+      // fail closed, while avoiding false 409s when metadata omits the change count.
+      const consumedTicket = await env.DB.prepare(
+        "SELECT ticket_id FROM source_revision_access_tickets " +
+        "WHERE ticket_id=? AND ticket_sha256=? AND consumed_at=?"
+      ).bind(row.ticket_id, ticketHash, consumedAt).first();
+      if (consumedTicket?.ticket_id !== row.ticket_id)
         return reject("b2_revision_ticket_already_consumed", 409);
 
       const headers = new Headers({

@@ -16,7 +16,7 @@ function harness({dbRow=row,artifact={bytes,storedBytes:bytes.byteLength,sha256:
     DEVSTUDIO_API_ENABLED:"false", DEVSTUDIO_BUILD_CENTER_ENABLED:"true", DB:{prepare(sql){return {bind(...args){return {
       first:async()=>dbRow,args,
       run:async()=>{auditCalls.push({sql,args});return {success:true,meta:{changes:1}}}
-    }}}},
+    }}}}},
     API_RATE_LIMITER:{limit:async()=>({success:true})},
     B2_ARTIFACT_READ_APPLICATION_KEY_ID:"read-key-id",B2_ARTIFACT_READ_APPLICATION_KEY:"read-key-secret",
     B2_ARTIFACT_EXPECTED_BUCKET_ID:"a".repeat(24),B2_ARTIFACT_EXPECTED_BUCKET_NAME:"palapa-devstudio-vault"

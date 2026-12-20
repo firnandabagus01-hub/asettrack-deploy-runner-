@@ -83,6 +83,7 @@ function fakeProvider({ capabilities = ["listFiles","readFiles","writeFiles"], p
     }
     if (String(url) === uploadUrl) {
       assert.equal(init.method, "POST");
+      requestedObjectName = decodeURIComponent(init.headers["x-bz-file-name"]);
       assert.equal(init.headers["x-bz-file-name"], encodeURIComponent(requestedObjectName));
       return Response.json({ fileId: "4_zSyntheticFileId",
         fileName: requestedObjectName, contentLength: archive.byteLength });

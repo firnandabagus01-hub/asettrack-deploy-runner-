@@ -16,6 +16,7 @@ const env = {
   DEVSTUDIO_STAGING_WORKFLOW_REF:claims.repository+"/.github/workflows/devstudio-staging.yml@refs/heads/main",
   DEVSTUDIO_STAGING_WORKFLOW_SHA:claims.workflowSha,
   B2_ARTIFACT_APPLICATION_KEY_ID:"synthetic-id",B2_ARTIFACT_APPLICATION_KEY:"synthetic-secret",
+  B2_ARTIFACT_READ_APPLICATION_KEY_ID:"synthetic-reader-id",B2_ARTIFACT_READ_APPLICATION_KEY:"synthetic-reader-secret",
   B2_ARTIFACT_EXPECTED_BUCKET_ID:"0123456789abcdef01234567",
   B2_ARTIFACT_EXPECTED_BUCKET_NAME:"private-artifacts",
   API_RATE_LIMITER:{limit:async()=>({success:true})}
@@ -65,7 +66,17 @@ test("uploads readback-verified APK then atomically consumes ticket, completes j
   verifyOidc:async()=>({ok:true,value:claims}),
   vaultFactory:async config=>{
    assert.equal(config.requiredNamePrefix,"devstudio/artifacts/");
-   return {putImmutable:async args=>{storedArgs=args;return {readbackVerified:true,sha256:digest,storedBytes:bytes.length};}};
+   if(config.requiredCapabilities.includes("writeFiles")) {
+    assert.deepEqual(config.requiredCapabilities,["writeFiles"]);
+    return {putImmutable:async args=>{storedArgs=args;return {
+     uploadReceiptVerified:true,readbackVerified:false,sha256:digest,storedBytes:bytes.length,
+     objectName:args.objectName
+    };}};
+   }
+   assert.deepEqual(config.requiredCapabilities,["listFiles","readFiles"]);
+   return {getImmutable:async args=>({
+    readbackVerified:true,sha256:digest,storedBytes:bytes.length,bytes
+   })};
   }});
  assert.equal(response.status,201);
  const payload=await response.json();

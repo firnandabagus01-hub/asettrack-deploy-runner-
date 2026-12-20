@@ -74,12 +74,12 @@ function claimFailureReason(claims, expected, nowSeconds) {
       !/^[0-9]+$/.test(String(claims.run_attempt || ""))) return "run_identity";
   const [repositoryOwner, repositoryName] = expected.repository.split("/");
   if (!repositoryOwner || !repositoryName) return "trusted_repository_configuration";
-  // GitHub is rolling out immutable subject serialization. Exact repository and
-  // owner IDs, repository name, workflow path/ref, environment, event and signature
-  // are independently pinned above; retain the environment binding without
-  // requiring one particular subject string serialization.
-  if (typeof claims.sub !== "string" || !claims.sub.startsWith("repo:") ||
-      !claims.sub.endsWith(":environment:" + expected.environment)) return "subject_environment";
+  // Accept only the two known GitHub subject encodings. Both bind the
+  // repository and environment; arbitrary repo:* subjects are never trusted.
+  const immutableSubject = "repo:" + repositoryOwner + "@" + expected.ownerId + "/" +
+    repositoryName + "@" + expected.repositoryId + ":environment:" + expected.environment;
+  const legacySubject = "repo:" + expected.repository + ":environment:" + expected.environment;
+  if (claims.sub !== immutableSubject && claims.sub !== legacySubject) return "subject_environment";
   return null;
 }
 

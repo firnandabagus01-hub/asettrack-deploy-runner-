@@ -72,7 +72,7 @@ function decodeBase64Url(value) {
   } catch { return null; }
 }
 function bearer(request) {
-  const match = (request.headers.get("authorization") || "").match(/^Bearer ([A-Za-z0-9_-]{1,4096}\.[A-Za-z0-9_-]{1,2048}\.[A-Za-z0-9_-]{1,2048})$/);
+  const match = (request.headers.get("authorization") || "").match(/^Bearer ([A-Za-z0-9_-]{1,4096}\.[A-Za-z0-9_-]{1,8192}\.[A-Za-z0-9_-]{1,4096})$/);
   return match ? match[1] : null;
 }
 function ticketBearer(request) {

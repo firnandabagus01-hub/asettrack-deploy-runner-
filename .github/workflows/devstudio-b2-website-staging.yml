@@ -81,7 +81,7 @@ jobs:
                   print("Worker error code:",error)
               else:
                   print("Worker error code: unavailable")
-              if isinstance(diagnostic,str) and re.fullmatch(r"[a-z0-9_]{1,120}",diagnostic):
+              if isinstance(diagnostic,str) and 1 <= len(diagnostic) <= 120 and diagnostic.replace("_","").isalnum() and diagnostic.lower()==diagnostic:
                   print("Worker OIDC diagnostic code:",diagnostic)
               else:
                   print("Worker OIDC diagnostic code: unavailable")
@@ -189,12 +189,12 @@ jobs:
               value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
               print("Worker error code:",str(value.get("error") or "unspecified")[:120])
               diagnostic=value.get("diagnostic_code")
-              if isinstance(diagnostic,str) and re.fullmatch(r"[a-z0-9_]{1,120}",diagnostic):
+              if isinstance(diagnostic,str) and 1 <= len(diagnostic) <= 120 and diagnostic.replace("_","").isalnum() and diagnostic.lower()==diagnostic:
                   print("Worker admission diagnostic:",diagnostic)
               else:
                   print("Worker admission diagnostic: unavailable")
               diagnostic=value.get("diagnostic_code")
-              if isinstance(diagnostic,str) and re.fullmatch(r"[a-z0-9_]{1,120}",diagnostic):
+              if isinstance(diagnostic,str) and 1 <= len(diagnostic) <= 120 and diagnostic.replace("_","").isalnum() and diagnostic.lower()==diagnostic:
                   print("Worker admission diagnostic:",diagnostic)
               else:
                   print("Worker admission diagnostic: unavailable")
@@ -239,7 +239,7 @@ jobs:
               value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
               print("Worker error code:",str(value.get("error") or "unspecified")[:120])
               diagnostic=value.get("diagnostic_code")
-              if isinstance(diagnostic,str) and re.fullmatch(r"[a-z0-9_]{1,120}",diagnostic):
+              if isinstance(diagnostic,str) and 1 <= len(diagnostic) <= 120 and diagnostic.replace("_","").isalnum() and diagnostic.lower()==diagnostic:
                   print("Worker admission diagnostic:",diagnostic)
               else:
                   print("Worker admission diagnostic: unavailable")
@@ -472,7 +472,7 @@ jobs:
               value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
               print("Worker error code:",str(value.get("error") or "unspecified")[:120])
               diagnostic=value.get("diagnostic_code")
-              if isinstance(diagnostic,str) and re.fullmatch(r"[a-z0-9_]{1,120}",diagnostic):
+              if isinstance(diagnostic,str) and 1 <= len(diagnostic) <= 120 and diagnostic.replace("_","").isalnum() and diagnostic.lower()==diagnostic:
                   print("Worker admission diagnostic:",diagnostic)
               else:
                   print("Worker admission diagnostic: unavailable")

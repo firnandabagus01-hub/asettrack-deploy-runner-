@@ -92,14 +92,23 @@ def inspect(path, external_gradle_distribution_sha256=None):
             if token in combined: repository_hosts.add(token[:-2])
         version_catalog_files=sorted(n for n,_ in build_text if n.endswith(".versions.toml"))
         version_catalog_aliases=[]
+        version_catalog_data=[]
         for name in version_catalog_files:
             try:
                 catalog=tomllib.loads(z.read(files[name]).decode("utf-8"))
                 for section in ("versions","plugins","libraries","bundles"):
                     for alias in sorted((catalog.get(section) or {}).keys()):
                         version_catalog_aliases.append(section+":"+alias)
+                version_catalog_data.append({
+                    "path":name,
+                    "versions":catalog.get("versions",{}),
+                    "plugins":catalog.get("plugins",{}),
+                    "libraries":catalog.get("libraries",{}),
+                    "bundles":catalog.get("bundles",{})
+                })
             except (UnicodeError,tomllib.TOMLDecodeError):
                 version_catalog_aliases.append("INVALID:"+name)
+        library_alias_references=sorted(set(re.findall(r"libs\\.([A-Za-z0-9_.-]+)",combined)))
         missing=[]
         if not distribution_sha: missing.append("gradle_distribution_sha256")
         if not lock_paths: missing.append("dependency_lockfiles")
@@ -122,6 +131,8 @@ def inspect(path, external_gradle_distribution_sha256=None):
             "build_files":[n for n,_ in build_text],
             "version_catalog_files":version_catalog_files,
             "version_catalog_aliases":version_catalog_aliases,
+            "version_catalog_data":version_catalog_data,
+            "library_alias_references":library_alias_references,
             "lockfiles":lock_paths,
             "verification_metadata":verification_paths,
             "missing_requirements":missing,

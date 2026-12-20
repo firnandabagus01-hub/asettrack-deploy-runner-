@@ -414,6 +414,29 @@ test("Website build admission requires verified staging job and binds exact OIDC
   assert.match(batchSql[2], /INSERT INTO audit_events/);
 });
 
+test("Website build admission returns a safe diagnostic when an existing job is not eligible", async () => {
+  const db = dbWith({
+    first: async sql => sql.includes("FROM jobs j INNER JOIN environments")
+      ? null
+      : sql.includes("LEFT JOIN projects p") ? ({
+        job_status: "queued", runner_run_id: null, slug: "asettrack-website",
+        project_status: "active", environment_name: "staging", approval_required: 1,
+        validation_level: "archive_safety_required_paths", revision_verified: 0
+      }) : null
+  });
+  const response = await handleB2RevisionRunnerRequest({
+    request: request("/internal/b2-revision-runner/build-tickets", {
+      body: { job_id: "job-website-01", revision_id: "b2-revision-website", target: "website" }
+    }),
+    env: { ...env, DB: db }, verifyOidc
+  });
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), {
+    error: "verified_website_staging_job_not_found",
+    diagnostic_code: "revision_attestation_missing"
+  });
+});
+
 test("Website build admission rejects non-Website or malformed job request", async () => {
   const response = await handleB2RevisionRunnerRequest({
     request: request("/internal/b2-revision-runner/build-tickets", {

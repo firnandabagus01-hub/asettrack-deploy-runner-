@@ -111,7 +111,7 @@ function configured(env) {
 }
 async function authenticate(request, env, verifyOidc, expected = expectedOidc(env)) {
   const token = bearer(request);
-  if (!token) return { response: reject("unauthorized", 401) };
+  if (!token) return { response: json(401, { error: "unauthorized", diagnostic_code: "authorization_header_missing_or_malformed" }) };
   const result = await verifyOidc({ token, expected });
   if (!result?.ok) {
     // Log only a bounded internal reason code. Never log the JWT, claims, or headers.

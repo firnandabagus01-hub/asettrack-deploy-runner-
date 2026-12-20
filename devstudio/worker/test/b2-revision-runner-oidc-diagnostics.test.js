@@ -81,3 +81,16 @@ test("OIDC rejection never logs an unsafe or unbounded reason value", async () =
     console.warn = originalWarn;
   }
 });
+test("missing or malformed bearer header returns a safe diagnostic", async () => {
+  for (const authorization of [undefined, "Bearer not-a-jwt", "Basic " + token]) {
+    const headers = { "cf-connecting-ip": "192.0.2.10" };
+    if (authorization !== undefined) headers.authorization = authorization;
+    const response = await handleB2RevisionRunnerRequest({
+      request: new Request("https://devstudio.invalid/internal/b2-revision-runner/tickets", { method: "POST", headers, body: JSON.stringify({ revision_id: "r1", target: "website" }) }),
+      env,
+      verifyOidc: async () => { throw new Error("Verifier must not run without a valid bearer header"); }
+    });
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "unauthorized", diagnostic_code: "authorization_header_missing_or_malformed" });
+  }
+});

@@ -15,6 +15,7 @@ const NEXT_JOB_PATH = "/internal/b2-revision-runner/next-job";
 const RESULT_TICKET_PATH = "/internal/b2-revision-runner/result-tickets";
 const BUILD_BUNDLE_PATH = "/internal/b2-revision-runner/build-source-bundle";
 const BUILD_ARTIFACT_PATH = "/internal/b2-revision-runner/artifact-upload";
+const ARTIFACT_RECEIPT_PATH = "/internal/b2-revision-runner/artifact-receipt";
 const BUILD_FAILURE_PATH = "/internal/b2-revision-runner/job-failure";
 const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024;
 const MAX_CONTAINER_BYTES = 50 * 1024 * 1024;
@@ -86,7 +87,8 @@ function expectedOidc(env, workflowFile = "devstudio-b2-source-verification.yml"
     ownerId: env.DEVSTUDIO_GITHUB_OWNER_ID,
     ref: "refs/heads/main",
     workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/" + workflowFile + "@refs/heads/main",
-    eventNames: workflowFile === "devstudio-b2-website-staging.yml" ? ["workflow_dispatch","schedule","push"] : ["workflow_dispatch"],
+    eventNames: workflowFile === "devstudio-b2-website-staging.yml" ? ["workflow_dispatch","schedule","push"] :
+      (workflowFile === "devstudio-b2-artifact-receipt-check.yml" ? ["workflow_run","workflow_dispatch"] : ["workflow_dispatch"]),
     workflowSha: null,
     environment: "staging"
   };
@@ -224,7 +226,7 @@ export async function handleB2RevisionRunnerRequest({
   if (!request || !env || !configured(env)) return unavailable();
   const url = new URL(request.url);
   if (url.search || url.hash) return reject("not_found", 404);
-  const buildPaths = [BUILD_TICKET_PATH,NEXT_JOB_PATH,RESULT_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,BUILD_FAILURE_PATH];
+  const buildPaths = [BUILD_TICKET_PATH,NEXT_JOB_PATH,RESULT_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,ARTIFACT_RECEIPT_PATH,BUILD_FAILURE_PATH];
   if (buildPaths.includes(url.pathname) &&
       (env.B2_ARTIFACT_UPLOAD_ENABLED !== "true" ||
        typeof env.B2_ARTIFACT_APPLICATION_KEY_ID !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY_ID ||
@@ -597,6 +599,51 @@ export async function handleB2RevisionRunnerRequest({
       const reason = /^[A-Za-z0-9_]+$/.test(error?.message || "") ? error.message : "b2_revision_ticket_issue_failed";
       return reject(reason, 503);
     }
+  }
+
+  if (url.pathname === ARTIFACT_RECEIPT_PATH) {
+    if (request.method!=="POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-artifact-receipt-check.yml"));
+    if (auth.response) return auth.response;
+    const body=await readBoundedJson(request,2048);
+    if (!body || typeof body!=="object" || Array.isArray(body) ||
+        Object.keys(body).sort().join(",")!=="artifact_run_attempt,artifact_run_id,job_id,revision_id" ||
+        typeof body.job_id!=="string" || !/^[A-Za-z0-9-]{16,64}$/.test(body.job_id) ||
+        typeof body.revision_id!=="string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id) ||
+        typeof body.artifact_run_id!=="string" || !/^[0-9]{8,20}$/.test(body.artifact_run_id) ||
+        typeof body.artifact_run_attempt!=="string" || !/^[1-9][0-9]{0,2}$/.test(body.artifact_run_attempt) ||
+        Number(body.artifact_run_attempt)>100)
+      return reject("invalid_b2_artifact_receipt_request");
+    try {
+      const row=await env.DB.prepare(
+        "SELECT a.artifact_id,a.object_key,a.sha256,a.manifest_sha256,a.byte_length,a.content_type,"+
+        "a.file_name,a.run_id,a.run_attempt,a.readback_verified_at "+
+        "FROM b2_build_artifacts a INNER JOIN jobs j ON j.job_id=a.job_id "+
+        "INNER JOIN projects p ON p.project_id=a.project_id "+
+        "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
+        "INNER JOIN revisions r ON r.project_id=a.project_id AND r.revision_id=a.revision_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
+        "WHERE a.job_id=? AND a.revision_id=? AND a.target='website' AND a.run_id=? AND a.run_attempt=? "+
+        "AND j.status='succeeded' AND j.runner_run_id=a.run_id "+
+        "AND j.artifact_object_key=a.object_key AND j.artifact_sha256=a.sha256 "+
+        "AND p.slug='asettrack-website' AND p.status='active' "+
+        "AND e.name='staging' AND e.approval_required=1 "+
+        "AND a.manifest_sha256=r.manifest_sha256 "+
+        "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "AND EXISTS (SELECT 1 FROM audit_events au WHERE au.resource_type='artifact' "+
+        "AND au.resource_id=a.artifact_id AND au.action='build.artifact.readback_verified' "+
+        "AND json_extract(au.details_json,'$.run_id')=a.run_id "+
+        "AND json_extract(au.details_json,'$.run_attempt')=a.run_attempt)"
+      ).bind(body.job_id,body.revision_id,body.artifact_run_id,Number(body.artifact_run_attempt)).first();
+      if (!row) return reject("verified_b2_artifact_receipt_not_found",404);
+      return json(200,{status:"succeeded",artifact_id:row.artifact_id,job_id:body.job_id,
+        revision_id:body.revision_id,object_key:row.object_key,sha256:row.sha256,
+        manifest_sha256:row.manifest_sha256,byte_length:row.byte_length,
+        content_type:row.content_type,file_name:row.file_name,run_id:row.run_id,
+        run_attempt:Number(row.run_attempt),readback_verified_at:row.readback_verified_at,
+        readback_verified:true,immutable:true});
+    } catch { return unavailable(); }
   }
 
   if (url.pathname === BUILD_ARTIFACT_PATH) {

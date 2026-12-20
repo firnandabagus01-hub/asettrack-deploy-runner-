@@ -766,3 +766,46 @@ test("build ticket admission trusts durable D1 read-back, not batch changes meta
   assert.equal(payload.target, "website");
   assert.match(payload.ticket, /^[A-Za-z0-9_-]{43}$/);
 });
+
+
+test("Website staging reconciles only an orphaned unconsumed admission from the exact prior run", async () => {
+  const jobId="f7e69d05-a365-4f27-a12e-d59d3150bba5";
+  const revisionId="b2-4c597b6ecdc7-website";
+  const previousRunId="50619817659";
+  let batchCount=0, readback=false;
+  const db=dbWith({
+    first:async sql=>{
+      if(sql.includes("FROM jobs j INNER JOIN revisions")) return {
+        job_id:jobId,project_id:"project-asettrack-website",revision_id:revisionId,
+        runner_run_id:previousRunId,source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64)
+      };
+      if(sql.includes("SELECT job_id FROM jobs WHERE job_id=?")) {
+        readback=true; return {job_id:jobId};
+      }
+      return null;
+    },
+    batch:async statements=>{batchCount=statements.length;return statements.map(()=>({success:true}));}
+  });
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/reconcile-stale-build",{
+      body:{job_id:jobId,revision_id:revisionId,previous_run_id:previousRunId,target:"website"}
+    }),
+    env:{...env,DB:db},verifyOidc
+  });
+  assert.equal(response.status,200);
+  assert.equal(batchCount,2);
+  assert.equal(readback,true);
+  assert.deepEqual(await response.json(),{status:"reconciled",job_id:jobId,revision_id:revisionId,target:"website"});
+});
+
+test("Website staging reconciliation rejects an unrelated or malformed prior run", async () => {
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/reconcile-stale-build",{
+      body:{job_id:"f7e69d05-a365-4f27-a12e-d59d3150bba5",
+        revision_id:"b2-4c597b6ecdc7-website",previous_run_id:claims.runId,target:"website"}
+    }),
+    env:{...env,DB:dbWith()},verifyOidc
+  });
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"invalid_stale_build_reconciliation_request");
+});

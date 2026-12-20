@@ -140,6 +140,29 @@ test("B2 private source adapter rejects deleteFiles and every capability beyond 
   assert.equal("hideFile" in vault, false);
 });
 
+test("B2 artifact reader accepts exact list/read scope and refuses every write attempt", async () => {
+  const provider = fakeProvider({ capabilities: ["listFiles","readFiles"], prefix: "devstudio/artifacts/" });
+  const vault = await createB2PrivateSourceVault({
+    ...config,
+    requiredNamePrefix: "devstudio/artifacts/",
+    requiredCapabilities: ["listFiles","readFiles"],
+    fetchImpl: provider.fetchImpl
+  });
+  assert.deepEqual(vault.capabilities, ["listFiles","readFiles"]);
+  const result = await vault.getImmutable({
+    objectName: "devstudio/artifacts/project/job/file.zip",
+    expectedSha256: await digest(provider.archive),
+    maximumBytes: 1024
+  });
+  assert.equal(result.readbackVerified, true);
+  await assert.rejects(() => vault.putImmutable({
+    objectName: "devstudio/artifacts/project/job/file.zip",
+    bytes: provider.archive,
+    expectedSha256: await digest(provider.archive)
+  }), /b2_source_write_capability_required/);
+  assert.equal(provider.calls.some(call => call.url.includes("b2_get_upload_url")), false);
+});
+
 test("B2 private source adapter writes and reads back exact bytes before reporting success", async () => {
   const provider = fakeProvider({ listedFiles: [] });
   const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: provider.fetchImpl });

@@ -86,7 +86,7 @@ test("missing or malformed bearer header returns a safe diagnostic", async () =>
     const headers = { "cf-connecting-ip": "192.0.2.10" };
     if (authorization !== undefined) headers.authorization = authorization;
     const response = await handleB2RevisionRunnerRequest({
-      request: new Request("https://devstudio.invalid/internal/b2-revision-runner/next-job", { method: "GET", headers }),
+      request: new Request("https://devstudio.invalid/internal/b2-revision-runner/tickets", { method: "POST", headers, body: JSON.stringify({ revision_id: "r1", target: "website" }) }),
       env,
       verifyOidc: async () => { throw new Error("Verifier must not run without a valid bearer header"); }
     });

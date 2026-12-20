@@ -15,9 +15,7 @@ WHEN NOT (
     AND EXISTS (
       SELECT 1
       FROM b2_revision_build_tickets t
-      JOIN environments e ON e.project_id=t.project_id AND e.environment_id=(
-        SELECT environment_id FROM jobs WHERE job_id=OLD.job_id
-      )
+      JOIN environments e ON e.project_id=OLD.project_id AND e.environment_id=OLD.environment_id
       JOIN projects p ON p.project_id=t.project_id
       WHERE t.job_id=OLD.job_id
         AND t.project_id=OLD.project_id

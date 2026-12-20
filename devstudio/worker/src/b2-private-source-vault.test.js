@@ -88,7 +88,7 @@ test("rejects delete capability even when all required file capabilities are pre
     applicationKeyId: "key-id",
     applicationKey: "key-secret",
     expectedBucketId: bucketId,
-    expectedBucketName: "private-vault",
+    expectedBucketName: bucketName,
     fetchImpl: async () => authResponse(["listFiles", "readFiles", "writeFiles", "deleteFiles"])
   }), /b2_source_key_capabilities_mismatch/);
 });

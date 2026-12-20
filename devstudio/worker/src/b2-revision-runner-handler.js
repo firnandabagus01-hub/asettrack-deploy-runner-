@@ -120,7 +120,9 @@ async function authenticate(request, env, verifyOidc, expected = expectedOidc(en
       ? result.reason
       : "github_oidc_verification_rejected";
     console.warn("[DevStudio B2 revision runner] OIDC authentication rejected", JSON.stringify({ errorCode }));
-    return { response: reject("unauthorized", 401) };
+    // Expose only the verifier's fixed, non-secret reason code so staging can
+    // diagnose claim/configuration mismatches without ever returning token data.
+    return { response: json(401, { error: "unauthorized", diagnostic_code: errorCode }) };
   }
   const ip = request.headers.get("cf-connecting-ip");
   if (!ip || ip.length > 64) return { response: unavailable() };

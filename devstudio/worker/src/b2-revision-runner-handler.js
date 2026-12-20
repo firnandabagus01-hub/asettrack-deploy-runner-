@@ -535,7 +535,7 @@ export async function handleB2RevisionRunnerRequest({
     const body=await readBoundedJson(request,1024);
     if (!body || typeof body!=="object" || Array.isArray(body) ||
         body.target!=="android-group" ||
-        !["target","revision_id"].includes(Object.keys(body).sort().join(",")) ||
+        !["target","revision_id,target"].includes(Object.keys(body).sort().join(",")) ||
         (Object.hasOwn(body,"revision_id") &&
           (typeof body.revision_id!=="string" ||
            !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id))))

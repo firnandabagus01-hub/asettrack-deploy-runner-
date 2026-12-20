@@ -188,10 +188,29 @@ test("source bundle verifies B2 container, decrypted ZIP, manifest, and writes o
       validation_level: "archive_safety_required_paths", slug: "asettrack-website"
     }) : null
   });
-  let batchCount = 0;
-  db.batch = async statements => {
-    batchCount = statements.length;
-    return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+  // Simulate D1 returning success without meta.changes; durable read-back
+  // must still confirm the exact one-time consumption before bytes are released.
+  let consumedAt = null;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = sql => {
+    const statement = originalPrepare(sql);
+    const originalBind = statement.bind;
+    statement.bind = (...args) => {
+      const bound = originalBind(...args);
+      if (sql.includes("UPDATE source_revision_access_tickets SET consumed_at")) {
+        return { ...bound, run: async () => {
+          consumedAt = args[0];
+          return { success: true };
+        }};
+      }
+      if (sql.includes("SELECT ticket_id FROM source_revision_access_tickets")) {
+        return { ...bound, first: async () =>
+          args[2] === consumedAt ? { ticket_id: args[0] } : null
+        };
+      }
+      return bound;
+    };
+    return statement;
   };
   const ticket = "t".repeat(43);
   const response = await handleB2RevisionRunnerRequest({
@@ -222,7 +241,7 @@ test("source bundle verifies B2 container, decrypted ZIP, manifest, and writes o
   assert.equal(response.headers.get("x-manifest-sha256"), manifestHash);
   assert.match(response.headers.get("x-b2-revision-ticket-id"), /^[0-9a-f-]{36}$/);
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), archiveBytes);
-  assert.equal(batchCount, 0);
+  assert.ok(consumedAt, "ticket consumption must be confirmed from durable D1 state");
 });
 
 test("offline verification report creates the attestation only after the ticket was consumed", async () => {

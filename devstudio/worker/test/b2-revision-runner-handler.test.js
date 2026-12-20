@@ -638,22 +638,29 @@ test("Website staging artifact endpoint requires scoped ticket and verified B2 r
   const manifestSha="b".repeat(64);
   let uploaded=false, insertedSql="";
   const db=dbWith({
-    first:async sql=>sql.includes("FROM b2_revision_build_tickets")?({
-      ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
-      revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
-      source_sha256:"a".repeat(64),manifest_sha256:manifestSha,
-      repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
-      workflow_ref:claims.ref,environment:"staging",run_id:claims.runId,run_attempt:1,
-      job_status:"running",runner_run_id:claims.runId,
-      verified_source_sha256:"a".repeat(64),verified_manifest_sha256:manifestSha
-    }):null
+    first:async (sql,args)=>{
+      if(sql.includes("FROM b2_revision_build_tickets")) return {
+        ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
+        revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
+        source_sha256:"a".repeat(64),manifest_sha256:manifestSha,
+        repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+        workflow_ref:claims.ref,environment:"staging",run_id:claims.runId,run_attempt:1,
+        job_status:"running",runner_run_id:claims.runId,
+        verified_source_sha256:"a".repeat(64),verified_manifest_sha256:manifestSha
+      };
+      if(sql.includes("FROM b2_build_artifacts")) return {artifact_id:args[0]};
+      return null;
+    }
   });
   const originalPrepare=db.prepare.bind(db);
   db.prepare=sql=>{
     const statement=originalPrepare(sql);
     const originalBind=statement.bind;
     statement.bind=(...args)=>{
-      if(sql.includes("INSERT INTO b2_build_artifacts")) insertedSql=sql;
+      if(sql.includes("INSERT INTO b2_build_artifacts")) {
+        insertedSql=sql;
+        return {...originalBind(...args),run:async()=>({success:true})};
+      }
       return originalBind(...args);
     };
     return statement;

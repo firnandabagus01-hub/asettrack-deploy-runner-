@@ -3,7 +3,7 @@ import { sha256Hex } from "./source-intake-contract.js";
 
 const PATH = "/api/v1/admin/artifact-vault/canary";
 const PREFIX = "devstudio/artifacts/";
-const MARKER = new TextEncoder().encode("PALAPA-DEVSTUDIO-B2-ARTIFACT-CANARY-V1\nPK\u0003\u0004\n");
+const MARKER = new Uint8Array([0x50, 0x4b, 0x03, 0x04, ...new TextEncoder().encode("PALAPA-DEVSTUDIO-B2-ARTIFACT-CANARY-V1\\n")]);
 
 function json(status, payload) {
   return new Response(JSON.stringify(payload), { status, headers: {

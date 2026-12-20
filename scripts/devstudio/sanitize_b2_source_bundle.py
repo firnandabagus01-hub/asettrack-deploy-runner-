@@ -73,6 +73,48 @@ def encrypt(data,p,salt):
  iv=secrets.token_bytes(16);k=derive(p,salt);q=padding.PKCS7(128).padder();pd=q.update(data)+q.finalize()
  e=Cipher(algorithms.AES(k[:32]),modes.CBC(iv),backend=default_backend()).encryptor();body=MAGIC+salt+iv+e.update(pd)+e.finalize()
  return body+hmac.new(k[32:],body,hashlib.sha256).digest()
+def pin_gradle_distribution_checksum(data):
+ # Pin the exact official Gradle distribution checksum into the Android source.
+ # The source archive is not executed; only the wrapper properties are parsed.
+ with zipfile.ZipFile(io.BytesIO(data)) as zin:
+  names=set(zin.namelist())
+  candidates=("ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.properties","gradle/wrapper/gradle-wrapper.properties")
+  path=next((x for x in candidates if x in names),None)
+  if path is None:die("Gradle wrapper properties not found in Android source.")
+  original=zin.read(path)
+ try: text=original.decode("utf-8")
+ except UnicodeDecodeError: die("Gradle wrapper properties are not valid UTF-8.")
+ import re
+ match=re.search(r"(?m)^distributionUrl=(.+)$",text)
+ if not match:die("Gradle distributionUrl missing from Android source.")
+ url=match.group(1).replace("\\:",":").strip()
+ if not re.fullmatch(r"https://services\\.gradle\\.org/distributions/gradle-[0-9]+(?:\\.[0-9]+){1,2}-(?:bin|all)\\.zip",url):
+  die("Gradle distribution URL is not an approved official HTTPS URL.")
+ request=urllib.request.Request(url+".sha256",headers={"User-Agent":"PALAPA-DevStudio-source-integrity/1.0"})
+ try:
+  with urllib.request.urlopen(request,timeout=45) as response:
+   if response.geturl().split(":",1)[0]!="https" or response.status!=200:die("Official Gradle checksum endpoint rejected.")
+   checksum=response.read(256).decode("ascii").strip()
+ except Exception as exc:
+  die("Official Gradle checksum could not be retrieved: "+type(exc).__name__)
+ if not re.fullmatch(r"[a-fA-F0-9]{64}",checksum):die("Official Gradle checksum response malformed.")
+ checksum=checksum.lower()
+ lines=text.splitlines()
+ lines=[line for line in lines if not line.startswith("distributionSha256Sum=")]
+ index=next(i for i,line in enumerate(lines) if line.startswith("distributionUrl="))
+ lines.insert(index+1,"distributionSha256Sum="+checksum)
+ updated=("\\n".join(lines)+"\\n").encode("utf-8")
+ out=io.BytesIO()
+ with zipfile.ZipFile(io.BytesIO(data)) as zin,zipfile.ZipFile(out,"w",allowZip64=True) as zout:
+  for item in zin.infolist():
+   payload=updated if item.filename==path else zin.read(item)
+   zout.writestr(item,payload)
+ result=out.getvalue()
+ with zipfile.ZipFile(io.BytesIO(result)) as check:
+  props=check.read(path).decode("utf-8")
+  if not re.search(r"(?m)^distributionSha256Sum="+checksum+r"$",props):die("Pinned Gradle checksum read-back failed.")
+ print("Official Gradle distribution checksum pinned and ZIP read-back verified:",checksum)
+ return result,checksum
 def main():
  p=os.environ.get("B2_SOURCE_BUNDLE_PASSPHRASE","")
  if not p:die("Missing passphrase secret.")
@@ -82,7 +124,7 @@ def main():
  if len(fs)!=1 or int(fs[0].get("contentLength",-1))!=SIZE:die("Pinned original object not found exactly once.")
  raw=dl(a,fs[0]["fileId"])
  if len(raw)!=SIZE or hashlib.sha256(raw).hexdigest()!=SHA:die("Original size/SHA256 mismatch.")
- clean,kept,removed=clean_zip(decrypt(raw,p)); enc=encrypt(clean,p,raw[8:24])
+ clean,kept,removed=clean_zip(decrypt(raw,p)); clean,gradle_checksum=pin_gradle_distribution_checksum(clean); enc=encrypt(clean,p,raw[8:24])
  name=PREFIX+"CURRENT-source-bundle-sanitized-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+os.environ["GITHUB_RUN_ID"]+".enc"
  up=post(api+"/b2api/v4/b2_get_upload_url",{"bucketId":BID},{"Authorization":a["authorizationToken"]})
  hdr={"Authorization":up["authorizationToken"],"X-Bz-File-Name":urllib.parse.quote(name,safe="/"),"Content-Type":"application/octet-stream","X-Bz-Content-Sha1":hashlib.sha1(enc).hexdigest(),"Content-Length":str(len(enc))}
@@ -94,7 +136,7 @@ def main():
  plain=decrypt(back,p)
  with zipfile.ZipFile(io.BytesIO(plain)) as z:
   if z.testzip() or z.namelist()!=kept:die("Read-back ZIP integrity/manifest mismatch.")
- report={"sourceObject":SRC,"sourceSha256":SHA,"newObject":name,"newObjectBytes":len(back),"newObjectSha256":hashlib.sha256(back).hexdigest(),"includedFiles":len(kept),"excludedFiles":len(removed),"excluded":removed,"readBack":"PASS","HMAC":"PASS","ZIP":"PASS","originalObjectModified":False,"kdfSaltPreserved":True,"freshIvGenerated":True}
+ report={"sourceObject":SRC,"sourceSha256":SHA,"newObject":name,"newObjectBytes":len(back),"newObjectSha256":hashlib.sha256(back).hexdigest(),"includedFiles":len(kept),"excludedFiles":len(removed),"excluded":removed,"readBack":"PASS","HMAC":"PASS","ZIP":"PASS","originalObjectModified":False,"kdfSaltPreserved":True,"freshIvGenerated":True,"gradleDistributionSha256":gradle_checksum,"decryptedArchiveSha256":hashlib.sha256(clean).hexdigest()}
  with open("sanitization-report.json","w",encoding="utf-8") as f:json.dump(report,f,ensure_ascii=False,indent=2)
  print(json.dumps({k:v for k,v in report.items() if k!="excluded"},indent=2))
 if __name__=="__main__":main()

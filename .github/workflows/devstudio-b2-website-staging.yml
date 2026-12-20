@@ -347,6 +347,17 @@ jobs:
             npm ci --ignore-scripts --no-audit --no-fund --silent \
             --prefix "$work/build" > "$work/npm-install.log" 2>&1; then
             echo "::error::Locked dependency acquisition failed; package lifecycle scripts were not executed."
+            python3 - "$work/npm-install.log" <<'PY'
+          import pathlib,re,sys
+          lines=pathlib.Path(sys.argv[1]).read_text(encoding="utf-8",errors="replace").splitlines()
+          pattern=re.compile(r"npm (?:error|ERR!) (?:code|errno|network|fetch|E[A-Z0-9]+|404|401|403)",re.I)
+          selected=[line for line in lines if pattern.search(line)]
+          if not selected: selected=lines[-8:]
+          for line in selected[-12:]:
+              line=re.sub(r"https?://\\S+","[url]",line)
+              line=re.sub(r"//[^/@\\s]+:[^/@\\s]+@","//[redacted]@",line)
+              print("npm diagnostic:",line[:260])
+          PY
             exit 1
           fi
           echo "Locked dependencies acquired in disposable workspace with lifecycle scripts disabled and no runner credentials in the npm process."

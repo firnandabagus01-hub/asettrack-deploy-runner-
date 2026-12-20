@@ -58,9 +58,10 @@ class SourceBundleVerifierTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def verify(self, workspace=None):
+    def verify(self, workspace=None, gradle_distribution_sha256=None):
         source_sha, manifest_sha = write_manifest(self.archive, self.manifest)
-        return VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha, workspace)
+        return VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha, workspace,
+                                    gradle_distribution_sha256)
 
     def test_valid_website_bundle_verifies_and_extracts_only_to_empty_workspace(self):
         make_website_zip(self.archive)
@@ -186,7 +187,23 @@ class SourceBundleVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(VERIFY.VerificationError, "website_npm_lockfile_manifest_mismatch"):
             self.verify()
 
-    def test_android_group_rejects_missing_gradle_distribution_checksum(self):
+    def test_android_group_accepts_official_external_checksum_without_mutating_archive(self):
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr("settings.gradle.kts", "rootProject.name = \"AsetTrack\"")
+            archive.writestr("app/build.gradle.kts", 'android { defaultConfig { applicationId = "com.palapa.toserba.group" } }')
+            archive.writestr("gradlew", "#!/bin/sh\nexit 0\n")
+            archive.writestr("gradle/wrapper/gradle-wrapper.jar", b"synthetic")
+            archive.writestr("gradle/wrapper/gradle-wrapper.properties",
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n")
+        original = self.archive.read_bytes()
+        checksum = "b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06"
+        source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="android-group")
+        report = VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha,
+                                       gradle_distribution_sha256=checksum)
+        self.assertTrue(report["ok"])
+        self.assertEqual(self.archive.read_bytes(), original)
+
+    def test_android_group_rejects_invalid_external_checksum(self):
         with zipfile.ZipFile(self.archive, "w") as archive:
             archive.writestr("settings.gradle.kts", "rootProject.name = \"AsetTrack\"")
             archive.writestr("app/build.gradle.kts", 'android { defaultConfig { applicationId = "com.palapa.toserba.group" } }')
@@ -195,8 +212,9 @@ class SourceBundleVerifierTests(unittest.TestCase):
             archive.writestr("gradle/wrapper/gradle-wrapper.properties",
                 "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n")
         source_sha, manifest_sha = write_manifest(self.archive, self.manifest, target="android-group")
-        with self.assertRaisesRegex(VERIFY.VerificationError, "android_gradle_distribution_checksum_missing"):
-            VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha)
+        with self.assertRaisesRegex(VERIFY.VerificationError, "android_external_gradle_distribution_checksum_invalid"):
+            VERIFY.verify_bundle(self.archive, self.manifest, source_sha, manifest_sha,
+                                 gradle_distribution_sha256="not-a-checksum")
 
     def test_website_requires_all_nine_import_columns(self):
         with zipfile.ZipFile(self.archive, "w") as archive:

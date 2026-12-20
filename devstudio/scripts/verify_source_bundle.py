@@ -176,7 +176,7 @@ def validate_website(root: Path) -> None:
         fail("website_import_template_columns_missing")
 
 
-def validate_android_group(root: Path) -> None:
+def validate_android_group(root: Path, external_gradle_distribution_sha256: str | None = None) -> None:
     gradle_settings = [root / "settings.gradle", root / "settings.gradle.kts"]
     app_gradle = [root / "app" / "build.gradle", root / "app" / "build.gradle.kts"]
     if not any(p.is_file() for p in gradle_settings) or not any(p.is_file() for p in app_gradle):
@@ -188,7 +188,13 @@ def validate_android_group(root: Path) -> None:
     wrapper_text = wrapper_properties.read_text(encoding="utf-8", errors="replace")
     if not re.search(r"distributionUrl=.*https\\?://services\.gradle\.org/distributions/gradle-[0-9]+(?:\.[0-9]+){1,2}-(?:bin|all)\.zip", wrapper_text):
         fail("android_gradle_distribution_not_pinned")
-    if not re.search(r"(?m)^distributionSha256Sum=[a-f0-9]{64}$", wrapper_text):
+    embedded_match = re.search(r"(?m)^distributionSha256Sum=([a-fA-F0-9]{64})$", wrapper_text)
+    external_checksum = external_gradle_distribution_sha256.lower() if external_gradle_distribution_sha256 else None
+    if external_checksum is not None and not re.fullmatch(r"[a-f0-9]{64}", external_checksum):
+        fail("android_external_gradle_distribution_checksum_invalid")
+    if embedded_match and external_checksum and embedded_match.group(1).lower() != external_checksum:
+        fail("android_gradle_distribution_checksum_conflict")
+    if not embedded_match and external_checksum is None:
         fail("android_gradle_distribution_checksum_missing")
     gradle_text = "\n".join(p.read_text(encoding="utf-8", errors="replace")
                               for p in app_gradle if p.is_file())
@@ -233,7 +239,8 @@ def members_for_target(members, target: str):
 
 
 def verify_bundle(archive_path: Path, manifest_path: Path, expected_source: str,
-                  expected_manifest: str, workspace: Path | None = None) -> dict:
+                  expected_manifest: str, workspace: Path | None = None,
+                  gradle_distribution_sha256: str | None = None) -> dict:
     if not archive_path.is_file() or not manifest_path.is_file():
         fail("bundle_input_missing")
     archive_size = archive_path.stat().st_size
@@ -283,7 +290,7 @@ def verify_bundle(archive_path: Path, manifest_path: Path, expected_source: str,
             if manifest["target"] == "website":
                 validate_website(destination)
             else:
-                validate_android_group(destination)
+                validate_android_group(destination, gradle_distribution_sha256)
         finally:
             if temporary is not None:
                 temporary.cleanup()
@@ -301,6 +308,9 @@ def verify_bundle(archive_path: Path, manifest_path: Path, expected_source: str,
         "expanded_bytes_limit": MAX_EXPANDED_BYTES,
         "verifier_version": "1.0.0",
         "report_status": "passed",
+        **({"gradle_distribution_sha256": gradle_distribution_sha256.lower(),
+            "gradle_distribution_checksum_source": "official_external_checksum"}
+           if manifest["target"] == "android-group" and gradle_distribution_sha256 else {}),
     }
 
 
@@ -311,11 +321,12 @@ def main() -> int:
     parser.add_argument("--source-sha256", required=True)
     parser.add_argument("--manifest-sha256", required=True)
     parser.add_argument("--workspace", type=Path, help="Optional empty runner-temp directory for subsequent staging build.")
+    parser.add_argument("--gradle-distribution-sha256", help="Trusted official Gradle distribution SHA-256 obtained independently from Gradle release checksums.")
     parser.add_argument("--report", type=Path, help="Write the JSON report to this path.")
     args = parser.parse_args()
     try:
         report = verify_bundle(args.archive, args.manifest, args.source_sha256,
-                               args.manifest_sha256, args.workspace)
+                               args.manifest_sha256, args.workspace, args.gradle_distribution_sha256)
         exit_code = 0
     except (VerificationError, OSError, zipfile.BadZipFile, RuntimeError, ValueError) as error:
         report = {"ok": False, "report_status": "rejected", "reason": str(error) or "verification_failed",

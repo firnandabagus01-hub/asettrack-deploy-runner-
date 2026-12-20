@@ -11,8 +11,8 @@ class AndroidDependencyPreflightTests(unittest.TestCase):
         self.archive=Path(self.tmp.name)/"source.zip"
         self.write()
     def tearDown(self): self.tmp.cleanup()
-    def write(self, url="https://services.gradle.org/distributions/gradle-8.9-bin.zip", complete=True):
-        wrapper="distributionUrl="+url.replace(":","\\:")+"\n"+"distributionSha256Sum="+"a"*64+"\n"
+    def write(self, url="https://services.gradle.org/distributions/gradle-8.9-bin.zip", complete=True, checksum=True):
+        wrapper="distributionUrl="+url.replace(":","\\:")+"\n"+("distributionSha256Sum="+"a"*64+"\n" if checksum else "")
         with zipfile.ZipFile(self.archive,"w",zipfile.ZIP_DEFLATED) as z:
             z.writestr("ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.properties",wrapper)
             z.writestr("ANDROID/04_PRODUCTION_WORK/app/build.gradle",
@@ -32,6 +32,16 @@ class AndroidDependencyPreflightTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("dependency_lockfiles",result["missing_requirements"])
         self.assertIn("gradle_verification_metadata",result["missing_requirements"])
+    def test_official_external_checksum_only_resolves_wrapper_checksum_requirement(self):
+        self.write(complete=False,checksum=False)
+        checksum="b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06"
+        result=MODULE.inspect(self.archive,checksum)
+        self.assertNotIn("gradle_distribution_sha256",result["missing_requirements"])
+        self.assertEqual(result["gradle_distribution_sha256"],checksum)
+        self.assertEqual(result["gradle_distribution_checksum_source"],"official_external_checksum")
+        self.assertIn("dependency_lockfiles",result["missing_requirements"])
+        self.assertIn("gradle_verification_metadata",result["missing_requirements"])
+
     def test_rejects_untrusted_gradle_distribution_url(self):
         self.write(url="http://evil.test/gradle.zip")
         with self.assertRaisesRegex(ValueError,"android_gradle_distribution_url_unpinned_or_rejected"):

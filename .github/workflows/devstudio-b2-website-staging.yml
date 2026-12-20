@@ -15,6 +15,10 @@ on:
         description: Queued staging job ID from DevStudio Build Center (optional for queue polling)
         required: false
         type: string
+      reconcile_run_id:
+        description: Previous failed run ID to reconcile an orphaned admission (optional)
+        required: false
+        type: string
 
 permissions:
   contents: read

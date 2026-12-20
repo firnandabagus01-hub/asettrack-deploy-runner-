@@ -673,6 +673,23 @@ test("Website staging artifact endpoint requires scoped ticket and verified B2 r
   assert.equal(result.sha256,artifactSha);
 });
 
+test("Website staging artifact endpoint reports a bounded diagnostic when the request body is unavailable", async () => {
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/artifact-upload",{
+      method:"POST",headers:{authorization:"Bearer "+OIDC_TOKEN,
+        "x-b2-build-ticket":"t".repeat(43),"x-artifact-sha256":"a".repeat(64),
+        "x-manifest-sha256":"b".repeat(64),"content-type":"application/zip",
+        "cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:dbWith()},verifyOidc
+  });
+  assert.equal(response.status,413);
+  assert.deepEqual(await response.json(),{
+    error:"b2_artifact_body_invalid_or_too_large",
+    diagnostic_code:"body_stream_unavailable"
+  });
+});
+
 test("Website staging artifact endpoint rejects artifact digest mismatch before consuming ticket", async () => {
   const artifact=new Uint8Array([1,2,3]);
   const response=await handleB2RevisionRunnerRequest({

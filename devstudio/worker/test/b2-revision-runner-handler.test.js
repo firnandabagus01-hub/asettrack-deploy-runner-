@@ -1195,3 +1195,41 @@ test("Website staging reconciliation reports safe D1 lookup stage on exception",
   assert.equal(response.status,503);
   assert.deepEqual(await response.json(),{error:"b2_build_job_reconciliation_failed",diagnostic_code:"d1_reconcile_lookup_stale_job"});
 });
+
+
+test("verified Android revision can issue only a run-bound read-only dependency-preflight ticket",async()=>{
+  let insertedSql="",insertedArgs=[],expected=null;
+  const db=dbWith({first:async(sql,args)=>{
+    if(sql.includes("FROM source_vault_registrations")) return {
+      registration_id:"reg-android",project_id:"project-asettrack-android",
+      revision_id:"b2-4c597b6ecdc7-android-group",
+      container_object_key:"devstudio/source/android.enc",container_sha256:"c".repeat(64),
+      container_bytes:4096,archive_sha256:"a".repeat(64),archive_bytes:8192,
+      manifest_object_key:"devstudio/workspace/manifests/android.json",manifest_sha256:"b".repeat(64),
+      validation_level:"archive_safety_required_paths",source_object_key:"devstudio/source/android.enc",
+      source_sha256:"a".repeat(64),revision_manifest_key:"devstudio/workspace/manifests/android.json",
+      revision_manifest_sha:"b".repeat(64),slug:"asettrack-android"
+    };
+    if(sql.includes("SELECT ticket_id FROM source_revision_access_tickets"))return {ticket_id:args[0]};
+    return null;
+  }});
+  const original=db.prepare.bind(db);
+  db.prepare=sql=>{const st=original(sql),bind=st.bind;st.bind=(...args)=>{if(sql.includes("INSERT INTO source_revision_access_tickets")){insertedSql=sql;insertedArgs=args;}return bind(...args);};return st;};
+  const verifier=async({token,expected:policy})=>{expected=policy;return {ok:token===OIDC_TOKEN,value:claims};};
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-dependency-preflight-ticket",{
+      body:{revision_id:"b2-4c597b6ecdc7-android-group"}
+    }),
+    env:{...env,DB:db},verifyOidc:verifier
+  });
+  assert.equal(response.status,201);
+  const payload=await response.json();
+  assert.equal(payload.ticket_kind,"android-dependency-preflight-download");
+  assert.equal(payload.target,"android-group");
+  assert.equal(payload.source_sha256,"a".repeat(64));
+  assert.match(payload.ticket,/^[A-Za-z0-9_-]{43}$/);
+  assert.match(insertedSql,/android-dependency-preflight-download/);
+  assert.match(insertedSql,/source_revision_access_tickets/);
+  assert.equal(insertedArgs[5],"android-group");
+  assert.equal(expected.workflowRef,"firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-source-verification.yml@refs/heads/main");
+});

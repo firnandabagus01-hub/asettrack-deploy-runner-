@@ -9,7 +9,7 @@ text = path.read_text(encoding="utf-8")
 assert re.search(r"(?m)^on:\s*$", text), "workflow trigger block missing"
 trigger = text.split("permissions:", 1)[0]
 assert re.search(r"(?m)^  workflow_dispatch:\s*$", trigger), "manual dispatch missing"
-for forbidden in ("pull_request:", "schedule:", "release:", "workflow_run:"):
+for forbidden in ("pull_request:", "schedule:", "release:"):
     assert forbidden not in trigger, f"automatic trigger forbidden: {forbidden}"
 assert "push:" in trigger, "scoped main push trigger missing"
 push_block=trigger.split("push:",1)[1].split("workflow_dispatch:",1)[0]
@@ -31,7 +31,7 @@ required = {
     "manual Android verification status is checked before ticket": "Exact Android revision status lookup failed",
 
     "static Android dependency preflight": "inspect_android_dependency_inputs.py",
-    "push candidate resolution": 'if [[ "$GITHUB_EVENT_NAME" == "push" ]]',
+    "push/deploy-completion candidate resolution": 'if [[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_run" ]]',
     "normal verification ticket path": 'ticket_path="tickets"',
     "attested Android preflight ticket path": 'ticket_path="android-dependency-preflight-ticket"',
     "B2 source endpoint": "/internal/b2-revision-runner/source-bundle",

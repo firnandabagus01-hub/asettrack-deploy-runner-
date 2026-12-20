@@ -124,10 +124,13 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
+          mark_already_verified() {
+            printf 'already_verified=true\\n' >> "$GITHUB_OUTPUT"
+          }
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             oidc_token="$(cat "$work/oidc-token")"
-            status="$(curl --silent --show-error --max-time 30 --output "$work/candidate.json" --write-out '%{http_code}' \
-              -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
+            status="$(curl --silent --show-error --max-time 30 --output "$work/candidate.json" --write-out '%{http_code}' \\
+              -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \\
               --data '{"target":"android-group"}' "$WORKER_ORIGIN/internal/b2-revision-runner/android-source-candidate")"
             unset oidc_token
             if [[ "$status" == "409" ]] && python3 - "$work/candidate.json" <<'PY'
@@ -139,8 +142,8 @@ jobs:
           raise SystemExit(0 if value.get("error")=="android_source_revision_already_verified" else 1)
           PY
             then
-              echo "already_verified=true" >> "$GITHUB_OUTPUT"
-              echo "Latest Android B2 revision already has a verification attestation; no second ticket or download is needed."
+              mark_already_verified
+              echo "Latest Android B2 revision already has a verification attestation; duplicate verification skipped."
               exit 0
             fi
             if [[ "$status" != "200" ]]; then
@@ -157,11 +160,10 @@ jobs:
               exit 1
             fi
             revision_id="$(python3 - "$work/candidate.json" <<'PY'
-          import json,pathlib,sys
+          import json,pathlib,re,sys
           value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           if value.get("target")!="android-group": raise SystemExit("Candidate target mismatch.")
           revision=value.get("revision_id","")
-          import re
           if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",revision):
               raise SystemExit("Candidate revision ID invalid.")
           print(revision)
@@ -174,9 +176,9 @@ jobs:
             target="$INPUT_TARGET"
             if [[ "$target" == "android-group" ]]; then
               oidc_token="$(cat "$work/oidc-token")"
-              status="$(curl --silent --show-error --max-time 30 --output "$work/exact-status.json" --write-out '%{http_code}' \
-                -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
-                --data "$(REVISION_ID="$revision_id" python3 -c 'import json,os; print(json.dumps({"target":"android-group","revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')" \
+              status="$(curl --silent --show-error --max-time 30 --output "$work/exact-status.json" --write-out '%{http_code}' \\
+                -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \\
+                --data "$(REVISION_ID="$revision_id" python3 -c 'import json,os; print(json.dumps({"target":"android-group","revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')" \\
                 "$WORKER_ORIGIN/internal/b2-revision-runner/android-source-candidate")"
               unset oidc_token
               if [[ "$status" != "200" ]]; then
@@ -195,8 +197,8 @@ jobs:
           PY
               )"
               if [[ "$exact_revision" == "verified" ]]; then
-                echo "already_verified=true" >> "$GITHUB_OUTPUT"
-                echo "The requested Android revision already has its immutable verification attestation. Skipping duplicate source verification."
+                mark_already_verified
+                echo "Requested Android revision already has its immutable attestation; duplicate verification skipped."
                 exit 0
               fi
             fi
@@ -205,15 +207,11 @@ jobs:
           [[ "$target" == "website" || "$target" == "android-group" ]] || { echo "::error::Resolved target invalid."; exit 2; }
           printf '%s\\n' "$revision_id" > "$work/revision-id"
           printf '%s\\n' "$target" > "$work/target"
-          echo "revision_id=$revision_id" >> "$GITHUB_OUTPUT"
-          echo "target=$target" >> "$GITHUB_OUTPUT"
-          echo "already_verified=false" >> "$GITHUB_OUTPUT"
-          [[ "$revision_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::Resolved revision ID invalid."; exit 2; }
-          [[ "$target" == "website" || "$target" == "android-group" ]] || { echo "::error::Resolved target invalid."; exit 2; }
-          printf '%s\n' "$revision_id" > "$work/revision-id"
-          printf '%s\n' "$target" > "$work/target"
-          echo "revision_id=$revision_id" >> "$GITHUB_OUTPUT"
-          echo "target=$target" >> "$GITHUB_OUTPUT"
+          {
+            echo "revision_id=$revision_id"
+            echo "target=$target"
+            echo "already_verified=false"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Request one-time B2 revision ticket from DevStudio Worker
         if: steps.resolve_source.outputs.already_verified != 'true'

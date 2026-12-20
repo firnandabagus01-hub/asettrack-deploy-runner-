@@ -61,7 +61,7 @@ test("accepts harmless listBuckets metadata capability on scoped artifact keys",
       ["listBuckets", "listFiles", "readFiles"], "devstudio/artifacts/"
     )
   });
-  assert.deepEqual(writer.capabilities, ["listBuckets", "listFiles", "readFiles", "writeFiles"]);
+  assert.deepEqual(writer.capabilities, ["listFiles", "readFiles", "writeFiles"]);
   assert.deepEqual(reader.capabilities, ["listFiles", "readFiles"]);
 });
 

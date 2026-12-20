@@ -64,15 +64,18 @@ test("uploads readback-verified APK then atomically consumes ticket, completes j
   env:{...env,DB},ownerActivationRequired:false,
   verifyOidc:async()=>({ok:true,value:claims}),
   vaultFactory:async config=>{
-   assert.equal(config.requiredNamePrefix,"devstudio/artifacts/");
-   return {putImmutable:async args=>{storedArgs=args;return {readbackVerified:true,sha256:digest,storedBytes:bytes.length};}};
+   assert.equal(config.expectedBucketName,"private-artifacts");
+   return {putImmutable:async args=>{storedArgs=args;return {objectName:"devstudio/artifacts/"+row.project_id+"/"+row.job_id+"/run-"+claims.runId+"-attempt-1-"+digest+".apk",readbackVerified:true,sha256:digest,storedBytes:bytes.length};}};
   }});
  assert.equal(response.status,201);
  const payload=await response.json();
  assert.equal(payload.status,"succeeded");
  assert.equal(payload.artifact_sha256,digest);
  assert.equal(storedArgs.expectedSha256,digest);
- assert.equal(storedArgs.objectName,"devstudio/artifacts/"+row.project_id+"/"+row.job_id+"/run-"+claims.runId+"-attempt-1-"+digest+".apk");
+ assert.equal(storedArgs.projectId,row.project_id);
+ assert.equal(storedArgs.jobId,row.job_id);
+ assert.equal(storedArgs.runId,claims.runId);
+ assert.equal(storedArgs.runAttempt,1);
  const lookup=DB.calls.find(call=>call.kind==="first");
  assert.match(lookup.sql,/ticket_kind='artifact-upload'/);
  const batch=DB.calls.find(call=>call.kind==="batch");

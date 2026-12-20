@@ -194,6 +194,11 @@ jobs:
               else:
                   print("Worker admission diagnostic: unavailable")
               diagnostic=value.get("diagnostic_code")
+              if isinstance(diagnostic,str) and re.fullmatch(r"[a-z0-9_]{1,120}",diagnostic):
+                  print("Worker admission diagnostic:",diagnostic)
+              else:
+                  print("Worker admission diagnostic: unavailable")
+              diagnostic=value.get("diagnostic_code")
               if isinstance(diagnostic,str) and diagnostic.replace("_","").isalnum():
                   print("Worker diagnostic code:",diagnostic[:80])
               else:
@@ -233,6 +238,11 @@ jobs:
           try:
               value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
               print("Worker error code:",str(value.get("error") or "unspecified")[:120])
+              diagnostic=value.get("diagnostic_code")
+              if isinstance(diagnostic,str) and re.fullmatch(r"[a-z0-9_]{1,120}",diagnostic):
+                  print("Worker admission diagnostic:",diagnostic)
+              else:
+                  print("Worker admission diagnostic: unavailable")
           except Exception:
               print("Worker error code: non_json_response")
           PY
@@ -461,6 +471,11 @@ jobs:
           try:
               value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
               print("Worker error code:",str(value.get("error") or "unspecified")[:120])
+              diagnostic=value.get("diagnostic_code")
+              if isinstance(diagnostic,str) and re.fullmatch(r"[a-z0-9_]{1,120}",diagnostic):
+                  print("Worker admission diagnostic:",diagnostic)
+              else:
+                  print("Worker admission diagnostic: unavailable")
           except Exception:
               print("Worker error code: non_json_response")
           PY

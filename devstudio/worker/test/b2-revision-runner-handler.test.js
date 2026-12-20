@@ -819,7 +819,7 @@ test("scheduled B2 Website runner polls only a verified queued staging job", asy
   assert.deepEqual(await response.json(),{
     job_id:"job-website-queue-01",revision_id:"b2-revision-website",target:"website"
   });
-  assert.deepEqual(expectedEvents,["workflow_dispatch","schedule"]);
+  assert.deepEqual(expectedEvents,["workflow_dispatch","schedule","push"]);
   assert.match(querySql,/j.status='queued'/);
   assert.match(querySql,/source_vault_registrations/);
   assert.match(querySql,/revision_verifications/);
@@ -855,6 +855,28 @@ test("scheduled B2 Website runner returns an audited failed job for atomic recon
   assert.match(sql[2],/NOT EXISTS \(SELECT 1 FROM b2_build_artifacts/);
   assert.match(sql[2],/revision_verifications/);
   assert.match(sql[2],/e\.approval_required=1/);
+});
+
+test("main-branch push may poll only the authenticated Website staging queue", async () => {
+  let expectedEvents=[];
+  const db=dbWith({first:async sql=>sql.includes("FROM jobs j")?{
+    job_id:"job-website-push-01",revision_id:"b2-revision-website",target:"website"
+  }:null});
+  const pushVerifier=async({token,expected})=>{
+    expectedEvents=expected.eventNames;
+    return {ok:token===OIDC_TOKEN,value:{...claims,eventName:"push"}};
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/next-job",{
+      method:"GET",headers:{authorization:"Bearer "+OIDC_TOKEN,"cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:db},verifyOidc:pushVerifier
+  });
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{
+    job_id:"job-website-push-01",revision_id:"b2-revision-website",target:"website"
+  });
+  assert.deepEqual(expectedEvents,["workflow_dispatch","schedule","push"]);
 });
 
 test("scheduled B2 Website runner returns no content when no eligible job is queued", async () => {

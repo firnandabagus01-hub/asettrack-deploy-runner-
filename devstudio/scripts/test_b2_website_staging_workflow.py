@@ -9,9 +9,20 @@ text=path.read_text(encoding="utf-8")
 trigger=text.split("permissions:",1)[0]
 if "workflow_dispatch:" not in trigger or "schedule:" not in trigger:
     raise SystemExit("FAIL: B2 Website staging must support manual runs and scheduled queue polling")
-for forbidden in ("push:","pull_request:","release:","workflow_run:"):
+for forbidden in ("pull_request:","release:","workflow_run:"):
     if forbidden in trigger:
         raise SystemExit("FAIL: automatic trigger forbidden: "+forbidden)
+
+if "push:" not in trigger:
+    raise SystemExit("FAIL: main workflow updates must trigger an authenticated queue poll")
+push_block=trigger.split("push:",1)[1].split("schedule:",1)[0]
+if "branches: [main]" not in push_block or "paths:" not in push_block:
+    raise SystemExit("FAIL: push trigger must be restricted to main and explicit paths")
+push_paths=[line.strip()[2:].strip().strip('"').strip("'") for line in push_block.splitlines() if line.strip().startswith("- ")]
+if push_paths != [".github/workflows/devstudio-b2-website-staging.yml"]:
+    raise SystemExit("FAIL: push trigger path scope is not exact")
+if 'if [[ "$EVENT_NAME" == "schedule" || "$EVENT_NAME" == "push" ]]' not in text:
+    raise SystemExit("FAIL: push event must use the authenticated queue poll")
 
 required={
     "five-minute queue poll":"- cron: '*/5 * * * *'",
@@ -62,7 +73,6 @@ for label,pattern in {
     "dependency cache":r"actions/cache",
     "Docker socket mount":r"/var/run/docker.sock",
     "automatic deploy":r"wrangler deploy|cloudflare deploy",
-    "secrets passed into project build":r"(?i)secrets\.",
     "host-network project build":r"docker run[^\n]*--network=(?:bridge|host)",
 }.items():
     if re.search(pattern,text):
@@ -77,7 +87,36 @@ if text.index("npm run lint && npm test && npm run build") > text.index("/intern
 if text.index("/internal/b2-revision-runner/job-failure") > text.index("Delete all ephemeral"):
     raise SystemExit("FAIL: failure callback must precede cleanup")
 
-print("PASS: B2 Website staging supports manual dispatch and authenticated five-minute queue polling")
+allowed_firebase_secrets={
+    "VITE_FIREBASE_API_KEY","VITE_FIREBASE_AUTH_DOMAIN","VITE_FIREBASE_PROJECT_ID",
+    "VITE_FIREBASE_STORAGE_BUCKET","VITE_FIREBASE_MESSAGING_SENDER_ID",
+    "VITE_FIREBASE_APP_ID","VITE_FIREBASE_APPCHECK_SITE_KEY"
+}
+secret_refs=set(re.findall(r"\$\{\{\s*secrets\.([A-Z0-9_]+)\s*\}\}",text))
+if secret_refs != allowed_firebase_secrets:
+    raise SystemExit("FAIL: only the seven public Firebase web config values may enter the sandbox")
+if 'if [ "$VITE_FIREBASE_PROJECT_ID" != "palapa-toserba" ]' not in text:
+    raise SystemExit("FAIL: Website Firebase project identity must be pinned to palapa-toserba")
+if "FIREBASE_SERVICE_ACCOUNT" in text or "B2_ARTIFACT_APPLICATION_KEY" in text:
+    raise SystemExit("FAIL: private service credentials must never enter the project build")
+
+receipt_path=Path(".github/workflows/devstudio-b2-artifact-receipt-check.yml")
+receipt=receipt_path.read_text(encoding="utf-8")
+if "workflow_run:" not in receipt or "workflow_dispatch:" not in receipt:
+    raise SystemExit("FAIL: artifact receipt check must run after Worker deploy and support manual verification")
+if "/internal/b2-revision-runner/artifact-receipt" not in receipt or "id-token: write" not in receipt:
+    raise SystemExit("FAIL: artifact receipt check must use the OIDC-protected Worker endpoint")
+if re.search(r"(?i)secrets\.",receipt):
+    raise SystemExit("FAIL: artifact receipt check must not receive secrets")
+worker=Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8")
+if "devstudio-b2-artifact-receipt-check.yml" not in worker or "build.artifact.readback_verified" not in worker:
+    raise SystemExit("FAIL: Worker receipt endpoint must bind the exact OIDC workflow and immutable read-back audit")
+if "Number(inserted?.meta?.changes)!==1" in worker:
+    raise SystemExit("FAIL: artifact receipt persistence must use durable D1 read-back")
+
+print("PASS: B2 Website staging supports manual dispatch, five-minute polling, and exact main-workflow push polling")
+print("PASS: only the seven public Firebase web configuration values enter the offline build sandbox")
+print("PASS: artifact receipt verification is OIDC-protected, read-only, and tied to the immutable D1 audit")
 print("PASS: the runner uses a single concurrency lane and only builds Worker-admitted verified jobs")
 print("PASS: source is read from B2 and verified before isolated offline execution")
 print("PASS: no runner credentials or network are exposed to project code")

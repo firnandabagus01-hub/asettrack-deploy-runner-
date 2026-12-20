@@ -579,15 +579,19 @@ test("Website staging artifact upload accepts combined B2 key without duplicate 
   };
   const artifactSha=await digest(artifact);
   const manifestSha="b".repeat(64);
-  const db=dbWith({first:async sql=>sql.includes("FROM b2_revision_build_tickets")?({
-    ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
-    revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
-    source_sha256:"a".repeat(64),manifest_sha256:manifestSha,repository_id:claims.repositoryId,
-    owner_id:claims.ownerId,workflow_sha:claims.workflowSha,workflow_ref:claims.ref,
-    environment:"staging",run_id:claims.runId,run_attempt:1,job_status:"running",
-    runner_run_id:claims.runId,verified_source_sha256:"a".repeat(64),
-    verified_manifest_sha256:manifestSha,expires_at:"2099-01-01T00:00:00.000Z"
-  }):null});
+  const db=dbWith({first:async (sql,args)=>{
+    if(sql.includes("FROM b2_revision_build_tickets")) return {
+      ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
+      revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
+      source_sha256:"a".repeat(64),manifest_sha256:manifestSha,repository_id:claims.repositoryId,
+      owner_id:claims.ownerId,workflow_sha:claims.workflowSha,workflow_ref:claims.ref,
+      environment:"staging",run_id:claims.runId,run_attempt:1,job_status:"running",
+      runner_run_id:claims.runId,verified_source_sha256:"a".repeat(64),
+      verified_manifest_sha256:manifestSha,expires_at:"2099-01-01T00:00:00.000Z"
+    };
+    if(sql.includes("FROM b2_build_artifacts")) return {artifact_id:args[0]};
+    return null;
+  }});
   // D1 may report a successful UPDATE without meta.changes; durable read-back is authoritative.
   const originalPrepare=db.prepare.bind(db);
   db.prepare=sql=>{
@@ -638,22 +642,29 @@ test("Website staging artifact endpoint requires scoped ticket and verified B2 r
   const manifestSha="b".repeat(64);
   let uploaded=false, insertedSql="";
   const db=dbWith({
-    first:async sql=>sql.includes("FROM b2_revision_build_tickets")?({
-      ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
-      revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
-      source_sha256:"a".repeat(64),manifest_sha256:manifestSha,
-      repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
-      workflow_ref:claims.ref,environment:"staging",run_id:claims.runId,run_attempt:1,
-      job_status:"running",runner_run_id:claims.runId,
-      verified_source_sha256:"a".repeat(64),verified_manifest_sha256:manifestSha
-    }):null
+    first:async (sql,args)=>{
+      if(sql.includes("FROM b2_revision_build_tickets")) return {
+        ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
+        revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
+        source_sha256:"a".repeat(64),manifest_sha256:manifestSha,
+        repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+        workflow_ref:claims.ref,environment:"staging",run_id:claims.runId,run_attempt:1,
+        job_status:"running",runner_run_id:claims.runId,
+        verified_source_sha256:"a".repeat(64),verified_manifest_sha256:manifestSha
+      };
+      if(sql.includes("FROM b2_build_artifacts")) return {artifact_id:args[0]};
+      return null;
+    }
   });
   const originalPrepare=db.prepare.bind(db);
   db.prepare=sql=>{
     const statement=originalPrepare(sql);
     const originalBind=statement.bind;
     statement.bind=(...args)=>{
-      if(sql.includes("INSERT INTO b2_build_artifacts")) insertedSql=sql;
+      if(sql.includes("INSERT INTO b2_build_artifacts")) {
+        insertedSql=sql;
+        return {...originalBind(...args),run:async()=>({success:true})};
+      }
       return originalBind(...args);
     };
     return statement;
@@ -694,15 +705,19 @@ test("Website staging artifact upload measures streamed bytes when Content-Lengt
   };
   const artifactSha=await hash(artifact);
   const manifestSha="b".repeat(64);
-  const db=dbWith({first:async sql=>sql.includes("FROM b2_revision_build_tickets")?({
-    ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
-    revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
-    source_sha256:"a".repeat(64),manifest_sha256:manifestSha,repository_id:claims.repositoryId,
-    owner_id:claims.ownerId,workflow_sha:claims.workflowSha,workflow_ref:claims.ref,
-    environment:"staging",run_id:claims.runId,run_attempt:1,job_status:"running",
-    runner_run_id:claims.runId,verified_source_sha256:"a".repeat(64),
-    verified_manifest_sha256:manifestSha
-  }):null});
+  const db=dbWith({first:async (sql,args)=>{
+    if(sql.includes("FROM b2_revision_build_tickets")) return {
+      ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
+      revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
+      source_sha256:"a".repeat(64),manifest_sha256:manifestSha,repository_id:claims.repositoryId,
+      owner_id:claims.ownerId,workflow_sha:claims.workflowSha,workflow_ref:claims.ref,
+      environment:"staging",run_id:claims.runId,run_attempt:1,job_status:"running",
+      runner_run_id:claims.runId,verified_source_sha256:"a".repeat(64),
+      verified_manifest_sha256:manifestSha
+    };
+    if(sql.includes("FROM b2_build_artifacts")) return {artifact_id:args[0]};
+    return null;
+  }});
   const request=new Request("https://devstudio.invalid/internal/b2-revision-runner/artifact-upload",{
     method:"POST",headers:{authorization:"Bearer "+OIDC_TOKEN,
       "x-b2-build-ticket":"t".repeat(43),"x-artifact-sha256":artifactSha,
@@ -736,6 +751,42 @@ test("Website staging artifact endpoint reports a bounded diagnostic when the re
     error:"b2_artifact_body_invalid_or_too_large",
     diagnostic_code:"body_stream_unavailable"
   });
+});
+
+test("artifact receipt endpoint verifies the exact immutable B2 receipt and succeeded job", async () => {
+  let expectedEvents=[];
+  const jobId="f7e69d05-a365-4f27-a12e-d59d3150bba5";
+  const revisionId="b2-4c597b6ecdc7-website";
+  const db=dbWith({first:async (sql,args)=>{
+    assert.match(sql,/build\.artifact\.readback_verified/);
+    assert.match(sql,/j\.status='succeeded'/);
+    assert.match(sql,/a\.run_id=\?/);
+    assert.equal(args[0],jobId);
+    assert.equal(args[1],revisionId);
+    assert.equal(args[2],"50643351746");
+    assert.equal(args[3],1);
+    return {artifact_id:"artifact-verified",object_key:"devstudio/artifacts/project-asettrack-website/"+jobId+"/50643351746-attempt-1-"+ "a".repeat(64)+".zip",
+      sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),byte_length:12345,
+      content_type:"application/zip",file_name:"website-staging.zip",run_id:"50643351746",
+      run_attempt:1,readback_verified_at:"2026-12-20T15:23:00.000Z"};
+  }});
+  const verifier=async({token,expected})=>{
+    expectedEvents=expected.eventNames;
+    return {ok:token===OIDC_TOKEN,value:{...claims,eventName:"workflow_run"}};
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/artifact-receipt",{
+      body:{job_id:jobId,revision_id:revisionId,artifact_run_id:"50643351746",artifact_run_attempt:"1"}
+    }),
+    env:{...env,DB:db},verifyOidc:verifier
+  });
+  assert.equal(response.status,200);
+  const value=await response.json();
+  assert.equal(value.status,"succeeded");
+  assert.equal(value.readback_verified,true);
+  assert.equal(value.immutable,true);
+  assert.equal(value.run_id,"50643351746");
+  assert.deepEqual(expectedEvents,["workflow_run","workflow_dispatch"]);
 });
 
 test("Website staging artifact endpoint rejects artifact digest mismatch before consuming ticket", async () => {

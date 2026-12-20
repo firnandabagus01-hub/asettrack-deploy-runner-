@@ -22,16 +22,16 @@ def rejected(db, sql, params=(), label="operation"):
     raise AssertionError(f"Database accepted forbidden {label}")
 
 
-def add_ticket(db, ticket_id, kind, run_id="100000000001", digest=None):
+def add_ticket(db, ticket_id, kind, run_id="100000000001", digest=None, job_id="job-website"):
     db.execute(
         """INSERT INTO b2_revision_build_tickets
            (ticket_id,ticket_sha256,ticket_kind,project_id,revision_id,job_id,target,
             source_sha256,manifest_sha256,repository_id,owner_id,workflow_sha,workflow_ref,
             environment,run_id,run_attempt,expires_at)
-           VALUES(?,?,?,?,?,'job-website','website',?,?, '1488826638','352497178',?,
+           VALUES(?,?,?,?,?,?, 'website',?,?, '1488826638','352497178',?,
              'refs/heads/main','staging',?,1,?)""",
         (ticket_id, digest or (str(len(ticket_id) % 10) * 64), kind,
-         "project-website", "revision-website", SOURCE, MANIFEST, WORKFLOW, run_id, FUTURE),
+         "project-website", "revision-website", job_id, SOURCE, MANIFEST, WORKFLOW, run_id, FUTURE),
     )
 
 
@@ -117,6 +117,27 @@ rejected(
     "artifact ticket from a different runner execution",
 )
 
+# A stale Website runner admission can be re-queued only with its exact unconsumed build ticket.
+db.execute(
+    "INSERT INTO jobs(job_id,project_id,revision_id,environment_id,target,status,requested_by) "
+    "VALUES('job-website-stale','project-website','revision-website','staging-website','website','queued','operator')"
+)
+add_ticket(db, "ticket-stale", "build-download", run_id="100000000010", digest="f" * 64, job_id="job-website-stale")
+db.execute("UPDATE jobs SET status='running',runner_run_id='100000000010' WHERE job_id='job-website-stale'")
+db.execute("UPDATE jobs SET status='queued',runner_run_id=NULL WHERE job_id='job-website-stale'")
+assert db.execute("SELECT status,runner_run_id FROM jobs WHERE job_id='job-website-stale'").fetchone() == ('queued', None)
+
+# A running Website job without a matching unconsumed ticket cannot be re-queued.
+db.execute(
+    "INSERT INTO jobs(job_id,project_id,revision_id,environment_id,target,status,requested_by) "
+    "VALUES('job-website-no-ticket','project-website','revision-website','staging-website','website','queued','operator')"
+)
+db.execute("UPDATE jobs SET status='running',runner_run_id='100000000011' WHERE job_id='job-website-no-ticket'")
+rejected(db,
+    "UPDATE jobs SET status='queued',runner_run_id=NULL WHERE job_id='job-website-no-ticket'",
+    label="stale Website requeue without an unconsumed exact-run build ticket",
+)
+
 # Ticket consumption is one-time; identity and audit history remain immutable.
 db.execute("UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id='ticket-build'", (NOW,))
 rejected(
@@ -168,7 +189,7 @@ rejected(
 
 assert db.execute(
     "SELECT COUNT(*) FROM audit_events WHERE action='build.b2_revision_ticket.issued'"
-).fetchone()[0] == 3
+).fetchone()[0] == 4
 assert db.execute(
     "SELECT COUNT(*) FROM audit_events WHERE action='build.b2_revision_ticket.consumed'"
 ).fetchone()[0] == 1

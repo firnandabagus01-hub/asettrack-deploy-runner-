@@ -207,7 +207,7 @@ jobs:
           [[ "$source_sha" == "$expected_source" && "$manifest_sha" == "$expected_manifest" ]] || { echo "::error::Downloaded B2 source digest mismatch."; exit 1; }
           if [[ "${{ inputs.target }}" == "android-group" ]]; then
             set +e
-            python3 devstudio/scripts/inspect_android_dependency_inputs.py --archive "$work/source.zip" > "$work/android-dependency-preflight.json"
+            python3 devstudio/scripts/inspect_android_dependency_inputs.py --archive "$work/source.zip" \\\n              --gradle-distribution-sha256 "$gradle_checksum" > "$work/android-dependency-preflight.json"
             preflight_status=$?
             set -e
             python3 - "$work/android-dependency-preflight.json" "$GITHUB_STEP_SUMMARY" "$preflight_status" <<'PY'
@@ -255,17 +255,20 @@ jobs:
           gradle_url="$(cat "$work/gradle-distribution-url")"
           checksum_url="${gradle_url}.sha256"
           checksum_status="$(curl --location --max-redirs 5 --proto '=https' --proto-redir '=https' --silent --show-error --max-time 30 --output "$work/gradle-checksum.txt" --write-out '%{http_code}' "$checksum_url" || true)"
-          if [[ "$checksum_status" == "200" ]] && grep -Eq '^[a-fA-F0-9]{64}$' "$work/gradle-checksum.txt"; then
-            echo "Official Gradle distribution SHA-256:"
-            cat "$work/gradle-checksum.txt"
-          else
-            echo "Official Gradle checksum endpoint unavailable (HTTP $checksum_status); source remains unchanged."
+          if [[ "$checksum_status" != "200" ]]; then
+            echo "::error::Official Gradle checksum endpoint unavailable (HTTP $checksum_status)."
+            exit 1
           fi
+          gradle_checksum="$(tr -d '\r\n' < "$work/gradle-checksum.txt")"
+          [[ "$gradle_checksum" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "::error::Official Gradle checksum response malformed."; exit 1; }
+          gradle_checksum="${gradle_checksum,,}"
+          printf '%s\n' "$gradle_checksum" > "$work/gradle-distribution-sha256"
+          echo "Official Gradle distribution SHA-256 from services.gradle.org: $gradle_checksum"
           install -d -m 0700 "$work/source"
           if ! python3 devstudio/scripts/verify_source_bundle.py \
             --archive "$work/source.zip" --manifest "$work/manifest.json" \
             --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" \
-            --workspace "$work/source" --report "$work/report.json" > "$work/verifier-output.json"; then
+            --workspace "$work/source" --report "$work/report.json" \\\n            --gradle-distribution-sha256 "$gradle_checksum" > "$work/verifier-output.json"; then
             echo "::error::Offline source verifier rejected the B2 bundle."
             python3 - "$work/verifier-output.json" <<'PY'
           import json, pathlib, sys
@@ -279,6 +282,7 @@ jobs:
             exit 1
           fi
           echo "Offline source verifier passed; project code was not executed."
+          echo "Official Gradle checksum was bound to the verification report; B2 source bytes were not modified."
 
       - name: Submit the offline verification report and create immutable attestation
         shell: bash

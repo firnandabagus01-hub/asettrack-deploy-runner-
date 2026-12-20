@@ -230,6 +230,37 @@ test("Build Center queues a verified B2-native Website revision without a legacy
   assert.match(calls[2].values[2],/b2-registration-01/);
 });
 
+test("Build Center rejects B2 Website runner admission on a non-Website project slug", async () => {
+  let batchCalled = false;
+  const DB = {
+    prepare(sql) {
+      return { bind(...values) { return { sql, values, async first() {
+        return sql.includes("source_vault_registrations") ? {
+          registration_id: "b2-registration-android",
+          project_id: "project-android",
+          revision_id: body.revision_id,
+          source_sha256: "a".repeat(64),
+          manifest_sha256: "b".repeat(64)
+        } : null;
+      } }; } };
+    },
+    async batch() { batchCalled = true; return []; }
+  };
+  const e = enabled(DB);
+  e.B2_WEBSITE_STAGING_RUNNER_ENABLED = "true";
+  e.B2_ARTIFACT_UPLOAD_ENABLED = "true";
+  e.B2_ARTIFACT_APPLICATION_KEY_ID = "artifact-key-id";
+  e.B2_ARTIFACT_APPLICATION_KEY = "artifact-key-secret";
+  e.B2_ARTIFACT_EXPECTED_BUCKET_ID = "14e9650daea37a5dad2a021d";
+  e.B2_ARTIFACT_EXPECTED_BUCKET_NAME = "palapa-devstudio-vault";
+  const response = await worker.fetch(
+    request(body, { cookie: await cookie() }, "asettrack-android"), e
+  );
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "b2_website_staging_project_required" });
+  assert.equal(batchCalled, false);
+});
+
 test("Build Center does not queue B2-native jobs until runner and artifact gates are ready", async () => {
   let batchCalled=false;
   const DB={

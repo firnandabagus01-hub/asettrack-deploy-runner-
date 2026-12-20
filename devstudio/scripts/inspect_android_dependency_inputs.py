@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Static, non-executing preflight for Android offline dependency capsule inputs."""
-import argparse, hashlib, json, re, stat, zipfile
+import argparse, hashlib, json, re, stat, zipfile, tomllib
 from pathlib import PurePosixPath
+from urllib.parse import urlparse
 
 ROOT = "ANDROID/04_PRODUCTION_WORK/"
 MAX_ARCHIVE = 250 * 1024 * 1024
@@ -79,6 +80,26 @@ def inspect(path, external_gradle_distribution_sha256=None):
             agp = sorted(set(re.findall(r"(?m)^\s*agp\s*=\s*[\"']([^'\"\s]+)",combined)))
         if not kotlin:
             kotlin = sorted(set(re.findall(r"(?m)^\s*kotlin(?:-android)?\s*=\s*[\"']([^'\"\s]+)",combined)))
+        plugin_declarations=sorted(set(re.findall(
+            r"""(?:id\s*\(?\s*|kotlin\s*\(\s*)[\"']([^\"']+)[\"']\s*\)?\s*version\s*[= ]\s*[\"']([^\"']+)[\"']""",combined)))
+        dependency_coordinates=sorted(set(re.findall(
+            r"""(?:classpath|implementation|api|compileOnly|runtimeOnly|testImplementation|androidTestImplementation|debugImplementation|kapt|ksp|annotationProcessor)\s*\(?\s*[\"']([A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.+-]+)[\"']""",combined)))
+        repository_hosts=set()
+        for host in re.findall(r"""https://[^\s\"')]+""",combined):
+            parsed=urlparse(host)
+            if parsed.hostname: repository_hosts.add(parsed.hostname.lower())
+        for token in ("google()","mavenCentral()","gradlePluginPortal()"):
+            if token in combined: repository_hosts.add(token[:-2])
+        version_catalog_files=sorted(n for n,_ in build_text if n.endswith(".versions.toml"))
+        version_catalog_aliases=[]
+        for name in version_catalog_files:
+            try:
+                catalog=tomllib.loads(z.read(files[name]).decode("utf-8"))
+                for section in ("versions","plugins","libraries","bundles"):
+                    for alias in sorted((catalog.get(section) or {}).keys()):
+                        version_catalog_aliases.append(section+":"+alias)
+            except (UnicodeError,tomllib.TOMLDecodeError):
+                version_catalog_aliases.append("INVALID:"+name)
         missing=[]
         if not distribution_sha: missing.append("gradle_distribution_sha256")
         if not lock_paths: missing.append("dependency_lockfiles")
@@ -95,6 +116,12 @@ def inspect(path, external_gradle_distribution_sha256=None):
             "gradle_distribution_checksum_source":checksum_source,
             "android_gradle_plugin_versions":agp,
             "kotlin_plugin_versions":kotlin,
+            "plugin_declarations":[{"id":pid,"version":version} for pid,version in plugin_declarations],
+            "dependency_coordinates":dependency_coordinates,
+            "repository_hosts":sorted(repository_hosts),
+            "build_files":[n for n,_ in build_text],
+            "version_catalog_files":version_catalog_files,
+            "version_catalog_aliases":version_catalog_aliases,
             "lockfiles":lock_paths,
             "verification_metadata":verification_paths,
             "missing_requirements":missing,

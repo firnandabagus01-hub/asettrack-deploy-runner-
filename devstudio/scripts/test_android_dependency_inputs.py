@@ -26,6 +26,8 @@ class AndroidDependencyPreflightTests(unittest.TestCase):
         self.assertEqual(result["status"],"inputs_present_capsule_generation_still_required")
         self.assertFalse(result["executed_project_code"])
         self.assertEqual(result["gradle_version"],"8.9")
+        self.assertIn("com.android.application", [x["id"] for x in result["plugin_declarations"]])
+        self.assertTrue(result["build_files"])
     def test_missing_lock_and_verification_metadata_blocks(self):
         self.write(complete=False)
         result=MODULE.inspect(self.archive)

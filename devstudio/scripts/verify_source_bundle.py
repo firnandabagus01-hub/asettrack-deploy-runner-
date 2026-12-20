@@ -308,6 +308,9 @@ def verify_bundle(archive_path: Path, manifest_path: Path, expected_source: str,
         "expanded_bytes_limit": MAX_EXPANDED_BYTES,
         "verifier_version": "1.0.0",
         "report_status": "passed",
+        **({"gradle_distribution_sha256": gradle_distribution_sha256.lower(),
+            "gradle_distribution_checksum_source": "official_external_checksum"}
+           if manifest["target"] == "android-group" and gradle_distribution_sha256 else {}),
     }
 
 

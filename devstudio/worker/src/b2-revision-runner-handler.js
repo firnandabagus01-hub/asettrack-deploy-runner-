@@ -258,7 +258,7 @@ export async function handleB2RevisionRunnerRequest({
         "WHERE p.slug='asettrack-website' AND p.status='active' AND j.target='website' "+
         "AND j.status='running' AND j.runner_run_id IS NOT NULL AND e.name='staging' "+
         "AND e.approval_required=1 AND s.validation_level='archive_safety_required_paths' "+
-        "AND t.consumed_at IS NULL AND t.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now') "+
+        "AND t.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now') "+
         "AND NOT EXISTS (SELECT 1 FROM b2_build_artifacts a WHERE a.job_id=j.job_id) "+
         "ORDER BY j.created_at ASC,j.job_id ASC LIMIT 1"
       ).bind().first();
@@ -292,7 +292,7 @@ export async function handleB2RevisionRunnerRequest({
         "AND p.slug='asettrack-website' AND p.status='active' " +
         "AND EXISTS (SELECT 1 FROM b2_revision_build_tickets t WHERE t.job_id=j.job_id " +
         "AND t.revision_id=j.revision_id AND t.ticket_kind='build-download' " +
-        "AND t.run_id=? AND t.consumed_at IS NULL) " +
+        "AND t.run_id=? AND t.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')) " +
         "AND NOT EXISTS (SELECT 1 FROM b2_build_artifacts a WHERE a.job_id=j.job_id)"
       ).bind(body.job_id,body.revision_id,body.previous_run_id,body.previous_run_id).first();
       if (!stale) return reject("stale_website_staging_job_not_reconcilable",409);

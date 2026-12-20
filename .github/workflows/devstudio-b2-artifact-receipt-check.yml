@@ -1,0 +1,120 @@
+name: Verify DevStudio B2 Website artifact receipt
+
+on:
+  workflow_run:
+    workflows: ["Deploy PALAPA DevStudio Worker"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "DevStudio staging job ID"
+        required: true
+        default: "f7e69d05-a365-4f27-a12e-d59d3150bba5"
+        type: string
+      revision_id:
+        description: "Immutable B2 Website revision ID"
+        required: true
+        default: "b2-4c597b6ecdc7-website"
+        type: string
+      artifact_run_id:
+        description: "GitHub Actions run ID that uploaded the artifact"
+        required: true
+        default: "50643351746"
+        type: string
+      artifact_run_attempt:
+        description: "GitHub Actions run attempt"
+        required: true
+        default: "1"
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 5
+    env:
+      WORKER_ORIGIN: https://palapa-devstudio.firnanda-bagus01.workers.dev
+      OIDC_AUDIENCE: palapa-devstudio-staging
+      RECEIPT_JOB_ID: ${{ inputs.job_id || 'f7e69d05-a365-4f27-a12e-d59d3150bba5' }}
+      RECEIPT_REVISION_ID: ${{ inputs.revision_id || 'b2-4c597b6ecdc7-website' }}
+      ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id || '50643351746' }}
+      ARTIFACT_RUN_ATTEMPT: ${{ inputs.artifact_run_attempt || '1' }}
+    steps:
+      - name: Obtain short-lived GitHub OIDC token
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-artifact-receipt-check"
+          mkdir -p "$work"
+          chmod 0700 "$work"
+          curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}" \
+            -o "$work/oidc-response.json"
+          python3 - "$work/oidc-response.json" "$work/oidc-token" <<'PY'
+          import json,pathlib,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          token=value.get("value")
+          if not isinstance(token,str) or not token:
+              raise SystemExit("GitHub OIDC token response invalid")
+          pathlib.Path(sys.argv[2]).write_text(token,encoding="utf-8")
+          pathlib.Path(sys.argv[2]).chmod(0o600)
+          PY
+          python3 - "$work/request.json" <<'PY'
+          import json,os,pathlib,sys
+          value={
+            "job_id":os.environ["RECEIPT_JOB_ID"],
+            "revision_id":os.environ["RECEIPT_REVISION_ID"],
+            "artifact_run_id":os.environ["ARTIFACT_RUN_ID"],
+            "artifact_run_attempt":os.environ["ARTIFACT_RUN_ATTEMPT"]
+          }
+          pathlib.Path(sys.argv[1]).write_text(json.dumps(value,separators=(",",":")),encoding="utf-8")
+          pathlib.Path(sys.argv[1]).chmod(0o600)
+          PY
+      - name: Verify immutable B2 artifact receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-artifact-receipt-check"
+          token="$(cat "$work/oidc-token")"
+          status="$(curl --silent --show-error --max-time 30 \
+            -o "$work/receipt.json" -w '%{http_code}' \
+            -H "Authorization: Bearer $token" \
+            -H "Content-Type: application/json" \
+            --data-binary "@$work/request.json" \
+            "$WORKER_ORIGIN/internal/b2-revision-runner/artifact-receipt")"
+          if [ "$status" != "200" ]; then
+            python3 - "$work/receipt.json" "$status" <<'PY'
+          import json,pathlib,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              code=value.get("error","unknown")
+          except Exception:
+              code="non_json_response"
+          print("Artifact receipt verification failed; HTTP",sys.argv[2],"code:",str(code)[:100])
+          PY
+            exit 1
+          fi
+          python3 - "$work/receipt.json" <<'PY'
+          import json,pathlib,re,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("status")!="succeeded" or value.get("readback_verified") is not True or value.get("immutable") is not True:
+              raise SystemExit("Artifact receipt is not fully verified")
+          if not re.fullmatch(r"[a-f0-9]{64}",str(value.get("sha256",""))):
+              raise SystemExit("Artifact SHA-256 receipt invalid")
+          if not isinstance(value.get("byte_length"),int) or value["byte_length"]<1:
+              raise SystemExit("Artifact byte length invalid")
+          print("B2 Website artifact receipt VERIFIED")
+          print("Job:",value["job_id"])
+          print("Revision:",value["revision_id"])
+          print("Run:",value["run_id"],"attempt",value["run_attempt"])
+          print("SHA-256:",value["sha256"])
+          print("Bytes:",value["byte_length"])
+          print("B2 object:",value["object_key"])
+          print("Read-back verified:",value["readback_verified"])
+          PY

@@ -1210,11 +1210,11 @@ test("verified Android revision can issue only a run-bound read-only dependency-
       source_sha256:"a".repeat(64),revision_manifest_key:"devstudio/workspace/manifests/android.json",
       revision_manifest_sha:"b".repeat(64),slug:"asettrack-android"
     };
-    if(sql.includes("SELECT ticket_id FROM source_revision_access_tickets"))return {ticket_id:args[0]};
+    if(sql.includes("SELECT ticket_id FROM android_dependency_preflight_tickets"))return {ticket_id:args[0]};
     return null;
   }});
   const original=db.prepare.bind(db);
-  db.prepare=sql=>{const st=original(sql),bind=st.bind;st.bind=(...args)=>{if(sql.includes("INSERT INTO source_revision_access_tickets")){insertedSql=sql;insertedArgs=args;}return bind(...args);};return st;};
+  db.prepare=sql=>{const st=original(sql),bind=st.bind;st.bind=(...args)=>{if(sql.includes("INSERT INTO android_dependency_preflight_tickets")){insertedSql=sql;insertedArgs=args;}return bind(...args);};return st;};
   const verifier=async({token,expected:policy})=>{expected=policy;return {ok:token===OIDC_TOKEN,value:claims};};
   const response=await handleB2RevisionRunnerRequest({
     request:request("/internal/b2-revision-runner/android-dependency-preflight-ticket",{
@@ -1228,8 +1228,7 @@ test("verified Android revision can issue only a run-bound read-only dependency-
   assert.equal(payload.target,"android-group");
   assert.equal(payload.source_sha256,"a".repeat(64));
   assert.match(payload.ticket,/^[A-Za-z0-9_-]{43}$/);
-  assert.match(insertedSql,/android-dependency-preflight-download/);
-  assert.match(insertedSql,/source_revision_access_tickets/);
+  assert.match(insertedSql,/android_dependency_preflight_tickets/);
   assert.equal(insertedArgs[5],"android-group");
   assert.equal(expected.workflowRef,"firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-source-verification.yml@refs/heads/main");
 });

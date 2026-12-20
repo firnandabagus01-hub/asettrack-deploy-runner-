@@ -33,7 +33,7 @@ class AndroidDependencyPreflightTests(unittest.TestCase):
         self.assertIn("dependency_lockfiles",result["missing_requirements"])
         self.assertIn("gradle_verification_metadata",result["missing_requirements"])
     def test_official_external_checksum_only_resolves_wrapper_checksum_requirement(self):
-        self.write(checksum=False)
+        self.write(complete=False,checksum=False)
         checksum="b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06"
         result=MODULE.inspect(self.archive,checksum)
         self.assertNotIn("gradle_distribution_sha256",result["missing_requirements"])

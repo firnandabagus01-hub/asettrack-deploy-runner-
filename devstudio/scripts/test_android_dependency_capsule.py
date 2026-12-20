@@ -1,6 +1,12 @@
-import hashlib, json, tempfile, unittest, zipfile
+import hashlib, importlib.util, json, tempfile, unittest, zipfile
 from pathlib import Path
-from verify_android_dependency_capsule import CapsuleError, verify
+
+SCRIPT = Path(__file__).with_name("verify_android_dependency_capsule.py")
+SPEC = importlib.util.spec_from_file_location("verify_android_dependency_capsule", SCRIPT)
+VERIFY = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(VERIFY)
+CapsuleError = VERIFY.CapsuleError
+verify = VERIFY.verify
 
 class AndroidCapsuleTests(unittest.TestCase):
     def setUp(self):

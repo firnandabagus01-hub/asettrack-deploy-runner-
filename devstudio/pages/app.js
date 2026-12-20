@@ -172,7 +172,7 @@ function renderBuildRequestForm(panel){
       const jobLine=element("p","build-dispatch-id","Job ID: "+result.job.job_id);
       const claimLine=element("p","build-dispatch-id","Source claim ID: "+result.claim_id);
       const workflowLink=element("a","button-secondary","Buka workflow Website Staging di GitHub");
-      workflowLink.href="https://github.com/firnandabagus01-hub/asettrack-deploy-runner-/actions/workflows/devstudio-staging.yml";
+      workflowLink.href="https://github.com/firnandabagus01-hub/asettrack-deploy-runner-/actions/workflows/devstudio-b2-website-staging.yml";
       workflowLink.target="_blank";workflowLink.rel="noopener noreferrer";
       activeDispatchPanel.append(jobLine,claimLine,workflowLink);
     }catch(error){toast(apiFailureMessage(error))}

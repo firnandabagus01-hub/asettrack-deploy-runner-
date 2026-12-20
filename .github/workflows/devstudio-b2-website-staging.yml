@@ -27,7 +27,6 @@ concurrency:
 jobs:
   resolve:
     name: Resolve one queued B2 Website staging job
-    if: vars.DEVSTUDIO_B2_WEBSITE_STAGING_ENABLED == 'true'
     runs-on: ubuntu-24.04
     environment: staging
     timeout-minutes: 3
@@ -101,7 +100,7 @@ jobs:
   website-staging:
     name: Build verified website in isolated offline sandbox
     needs: resolve
-    if: vars.DEVSTUDIO_B2_WEBSITE_STAGING_ENABLED == 'true' && needs.resolve.outputs.has_job == 'true'
+    if: needs.resolve.outputs.has_job == 'true'
     runs-on: ubuntu-24.04
     environment: staging
     timeout-minutes: 35

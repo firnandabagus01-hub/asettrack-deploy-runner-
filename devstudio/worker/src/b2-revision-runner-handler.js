@@ -163,57 +163,41 @@ async function readBoundedJson(request, maximum) {
 }
 async function readBoundedBytes(request, maximum) {
   const declared = request.headers.get("content-length");
-  if (declared !== null && !/^\\d+$/.test(declared))
-    return { ok:false, reason:"content_length_invalid" };
-  const expected = declared === null ? null : Number(declared);
-  if (expected !== null && (!Number.isSafeInteger(expected) || expected > maximum))
+  const validLength = declared !== null && /^\\d+$/.test(declared) &&
+    Number.isSafeInteger(Number(declared));
+  const expected = validLength ? Number(declared) : null;
+  if (expected !== null && expected > maximum)
     return { ok:false, reason:"content_length_exceeds_limit" };
   if (!request.body?.getReader)
     return { ok:false, reason:"body_stream_unavailable" };
   const reader = request.body.getReader();
-  if (expected !== null) {
-    let bytes;
-    try { bytes = new Uint8Array(expected); }
-    catch { try { reader.releaseLock(); } catch {} return { ok:false, reason:"body_buffer_allocation_failed" }; }
-    let total = 0;
-    try {
-      while (true) {
-        const {done,value}=await reader.read();
-        if (done) break;
-        if (total + value.byteLength > maximum || total + value.byteLength > expected) {
-          try { await reader.cancel(); } catch {}
-          bytes.fill(0);
-          return { ok:false, reason:"body_stream_exceeds_declared_length" };
-        }
-        bytes.set(value,total);
-        total += value.byteLength;
-      }
-    } catch {
-      bytes.fill(0);
-      return { ok:false, reason:"body_stream_read_failed" };
-    } finally { try { reader.releaseLock(); } catch {} }
-    if (total !== expected) {
-      bytes.fill(0);
-      return { ok:false, reason:"content_length_mismatch" };
-    }
-    return { ok:true, bytes };
-  }
-  const chunks = [];
+  const capacity = expected === null ? maximum : expected;
+  let bytes;
+  try { bytes = new Uint8Array(capacity); }
+  catch { try { reader.releaseLock(); } catch {} return { ok:false, reason:"body_buffer_allocation_failed" }; }
   let total = 0;
   try {
     while (true) {
       const {done,value}=await reader.read();
       if (done) break;
+      if (total + value.byteLength > maximum ||
+          (expected !== null && total + value.byteLength > expected)) {
+        try { await reader.cancel(); } catch {}
+        bytes.fill(0);
+        return { ok:false, reason:"body_stream_exceeds_limit" };
+      }
+      bytes.set(value,total);
       total += value.byteLength;
-      if (total > maximum) { await reader.cancel(); return { ok:false, reason:"body_stream_exceeds_limit" }; }
-      chunks.push(value);
     }
-  } catch { return { ok:false, reason:"body_stream_read_failed" }; }
-  finally { try { reader.releaseLock(); } catch {} }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk,offset); offset += chunk.byteLength; }
-  return { ok:true, bytes };
+  } catch {
+    bytes.fill(0);
+    return { ok:false, reason:"body_stream_read_failed" };
+  } finally { try { reader.releaseLock(); } catch {} }
+  if (expected !== null && total !== expected) {
+    bytes.fill(0);
+    return { ok:false, reason:"content_length_mismatch" };
+  }
+  return { ok:true, bytes:bytes.subarray(0,total) };
 }
 
 function archiveHasTarget(entries, target) {

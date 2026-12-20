@@ -211,6 +211,68 @@ def main():
         "SELECT COUNT(*) FROM audit_events WHERE action='source.b2_revision_ticket.consumed'"
     ).fetchone()[0] == 2
 
+    # A separate ticket ledger permits read-only dependency inspection only after exact Android attestation.
+    db.execute(
+        """INSERT INTO revision_verifications
+           (verification_id,project_id,revision_id,source_sha256,manifest_sha256,
+            report_sha256,verifier_version,verified_by)
+           VALUES(?,?,?,?,?,?,?,?)""",
+        ("verify-b2-android", "p3", "b2-android", "a" * 64, "b" * 64,
+         "f" * 64, "1.0.0", "github-actions"),
+    )
+    db.execute(
+        """INSERT INTO android_dependency_preflight_tickets
+           (ticket_id,ticket_sha256,registration_id,project_id,revision_id,target,
+            container_object_key,container_sha256,container_bytes,source_sha256,archive_bytes,
+            manifest_object_key,manifest_sha256,repository_id,owner_id,workflow_sha,
+            workflow_ref,environment,run_id,run_attempt,expires_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,
+            '2099-12-31T23:59:59.000Z')""",
+        ("android-preflight-ticket", "9" * 64, "registration-b2-android", "p3",
+         "b2-android", "android-group", "devstudio/source/bundle.enc", "c" * 64,
+         1024, "a" * 64, 2048, "devstudio/workspace/manifests/b2-android.json",
+         "b" * 64, "1488826638", "352497178", "e" * 40, "100000000099"),
+    )
+    rejected(
+        db,
+        """INSERT INTO android_dependency_preflight_tickets
+           (ticket_id,ticket_sha256,registration_id,project_id,revision_id,target,
+            container_object_key,container_sha256,container_bytes,source_sha256,archive_bytes,
+            manifest_object_key,manifest_sha256,repository_id,owner_id,workflow_sha,
+            workflow_ref,environment,run_id,run_attempt,expires_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,
+            '2099-12-31T23:59:59.000Z')""",
+        ("android-preflight-unverified", "8" * 64, "registration-b2-android", "p3",
+         "b2-android", "android-group", "devstudio/source/bundle.enc", "c" * 64,
+         1024, "a" * 64, 2048, "devstudio/workspace/manifests/b2-android.json",
+         "b" * 64, "1488826638", "352497178", "e" * 40, "100000000098"),
+        "Android preflight ticket for an unattested revision or duplicate run",
+    )
+    db.execute(
+        "UPDATE android_dependency_preflight_tickets SET consumed_at='2026-12-20T00:00:00.000Z' WHERE ticket_id='android-preflight-ticket'"
+    )
+    rejected(
+        db,
+        "UPDATE android_dependency_preflight_tickets SET consumed_at='2026-12-20T00:01:00.000Z' WHERE ticket_id='android-preflight-ticket'",
+        label="Android preflight ticket replay",
+    )
+    rejected(
+        db,
+        "UPDATE android_dependency_preflight_tickets SET revision_id='other' WHERE ticket_id='android-preflight-ticket'",
+        label="Android preflight ticket identity mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM android_dependency_preflight_tickets WHERE ticket_id='android-preflight-ticket'",
+        label="Android preflight ticket audit deletion",
+    )
+    assert db.execute(
+        "SELECT COUNT(*) FROM audit_events WHERE action='source.android_dependency_preflight_ticket.issued'"
+    ).fetchone()[0] == 1
+    assert db.execute(
+        "SELECT COUNT(*) FROM audit_events WHERE action='source.android_dependency_preflight_ticket.consumed'"
+    ).fetchone()[0] == 1
+
     # An approved immutable patch creates a separate delta revision, never a build attestation.
     db.execute(
         """INSERT INTO code_change_requests
@@ -451,6 +513,7 @@ def main():
     print("PASS: project-scoped append-only audit events")
     print("PASS: B2-native runner tickets bind exact container/archive/manifest/project/workflow identity")
     print("PASS: B2-native tickets reject mismatches, identity mutation, deletion, and replay")
+    print("PASS: Android preflight tickets require the exact immutable attestation and are single-use/audited")
     print("DEVSTUDIO_D1_MIGRATION_ACCEPTANCE=PASS")
 
 

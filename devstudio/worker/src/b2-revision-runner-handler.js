@@ -254,7 +254,7 @@ export async function handleB2RevisionRunnerRequest({
         Object.keys(body).sort().join(",") !== "job_id,previous_run_id,revision_id,target" ||
         typeof body.job_id !== "string" || !/^[A-Za-z0-9-]{16,64}$/.test(body.job_id) ||
         typeof body.revision_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id) ||
-        typeof body.previous_run_id !== "string" || !/^\\d{8,20}$/.test(body.previous_run_id) ||
+        typeof body.previous_run_id !== "string" || !/^\d{8,20}$/.test(body.previous_run_id) ||
         body.target !== "website" || body.previous_run_id === auth.claims.runId)
       return reject("invalid_stale_build_reconciliation_request");
     try {

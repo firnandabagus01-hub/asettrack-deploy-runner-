@@ -207,7 +207,8 @@ jobs:
           [[ "$source_sha" == "$expected_source" && "$manifest_sha" == "$expected_manifest" ]] || { echo "::error::Downloaded B2 source digest mismatch."; exit 1; }
           if [[ "${{ inputs.target }}" == "android-group" ]]; then
             set +e
-            python3 devstudio/scripts/inspect_android_dependency_inputs.py --archive "$work/source.zip" \\\n              --gradle-distribution-sha256 "$gradle_checksum" > "$work/android-dependency-preflight.json"
+            python3 devstudio/scripts/inspect_android_dependency_inputs.py --archive "$work/source.zip" \
+              --gradle-distribution-sha256 "$gradle_checksum" > "$work/android-dependency-preflight.json"
             preflight_status=$?
             set -e
             python3 - "$work/android-dependency-preflight.json" "$GITHUB_STEP_SUMMARY" "$preflight_status" <<'PY'

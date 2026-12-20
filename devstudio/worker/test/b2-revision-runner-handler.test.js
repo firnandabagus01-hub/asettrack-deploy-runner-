@@ -772,7 +772,7 @@ test("artifact receipt endpoint verifies the exact immutable B2 receipt and succ
   }});
   const verifier=async({token,expected})=>{
     expectedEvents=expected.eventNames;
-    return {ok:token===OIDC_TOKEN,value:{...claims,eventName:"workflow_run"}};
+    return {ok:token===OIDC_TOKEN,value:{...claims,eventName:"push"}};
   };
   const response=await handleB2RevisionRunnerRequest({
     request:request("/internal/b2-revision-runner/artifact-receipt",{
@@ -786,7 +786,7 @@ test("artifact receipt endpoint verifies the exact immutable B2 receipt and succ
   assert.equal(value.readback_verified,true);
   assert.equal(value.immutable,true);
   assert.equal(value.run_id,"50643351746");
-  assert.deepEqual(expectedEvents,["workflow_run","workflow_dispatch"]);
+  assert.deepEqual(expectedEvents,["push","workflow_dispatch"]);
 });
 
 test("Website staging artifact endpoint rejects artifact digest mismatch before consuming ticket", async () => {

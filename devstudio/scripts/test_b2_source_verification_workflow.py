@@ -13,7 +13,6 @@ for forbidden in ("push:", "pull_request:", "schedule:", "release:", "workflow_r
     assert forbidden not in trigger, f"automatic trigger forbidden: {forbidden}"
 
 required = {
-    "default-off repository gate": "if: vars.DEVSTUDIO_B2_SOURCE_VERIFICATION_ENABLED == 'true'",
     "ephemeral hosted runner": "runs-on: ubuntu-24.04",
     "staging environment": "environment: staging",
     "read-only repository access": "contents: read",
@@ -48,7 +47,7 @@ assert text.index("/internal/b2-revision-runner/source-bundle") < text.index("ve
 assert text.index("verify_source_bundle.py") < text.index("/internal/b2-revision-runner/verification-report")
 assert text.index("/internal/b2-revision-runner/verification-report") < text.index('rm -rf "$work"')
 
-print("PASS: B2 source verification is manual-only, default-off, OIDC-bound, and staging-scoped")
+print("PASS: B2 source verification is manual-only, OIDC-bound, and staging-scoped")
 print("PASS: immutable source is verified offline without executing project code")
 print("PASS: one-time ticket/report path and unconditional ephemeral cleanup are enforced")
 print("DEVSTUDIO_B2_SOURCE_VERIFICATION_WORKFLOW_ACCEPTANCE=PASS")

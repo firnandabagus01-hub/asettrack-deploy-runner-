@@ -614,6 +614,11 @@ async function createProjectJob(request, session, env, config, slug) {
        LIMIT 1`
     ).bind(session.uid,body.revision_id,slug).first();
     if (b2Registration?.registration_id) {
+      // The only B2-native build runner currently implemented is Website Staging.
+      // Reject other project slugs before creating a job so Android revisions can
+      // never become orphaned Website-target jobs in the polling queue.
+      if (slug !== "asettrack-website")
+        return json({ error: "b2_website_staging_project_required" }, 409);
       // Never queue a B2-native job unless the matching runner and private
       // artifact read-back path are explicitly enabled on the Worker.
       if (env.B2_WEBSITE_STAGING_RUNNER_ENABLED!=="true" ||

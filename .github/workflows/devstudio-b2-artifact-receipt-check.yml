@@ -96,7 +96,7 @@ jobs:
           import json,pathlib,sys
           try:
               value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-              code=value.get("error","unknown")
+              code=value.get("diagnostic_code") or value.get("error","unknown")
           except Exception:
               code="non_json_response"
           print("Artifact receipt verification failed; HTTP",sys.argv[2],"code:",str(code)[:100])

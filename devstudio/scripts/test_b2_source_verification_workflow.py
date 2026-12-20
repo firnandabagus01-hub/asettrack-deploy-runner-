@@ -25,6 +25,10 @@ required = {
     "pinned checkout": re.compile(r"uses: actions/checkout@[0-9a-f]{40}"),
     "checkout credentials disabled": "persist-credentials: false",
     "Android latest-source candidate endpoint": "/internal/b2-revision-runner/android-source-candidate",
+    "exact Android revision status lookup": '"revision_id":os.environ["REVISION_ID"]',
+    "already-verified source is skipped": 'already_verified=true',
+    "manual Android verification status is checked before ticket": "Exact Android revision status lookup failed",
+
     "static Android dependency preflight": "inspect_android_dependency_inputs.py",
     "push candidate resolution": 'if [[ "$GITHUB_EVENT_NAME" == "push" ]]',
     "B2 ticket endpoint": "/internal/b2-revision-runner/tickets",

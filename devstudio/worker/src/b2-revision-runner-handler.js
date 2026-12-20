@@ -534,9 +534,35 @@ export async function handleB2RevisionRunnerRequest({
     if (auth.response) return auth.response;
     const body=await readBoundedJson(request,1024);
     if (!body || typeof body!=="object" || Array.isArray(body) ||
-        Object.keys(body).join(",")!=="target" || body.target!=="android-group")
+        body.target!=="android-group" ||
+        !["target","revision_id,target"].includes(Object.keys(body).sort().join(",")) ||
+        (Object.hasOwn(body,"revision_id") &&
+          (typeof body.revision_id!=="string" ||
+           !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id))))
       return reject("invalid_android_source_candidate_request");
     try {
+      if (Object.hasOwn(body,"revision_id")) {
+        const exact=await env.DB.prepare(
+          "SELECT s.revision_id,s.archive_sha256 AS source_sha256,s.manifest_sha256,"+
+          "s.archive_bytes,s.registered_at,"+
+          "CASE WHEN EXISTS (SELECT 1 FROM revision_verifications v "+
+          "WHERE v.project_id=s.project_id AND v.revision_id=s.revision_id "+
+          "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256) "+
+          "THEN 1 ELSE 0 END AS verified "+
+          "FROM source_vault_registrations s "+
+          "INNER JOIN revisions r ON r.project_id=s.project_id AND r.revision_id=s.revision_id "+
+          "INNER JOIN projects p ON p.project_id=s.project_id "+
+          "WHERE s.revision_id=? AND p.slug='asettrack-android' AND p.status='active' "+
+          "AND s.validation_level='archive_safety_required_paths' "+
+          "AND r.source_object_key=s.container_object_key AND r.source_sha256=s.archive_sha256 "+
+          "AND r.manifest_object_key=s.manifest_object_key AND r.manifest_sha256=s.manifest_sha256"
+        ).bind(body.revision_id).first();
+        if (!exact) return reject("android_source_registration_not_found",404);
+        return json(200,{target:"android-group",revision_id:exact.revision_id,
+          source_sha256:exact.source_sha256,manifest_sha256:exact.manifest_sha256,
+          archive_bytes:Number(exact.archive_bytes),registered_at:exact.registered_at,
+          verification_status:Number(exact.verified)===1?"verified":"unverified"});
+      }
       const row=await env.DB.prepare(
         "SELECT s.revision_id,s.archive_sha256 AS source_sha256,s.manifest_sha256,"+
         "s.archive_bytes,s.registered_at "+
@@ -564,7 +590,8 @@ export async function handleB2RevisionRunnerRequest({
         ).bind().first();
         if (!latest) return reject("android_source_registration_missing",404);
         if (Number(latest.verified)===1)
-          return reject("android_source_revision_already_verified",409);
+          return json(409,{error:"android_source_revision_already_verified",
+            revision_id:latest.revision_id,verification_status:"verified"});
         if (latest.validation_level!=="archive_safety_required_paths")
           return reject("android_source_registration_not_eligible",409);
         return reject("android_source_registration_integrity_mismatch",409);

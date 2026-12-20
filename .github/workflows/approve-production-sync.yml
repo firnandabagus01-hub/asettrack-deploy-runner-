@@ -46,14 +46,26 @@ jobs:
           test -n "$GH_TOKEN" || { echo "::error::Missing PALAPA_PRODUCTION_DISPATCH_TOKEN."; exit 1; }
 
           RUN="$(gh api "repos/firnandabagus01-hub/asettrack-deploy-runner-/actions/runs/$VALIDATION_RUN_ID")"
-          printf '%s' "$RUN" | jq -e \
-            --arg sha "$SOURCE_SHA" \
+          printf '%s' "$RUN" | jq -e \\
             '.name == "Validate Palapa main on public runner"
              and .status == "completed"
              and .conclusion == "success"
              and .head_branch == "main"
-             and .head_sha == $sha
              and (.event == "push" or .event == "schedule" or .event == "workflow_dispatch")' >/dev/null
+
+          gh run download "$VALIDATION_RUN_ID" --repo firnandabagus01-hub/asettrack-deploy-runner- --name palapa-source-validation --dir "$RUNNER_TEMP/palapa-source-validation"
+          MANIFEST="$RUNNER_TEMP/palapa-source-validation/palapa-source-validation.json"
+          test -s "$MANIFEST"
+          jq -e --arg sha "$SOURCE_SHA" --arg run "$VALIDATION_RUN_ID" \\
+            '.schema == "palapa-source-validation/v1"
+             and .verified == true
+             and .source_sha == $sha
+             and .website_sha == $sha
+             and .android_sha == $sha
+             and .workflow_sha == $sha
+             and .validation_run_id == $run
+             and .validation_workflow == "Validate Palapa main on public runner"
+             and .validation_branch == "main"' "$MANIFEST" >/dev/null
 
           JOBS="$(gh api --paginate "repos/firnandabagus01-hub/asettrack-deploy-runner-/actions/runs/$VALIDATION_RUN_ID/jobs" --jq '.jobs[] | [.name, .conclusion] | @tsv')"
           printf '%s\n' "$JOBS" | grep -Fx $'website-worker-emulator-and-browser-tests\tsuccess' >/dev/null

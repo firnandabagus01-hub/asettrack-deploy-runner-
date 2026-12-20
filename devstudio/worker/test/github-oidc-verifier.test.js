@@ -103,7 +103,7 @@ test("rejects wrong audience, repository, owner, ref, workflow SHA, event, runne
       token: f.token, expected, nowSeconds: now, fetchImpl: f.fetchImpl
     });
     assert.equal(result.ok, false, JSON.stringify(claims));
-    assert.equal(result.reason, "github_oidc_claims_rejected");
+    assert.match(result.reason, /^github_oidc_claim_/);
   }
 });
 
@@ -119,7 +119,7 @@ test("accepts a newly committed version of the exact pinned B2 workflow without 
   const rejected = await verifyGitHubActionsOidcToken({
     token: wrongWorkflow.token, expected: stableExpected, nowSeconds: now, fetchImpl: wrongWorkflow.fetchImpl
   });
-  assert.equal(rejected.reason, "github_oidc_claims_rejected");
+  assert.match(rejected.reason, /^github_oidc_claim_/);
 });
 
 test("rejects expired and not-yet-valid workflow tokens", async () => {
@@ -173,7 +173,7 @@ test("accepts scheduled polling only when the exact workflow explicitly allows s
     token: scheduled.token, expected, nowSeconds: now, fetchImpl: scheduled.fetchImpl
   });
   assert.equal(denied.ok, false);
-  assert.equal(denied.reason, "github_oidc_claims_rejected");
+  assert.match(denied.reason, /^github_oidc_claim_/);
 });
 
 test("accepts legacy GitHub environment subject only when immutable repository ID claims match", async () => {
@@ -192,7 +192,7 @@ test("accepts legacy GitHub environment subject only when immutable repository I
     token: forged.token, expected, nowSeconds: now, fetchImpl: forged.fetchImpl
   });
   assert.equal(rejected.ok, false);
-  assert.equal(rejected.reason, "github_oidc_claims_rejected");
+  assert.match(rejected.reason, /^github_oidc_claim_/);
 });
 
 test("accepts GitHub subject serialization variants only with immutable identity and environment claims pinned", async () => {

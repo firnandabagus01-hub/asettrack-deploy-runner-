@@ -67,12 +67,12 @@ def verify(path, expected_source):
             reject("capsule_gradle_distribution_rejected")
         version=gd["version"]
         u=urlparse(gd["url"] if isinstance(gd["url"],str) else "")
-        if (not re.fullmatch(r"[0-9]+(?:\\.[0-9]+){1,3}",str(version)) or u.scheme!="https"
+        if (not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}",str(version)) or u.scheme!="https"
             or u.hostname!="services.gradle.org" or u.path!=f"/distributions/gradle-{version}-bin.zip"
             or not HEX.fullmatch(str(gd["sha256"]))):
             reject("capsule_gradle_distribution_rejected")
         for key in ("android_gradle_plugin","kotlin_plugin"):
-            if not isinstance(m[key],str) or not re.fullmatch(r"[0-9]+(?:\\.[0-9]+){1,3}(?:[-+][A-Za-z0-9.-]+)?",m[key]):
+            if not isinstance(m[key],str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}(?:[-+][A-Za-z0-9.-]+)?",m[key]):
                 reject("capsule_plugin_version_rejected")
         repos=m["repositories"]
         if not isinstance(repos,list) or not repos or len(repos)>20:

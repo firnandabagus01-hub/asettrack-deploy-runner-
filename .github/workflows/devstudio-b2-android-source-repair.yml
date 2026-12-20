@@ -1,0 +1,77 @@
+name: DevStudio B2 Android Source Repair
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devstudio-b2-android-source-repair
+  cancel-in-progress: false
+
+jobs:
+  create-immutable-repaired-source:
+    if: vars.DEVSTUDIO_B2_SOURCE_REPAIR_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 20
+    env:
+      B2_SOURCE_TRANSFER_KEY_ID: ${{ secrets.B2_SOURCE_TRANSFER_KEY_ID }}
+      B2_SOURCE_TRANSFER_APPLICATION_KEY: ${{ secrets.B2_SOURCE_TRANSFER_APPLICATION_KEY }}
+      B2_SOURCE_BUNDLE_PASSPHRASE: ${{ secrets.B2_SOURCE_BUNDLE_PASSPHRASE }}
+    steps:
+      - name: Checkout automation only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate required secrets without displaying values
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in B2_SOURCE_TRANSFER_KEY_ID B2_SOURCE_TRANSFER_APPLICATION_KEY B2_SOURCE_BUNDLE_PASSPHRASE; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required repository/environment secret is missing: $name"
+              exit 2
+            fi
+          done
+          echo "Required secret presence checks passed."
+
+      - name: Install pinned cryptographic dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --no-cache-dir 'cryptography==44.0.2'
+          python3 -c 'import cryptography; assert cryptography.__version__ == "44.0.2"'
+
+      - name: Create new immutable B2 object, then read back and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/devstudio/sanitize_b2_source_bundle.py
+          python3 scripts/devstudio/sanitize_b2_source_bundle.py
+          test -s sanitization-report.json
+          python3 - <<'PY'
+          import json, pathlib, re
+          report=json.loads(pathlib.Path("sanitization-report.json").read_text(encoding="utf-8"))
+          assert report.get("readBack") == "PASS"
+          assert report.get("HMAC") == "PASS"
+          assert report.get("ZIP") == "PASS"
+          assert report.get("originalObjectModified") is False
+          assert report.get("kdfSaltPreserved") is True
+          assert report.get("freshIvGenerated") is True
+          assert re.fullmatch(r"devstudio/source/CURRENT-source-bundle-sanitized-[0-9]{8}T[0-9]{6}Z-[0-9]+\.enc", report["newObject"])
+          assert re.fullmatch(r"[a-f0-9]{64}", report["newObjectSha256"])
+          assert re.fullmatch(r"[a-f0-9]{64}", report["gradleDistributionSha256"])
+          print(json.dumps({k:v for k,v in report.items() if k not in ("excluded",)}, indent=2))
+          PY
+
+      - name: Remove all temporary source and credential material
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f sanitization-report.json
+          find . -maxdepth 1 -type f -name 'CURRENT-source-bundle*' -delete
+          echo "Temporary report removed. Original B2 source object was never modified."

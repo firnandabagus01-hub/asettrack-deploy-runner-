@@ -85,6 +85,14 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-artifact-receipt-check"
           token="$(cat "$work/oidc-token")"
+          python3 - "$work/oidc-token" <<'PY'
+          import pathlib,re,sys
+          token=pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+          parts=token.split(".")
+          if len(parts)!=3 or any(not re.fullmatch(r"[A-Za-z0-9_-]+",part) for part in parts):
+              raise SystemExit("GitHub OIDC token is not a three-part JWT")
+          print("OIDC JWT segment lengths:",*(len(part) for part in parts))
+          PY
           status="$(curl --silent --show-error --max-time 30 \
             -o "$work/receipt.json" -w '%{http_code}' \
             -H "Authorization: Bearer $token" \

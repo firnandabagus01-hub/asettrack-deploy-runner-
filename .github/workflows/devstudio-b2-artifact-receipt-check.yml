@@ -1,9 +1,10 @@
 name: Verify DevStudio B2 Website artifact receipt
 
 on:
-  workflow_run:
-    workflows: ["Deploy PALAPA DevStudio Worker"]
-    types: [completed]
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/devstudio-b2-artifact-receipt-check.yml"
   workflow_dispatch:
     inputs:
       job_id:
@@ -33,7 +34,7 @@ permissions:
 
 jobs:
   verify:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     environment: staging
     timeout-minutes: 5

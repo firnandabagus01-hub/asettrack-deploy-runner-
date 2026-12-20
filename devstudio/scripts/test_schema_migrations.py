@@ -233,6 +233,24 @@ def main():
          1024, "a" * 64, 2048, "devstudio/workspace/manifests/b2-android.json",
          "b" * 64, "1488826638", "352497178", "e" * 40, "100000000099"),
     )
+    db.execute(
+        """INSERT INTO revisions
+           (revision_id,project_id,source_object_key,manifest_object_key,source_sha256,manifest_sha256,created_by)
+           VALUES(?,?,?,?,?,?,?)""",
+        ("b2-android-unverified", "p3", "devstudio/source/unverified.enc",
+         "devstudio/workspace/manifests/unverified.json", "d" * 64, "e" * 64, "owner"),
+    )
+    db.execute(
+        """INSERT INTO source_vault_registrations
+           (registration_id,project_id,revision_id,container_object_key,container_sha256,
+            container_bytes,archive_sha256,archive_bytes,archive_entries,
+            manifest_object_key,manifest_sha256,validation_level,registered_by)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        ("registration-b2-android-unverified", "p3", "b2-android-unverified",
+         "devstudio/source/unverified.enc", "f" * 64, 1024, "d" * 64, 2048, 205,
+         "devstudio/workspace/manifests/unverified.json", "e" * 64,
+         "archive_safety_required_paths", "owner"),
+    )
     rejected(
         db,
         """INSERT INTO android_dependency_preflight_tickets
@@ -242,11 +260,26 @@ def main():
             workflow_ref,environment,run_id,run_attempt,expires_at)
            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,
             '2099-12-31T23:59:59.000Z')""",
-        ("android-preflight-unverified", "8" * 64, "registration-b2-android", "p3",
+        ("android-preflight-unverified", "8" * 64, "registration-b2-android-unverified", "p3",
+         "b2-android-unverified", "android-group", "devstudio/source/unverified.enc", "f" * 64,
+         1024, "d" * 64, 2048, "devstudio/workspace/manifests/unverified.json",
+         "e" * 64, "1488826638", "352497178", "e" * 40, "100000000098"),
+        "Android preflight ticket for an unattested revision",
+    )
+    rejected(
+        db,
+        """INSERT INTO android_dependency_preflight_tickets
+           (ticket_id,ticket_sha256,registration_id,project_id,revision_id,target,
+            container_object_key,container_sha256,container_bytes,source_sha256,archive_bytes,
+            manifest_object_key,manifest_sha256,repository_id,owner_id,workflow_sha,
+            workflow_ref,environment,run_id,run_attempt,expires_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,
+            '2099-12-31T23:59:59.000Z')""",
+        ("android-preflight-duplicate", "7" * 64, "registration-b2-android", "p3",
          "b2-android", "android-group", "devstudio/source/bundle.enc", "c" * 64,
          1024, "a" * 64, 2048, "devstudio/workspace/manifests/b2-android.json",
-         "b" * 64, "1488826638", "352497178", "e" * 40, "100000000098"),
-        "Android preflight ticket for an unattested revision or duplicate run",
+         "b" * 64, "1488826638", "352497178", "e" * 40, "100000000099"),
+        "duplicate Android preflight ticket for one workflow run",
     )
     db.execute(
         "UPDATE android_dependency_preflight_tickets SET consumed_at='2026-12-20T00:00:00.000Z' WHERE ticket_id='android-preflight-ticket'"

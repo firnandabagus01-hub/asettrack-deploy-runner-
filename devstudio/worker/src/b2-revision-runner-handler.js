@@ -211,9 +211,13 @@ export async function handleB2RevisionRunnerRequest({
       (env.B2_ARTIFACT_UPLOAD_ENABLED !== "true" ||
        typeof env.B2_ARTIFACT_APPLICATION_KEY_ID !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY_ID ||
        typeof env.B2_ARTIFACT_APPLICATION_KEY !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY ||
-       typeof env.B2_ARTIFACT_READ_APPLICATION_KEY_ID !== "string" || !env.B2_ARTIFACT_READ_APPLICATION_KEY_ID ||
-       typeof env.B2_ARTIFACT_READ_APPLICATION_KEY !== "string" || !env.B2_ARTIFACT_READ_APPLICATION_KEY))
+       typeof env.B2_ARTIFACT_EXPECTED_BUCKET_ID !== "string" || !env.B2_ARTIFACT_EXPECTED_BUCKET_ID ||
+       typeof env.B2_ARTIFACT_EXPECTED_BUCKET_NAME !== "string" || !env.B2_ARTIFACT_EXPECTED_BUCKET_NAME))
     return unavailable();
+  // The artifact vault uses the existing prefix-scoped combined key for
+  // list/read-back when a separate reader key is not configured. Do not
+  // require duplicate reader secrets here; createB2ArtifactVault enforces
+  // listFiles + readFiles on the effective reader credential.
 
   if (url.pathname === NEXT_JOB_PATH) {
     if (request.method!=="GET") return reject("method_not_allowed",405);

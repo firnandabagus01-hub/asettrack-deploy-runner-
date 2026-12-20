@@ -37,7 +37,7 @@ function harness({dbRow=row,artifact={bytes,storedBytes:bytes.byteLength,sha256:
   const request=new Request("https://example.workers.dev/api/v1/projects/web/jobs/job-123/artifact",{
     headers:{"cf-connecting-ip":"203.0.113.10"}
   });
-  return {request,env,session:{uid:"member-1"},slug:"web",jobId:"job-123",vaultFactory,
+  return {request,env,session:{uid:"member-1",role:"operator"},slug:"web",jobId:"job-123",vaultFactory,
     get vaultCalls(){return vaultCalls},get auditCalls(){return auditCalls}};
 }
 
@@ -118,4 +118,16 @@ test("fails closed when the permanent download audit event cannot be written",as
   const response=await handleProjectArtifactDownload(h);
   assert.equal(response.status,503);
   assert.equal(h.vaultCalls,1);
+});
+
+
+test("rejects artifact downloads for viewer and read-only roles",async()=>{
+  for (const role of ["viewer","reviewer","production_approver","tester_readonly"]) {
+    const h=harness();
+    h.session.role=role;
+    const response=await handleProjectArtifactDownload(h);
+    assert.equal(response.status,403);
+    assert.equal(h.vaultCalls,0);
+    assert.equal(h.auditCalls.length,0);
+  }
 });

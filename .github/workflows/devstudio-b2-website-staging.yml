@@ -342,6 +342,8 @@ jobs:
           mkdir -m 0700 "$work/build"
           cp -a "$work/source/." "$work/build/"
           mkdir -p "$work/npm-home" "$work/npm-cache"
+          : > "$work/npm-globalrc"
+          chmod 0600 "$work/npm-globalrc"
           if [ -L "$work/build/.npmrc" ]; then
             echo "::error::Project npm configuration symlink rejected."
             exit 1
@@ -350,7 +352,7 @@ jobs:
             mv "$work/build/.npmrc" "$work/project.npmrc.private"
           fi
           if ! env -i PATH="$PATH" HOME="$work/npm-home" \
-            NPM_CONFIG_USERCONFIG=/dev/null NPM_CONFIG_GLOBALCONFIG=/dev/null \
+            NPM_CONFIG_USERCONFIG=/dev/null NPM_CONFIG_GLOBALCONFIG="$work/npm-globalrc" \
             NPM_CONFIG_CACHE="$work/npm-cache" \
             npm ci --ignore-scripts --no-audit --no-fund --silent \
             --prefix "$work/build" > "$work/npm-install.log" 2>&1; then

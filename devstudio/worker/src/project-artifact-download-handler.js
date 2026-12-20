@@ -15,7 +15,7 @@ function reject(error, status = 400) { return json(status, { error }); }
 function configured(env) {
   return env?.DEVSTUDIO_BUILD_CENTER_ENABLED === "true" && env.DB &&
     typeof env.DB.prepare === "function" && typeof env.API_RATE_LIMITER?.limit === "function" &&
-    ["B2_ARTIFACT_APPLICATION_KEY_ID","B2_ARTIFACT_APPLICATION_KEY",
+    ["B2_ARTIFACT_READ_APPLICATION_KEY_ID","B2_ARTIFACT_READ_APPLICATION_KEY",
       "B2_ARTIFACT_EXPECTED_BUCKET_ID","B2_ARTIFACT_EXPECTED_BUCKET_NAME"]
       .every(key => typeof env[key] === "string" && env[key].length > 0);
 }
@@ -72,11 +72,12 @@ export async function handleProjectArtifactDownload({
       return reject("artifact_metadata_rejected", 503);
 
     const vault = await vaultFactory({
-      applicationKeyId: env.B2_ARTIFACT_APPLICATION_KEY_ID,
-      applicationKey: env.B2_ARTIFACT_APPLICATION_KEY,
+      applicationKeyId: env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
+      applicationKey: env.B2_ARTIFACT_READ_APPLICATION_KEY,
       expectedBucketId: env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
       expectedBucketName: env.B2_ARTIFACT_EXPECTED_BUCKET_NAME,
-      requiredNamePrefix: "devstudio/artifacts/"
+      requiredNamePrefix: "devstudio/artifacts/",
+      requiredCapabilities: ["listFiles", "readFiles"]
     });
     const artifact = await vault.getImmutable({
       objectName: row.artifact_object_key,
@@ -88,6 +89,22 @@ export async function handleProjectArtifactDownload({
         artifact.bytes.byteLength !== artifact.storedBytes ||
         artifact.bytes.byteLength > MAX_ARTIFACT_BYTES)
       return reject("artifact_integrity_check_failed", 503);
+
+    const audit = await env.DB.prepare(
+      "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) " +
+      "VALUES(?,?,?,?,?,?,?)"
+    ).bind(
+      "artifact-download:" + crypto.randomUUID(),
+      session.uid,
+      "build.artifact_downloaded",
+      "job",
+      row.job_id,
+      row.project_id,
+      JSON.stringify({ target: row.target, artifact_sha256: row.artifact_sha256,
+        artifact_bytes: artifact.bytes.byteLength })
+    ).run();
+    if (!audit?.success || Number(audit?.meta?.changes) !== 1)
+      return reject("artifact_audit_write_failed", 503);
 
     const filename = "palapa-" + row.target + "-" + row.job_id + "." + extension;
     return new Response(artifact.bytes, { status: 200, headers: {

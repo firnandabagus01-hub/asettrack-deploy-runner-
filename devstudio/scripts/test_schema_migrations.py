@@ -226,7 +226,7 @@ def main():
             container_object_key,container_sha256,container_bytes,source_sha256,archive_bytes,
             manifest_object_key,manifest_sha256,repository_id,owner_id,workflow_sha,
             workflow_ref,environment,run_id,run_attempt,expires_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,
             '2099-12-31T23:59:59.000Z')""",
         ("android-preflight-ticket", "9" * 64, "registration-b2-android", "p3",
          "b2-android", "android-group", "devstudio/source/bundle.enc", "c" * 64,
@@ -240,7 +240,7 @@ def main():
             container_object_key,container_sha256,container_bytes,source_sha256,archive_bytes,
             manifest_object_key,manifest_sha256,repository_id,owner_id,workflow_sha,
             workflow_ref,environment,run_id,run_attempt,expires_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,
             '2099-12-31T23:59:59.000Z')""",
         ("android-preflight-unverified", "8" * 64, "registration-b2-android", "p3",
          "b2-android", "android-group", "devstudio/source/bundle.enc", "c" * 64,

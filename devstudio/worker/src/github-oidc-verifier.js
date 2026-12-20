@@ -81,9 +81,13 @@ function validClaims(claims, expected, nowSeconds) {
   const [repositoryOwner, repositoryName] = expected.repository.split("/");
   if (!repositoryOwner || !repositoryName) return false;
   // GitHub now emits immutable subject claims that bind owner and repository IDs.
-  const expectedSubject = "repo:" + repositoryOwner + "@" + expected.ownerId + "/" +
+  const immutableSubject = "repo:" + repositoryOwner + "@" + expected.ownerId + "/" +
     repositoryName + "@" + expected.repositoryId + ":environment:" + expected.environment;
-  if (claims.sub !== expectedSubject) return false;
+  // GitHub's immutable subject rollout is not yet uniform across every
+  // Actions issuer. Accept the legacy subject only because repository,
+  // repository_id, and repository_owner_id have already been pinned above.
+  const legacySubject = "repo:" + expected.repository + ":environment:" + expected.environment;
+  if (claims.sub !== immutableSubject && claims.sub !== legacySubject) return false;
   return true;
 }
 

@@ -80,7 +80,7 @@ export async function createB2PrivateSourceVault({
       typeof requiredNamePrefix !== "string" ||
       !["devstudio/source/", "devstudio/artifacts/"].includes(requiredNamePrefix) ||
       !Array.isArray(requiredCapabilities) ||
-      !([["listFiles","readFiles"],["listFiles","readFiles","writeFiles"]].some(allowed =>
+      !([["writeFiles"],["listFiles","readFiles"],["listFiles","readFiles","writeFiles"]].some(allowed =>
         allowed.length === requiredCapabilities.length && allowed.every((capability,index) => capability === requiredCapabilities[index]))) ||
       typeof fetchImpl !== "function" || !Number.isSafeInteger(timeoutMs) ||
       timeoutMs < 1000 || timeoutMs > 30000)
@@ -112,10 +112,20 @@ export async function createB2PrivateSourceVault({
   const capabilities = allowed.capabilities;
   const capabilitySet = new Set(capabilities);
   const missingCapabilities = requiredCapabilities.filter(capability => !capabilitySet.has(capability));
-  // A bucket-scoped key may include listBuckets. The Worker never calls that API.
-  const permittedOptionalCapabilities = new Set(["listBuckets"]);
+  // Extra capabilities are tolerated only inside this bucket+prefix-scoped key.
+  // Account-wide access, deletion, key administration, bucket mutation, retention
+  // mutation, and governance bypass remain hard failures. shareFiles is tolerated
+  // because the existing reader key has it; this Worker never calls those APIs.
+  const forbiddenExtras = new Set([
+    "listAllBucketNames", "listKeys", "writeKeys", "deleteKeys",
+    "writeBuckets", "deleteBuckets", "deleteFiles", "bypassGovernance",
+    "writeBucketEncryption", "writeBucketRetentions", "writeBucketReplications",
+    "writeBucketNotifications", "writeBucketLogging", "writeFileLegalHolds",
+    "writeFileRetentions"
+  ]);
+  if (!requiredCapabilities.includes("writeFiles")) forbiddenExtras.add("writeFiles");
   const unexpectedCapabilities = capabilities.filter(capability =>
-    !requiredCapabilities.includes(capability) && !permittedOptionalCapabilities.has(capability));
+    !requiredCapabilities.includes(capability) && forbiddenExtras.has(capability));
   if (missingCapabilities.length) {
     const error = new Error("b2_source_key_required_capability_missing");
     error.missingCapabilities = missingCapabilities;
@@ -149,11 +159,15 @@ export async function createB2PrivateSourceVault({
     // A bounded, read-only live connectivity probe. It never returns object names
     // and cannot list outside the fixed bucket/prefix or mutate provider state.
     async probe() {
+      // Write-only keys cannot list files. Authorization proves bucket/prefix scope;
+      // a real write is verified later by the separate read-only key.
+      if (!requiredCapabilities.includes("listFiles"))
+        return Object.freeze({ connected: true, prefixScoped: true, authorizationOnly: true });
       const listing = await apiJson("b2_list_file_names", {
         bucketId: expectedBucketId, prefix: requiredNamePrefix, maxFileCount: 1
       });
       if (!Array.isArray(listing.files)) throw new Error("b2_source_probe_response_invalid");
-      return Object.freeze({ connected: true, prefixScoped: true });
+      return Object.freeze({ connected: true, prefixScoped: true, authorizationOnly: false });
     },
     async getImmutable({ objectName, expectedSha256, maximumBytes = MAX_ARCHIVE_BYTES }) {
       const name = safeObjectName(objectName, requiredNamePrefix);
@@ -258,37 +272,39 @@ export async function createB2PrivateSourceVault({
           typeof contentType !== "string" || !/^(application\/zip|application\/json|application\/vnd\.android\.package-archive)$/.test(contentType))
         throw new Error("b2_source_payload_digest_or_size_rejected");
 
-      // Idempotent retry: never create a second B2 version for an existing object name.
-      // A pre-existing object is reusable only when its unique file version, size, and
-      // independently read-back SHA-256 all match the caller's immutable identity.
-      const existingListing = await apiJson("b2_list_file_names", {
-        bucketId: expectedBucketId, startFileName: name, prefix: name, maxFileCount: 100
-      });
-      const existingMatches = Array.isArray(existingListing.files)
-        ? existingListing.files.filter(file => file?.fileName === name && file.action !== "hide")
-        : [];
-      if (existingMatches.length > 1)
-        throw new Error("b2_source_object_name_conflict");
-      if (existingMatches.length === 1) {
-        const existing = existingMatches[0];
-        if (typeof existing.fileId !== "string" || !existing.fileId ||
-            Number(existing.contentLength) !== bytes.byteLength)
-          throw new Error("b2_source_object_name_conflict");
-        const existingUrl = new URL(downloadBase + "/b2api/v4/b2_download_file_by_id");
-        existingUrl.searchParams.set("fileId", existing.fileId);
-        const existingResponse = await fetchImpl(existingUrl.toString(), {
-          method: "GET", headers: { authorization: authToken },
-          signal: AbortSignal.timeout(timeoutMs)
+      // Read-capable source keys retain the stronger idempotent preflight.
+      // A write-only artifact key cannot list or download; its upload receipt is
+      // verified by the separate artifact reader after this method returns.
+      if (requiredCapabilities.includes("listFiles") && requiredCapabilities.includes("readFiles")) {
+        const existingListing = await apiJson("b2_list_file_names", {
+          bucketId: expectedBucketId, startFileName: name, prefix: name, maxFileCount: 100
         });
-        const existingBytes = await boundedBytes(existingResponse, MAX_ARCHIVE_BYTES);
-        if (existingBytes.byteLength !== bytes.byteLength ||
-            await digestHex("SHA-256", existingBytes) !== expectedSha256)
+        const existingMatches = Array.isArray(existingListing.files)
+          ? existingListing.files.filter(file => file?.fileName === name && file.action !== "hide")
+          : [];
+        if (existingMatches.length > 1)
           throw new Error("b2_source_object_name_conflict");
-        return Object.freeze({
-          fileId: existing.fileId, objectName: name,
-          storedBytes: existingBytes.byteLength, sha256: expectedSha256,
-          readbackVerified: true, reusedExisting: true
-        });
+        if (existingMatches.length === 1) {
+          const existing = existingMatches[0];
+          if (typeof existing.fileId !== "string" || !existing.fileId ||
+              Number(existing.contentLength) !== bytes.byteLength)
+            throw new Error("b2_source_object_name_conflict");
+          const existingUrl = new URL(downloadBase + "/b2api/v4/b2_download_file_by_id");
+          existingUrl.searchParams.set("fileId", existing.fileId);
+          const existingResponse = await fetchImpl(existingUrl.toString(), {
+            method: "GET", headers: { authorization: authToken },
+            signal: AbortSignal.timeout(timeoutMs)
+          });
+          const existingBytes = await boundedBytes(existingResponse, MAX_ARCHIVE_BYTES);
+          if (existingBytes.byteLength !== bytes.byteLength ||
+              await digestHex("SHA-256", existingBytes) !== expectedSha256)
+            throw new Error("b2_source_object_name_conflict");
+          return Object.freeze({
+            fileId: existing.fileId, objectName: name,
+            storedBytes: existingBytes.byteLength, sha256: expectedSha256,
+            readbackVerified: true, reusedExisting: true
+          });
+        }
       }
 
       const upload = await apiJson("b2_get_upload_url", { bucketId: expectedBucketId });
@@ -316,6 +332,12 @@ export async function createB2PrivateSourceVault({
           stored.fileName !== name || stored.contentLength !== bytes.byteLength)
         throw new Error("b2_source_upload_receipt_mismatch");
 
+      if (!requiredCapabilities.includes("readFiles")) {
+        return Object.freeze({
+          fileId: stored.fileId, objectName: name, storedBytes: bytes.byteLength,
+          sha256: expectedSha256, uploadReceiptVerified: true, readbackVerified: false
+        });
+      }
       const readbackUrl = new URL(downloadBase + "/b2api/v4/b2_download_file_by_id");
       readbackUrl.searchParams.set("fileId", stored.fileId);
       const readback = await fetchImpl(readbackUrl.toString(), {
@@ -330,7 +352,7 @@ export async function createB2PrivateSourceVault({
       return Object.freeze({
         fileId: stored.fileId, objectName: name,
         storedBytes: readbackBytes.byteLength, sha256: expectedSha256,
-        readbackVerified: true
+        uploadReceiptVerified: true, readbackVerified: true
       });
     }
   });

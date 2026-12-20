@@ -47,8 +47,8 @@ jobs:
       - name: Validate request and create private temporary workspace
         shell: bash
         env:
-          REVISION_ID: ${{ steps.resolve_source.outputs.revision_id }}
-          TARGET: ${{ steps.resolve_source.outputs.target }}
+          REVISION_ID: ${{ inputs.revision_id }}
+          TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then

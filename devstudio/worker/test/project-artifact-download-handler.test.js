@@ -131,3 +131,25 @@ test("rejects artifact downloads for viewer and read-only roles",async()=>{
     assert.equal(h.auditCalls.length,0);
   }
 });
+
+
+test("rate limits artifact downloads before any B2 read or audit write",async()=>{
+  const h=harness();
+  h.env.API_RATE_LIMITER={limit:async()=>({success:false})};
+  const response=await handleProjectArtifactDownload(h);
+  assert.equal(response.status,429);
+  assert.equal(h.vaultCalls,0);
+  assert.equal(h.auditCalls.length,0);
+});
+
+test("rejects an oversized artifact before returning bytes",async()=>{
+  const h=harness({artifact:{
+    bytes:new Uint8Array(50*1024*1024+1),
+    storedBytes:50*1024*1024+1,
+    sha256:sha,
+    readbackVerified:true
+  }});
+  const response=await handleProjectArtifactDownload(h);
+  assert.equal(response.status,503);
+  assert.equal(h.auditCalls.length,0);
+});

@@ -107,7 +107,7 @@ function renderBuildRequestForm(panel){
   if(!panel)return;
   const form=element("form","build-request");
   const heading=element("h3","","Buat permintaan build");
-  const note=element("p","live-empty","Website Staging saja yang tersedia. Revisi harus memiliki attestation verifier dan source-intake B2 dengan read-back SHA-256 yang cocok. Dispatch workflow masih manual; runner tetap terkunci sampai aktivasi terpisah.");
+  const note=element("p","live-empty","Website Staging tersedia untuk revisi B2 yang memiliki registrasi source immutable dan attestation verifier. Setelah permintaan diterima, runner mengambil antrean otomatis setiap 5 menit; source utama tetap tidak berubah.");
   const dispatchPanel=element("div","build-dispatch");
   form.append(heading,note);
   const canRequest=["operator","admin"].includes(session?.role);
@@ -136,8 +136,8 @@ function renderBuildRequestForm(panel){
     const verifiedRows=rows.filter(item=>item.verified===true);
     const sourceOnlyRows=rows.filter(item=>item.source_validated===true&&item.verified!==true);
     note.textContent=sourceOnlyRows.length
-      ?"Source B2 sudah tervalidasi, tetapi Build tetap terkunci sampai attestation verifier dan source-intake claim dengan read-back cocok tersedia."
-      :"Hanya Website Staging yang dapat dipilih. API akan memeriksa ulang claim B2, read-back, dan attestation sebelum antrean dibuat.";
+      ?"Source B2 sudah tervalidasi, tetapi Build tetap terkunci sampai attestation verifier untuk identitas source yang sama tersedia."
+      :"Hanya Website Staging yang dapat dipilih. API memeriksa ulang registrasi B2, identitas SHA-256, dan attestation sebelum antrean dibuat.";
     for(const item of rows){
       const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12)+(item.verified===true?" · BUILD VERIFIED":item.source_validated===true?" · B2 SOURCE VALIDATED · BUILD LOCKED":" · BELUM DIVERIFIKASI"));
       option.value=item.revision_id;
@@ -165,16 +165,19 @@ function renderBuildRequestForm(panel){
       toast("Permintaan Website Staging tercatat: "+result.job.job_id);
       await loadWorkspaceData();
       const activeDispatchPanel=document.querySelector(".build-dispatch")||dispatchPanel;
-      activeDispatchPanel.replaceChildren(
-        element("h4","","Dispatch Website Staging"),
-        element("p","live-empty","Antrean sudah tercatat. Jalankan workflow manual dengan dua nilai berikut. Workflow akan menolak klaim atau job yang tidak cocok.")
-      );
+      activeDispatchPanel.replaceChildren(element("h4","","Website Staging · "+(result.source==="b2"?"B2 queue":"legacy intake")));
       const jobLine=element("p","build-dispatch-id","Job ID: "+result.job.job_id);
-      const claimLine=element("p","build-dispatch-id","Source claim ID: "+result.claim_id);
-      const workflowLink=element("a","button-secondary","Buka workflow Website Staging di GitHub");
-      workflowLink.href="https://github.com/firnandabagus01-hub/asettrack-deploy-runner-/actions/workflows/devstudio-b2-website-staging.yml";
+      activeDispatchPanel.append(jobLine);
+      if(result.dispatch==="queued_for_runner_poll"){
+        activeDispatchPanel.append(element("p","live-empty","Permintaan sudah tercatat. Runner mengambil antrean otomatis setiap 5 menit; tidak perlu dispatch manual."));
+      }else{
+        activeDispatchPanel.append(element("p","live-empty","Permintaan legacy tercatat. Jalur ini memerlukan dispatch workflow manual."));
+        if(result.claim_id)activeDispatchPanel.append(element("p","build-dispatch-id","Source claim ID: "+result.claim_id));
+      }
+      const workflowLink=element("a","button-secondary","Pantau workflow Website Staging di GitHub");
+      workflowLink.href="https://github.com/firnandabagus01-hub/asettrack-deploy-runner-/actions/workflows/"+(result.workflow||"devstudio-b2-website-staging.yml");
       workflowLink.target="_blank";workflowLink.rel="noopener noreferrer";
-      activeDispatchPanel.append(jobLine,claimLine,workflowLink);
+      activeDispatchPanel.append(workflowLink);
     }catch(error){toast(apiFailureMessage(error))}
     finally{submit.disabled=false;submit.textContent="Masukkan ke antrean"}
   });

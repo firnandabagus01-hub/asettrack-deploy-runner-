@@ -39,6 +39,32 @@ test("accepts the existing devstudio/source key while exposing no delete operati
   assert.equal("hideFile" in vault, false);
 });
 
+test("accepts harmless listBuckets metadata capability on scoped artifact keys", async () => {
+  const writer = await createB2PrivateSourceVault({
+    applicationKeyId: "writer-key-id",
+    applicationKey: "writer-key",
+    expectedBucketId: bucketId,
+    expectedBucketName: bucketName,
+    requiredNamePrefix: "devstudio/artifacts/",
+    fetchImpl: async () => authResponse(
+      ["listBuckets", "listFiles", "readFiles", "writeFiles"], "devstudio/artifacts/"
+    )
+  });
+  const reader = await createB2PrivateSourceVault({
+    applicationKeyId: "reader-key-id",
+    applicationKey: "reader-key",
+    expectedBucketId: bucketId,
+    expectedBucketName: bucketName,
+    requiredNamePrefix: "devstudio/artifacts/",
+    requiredCapabilities: ["listFiles", "readFiles"],
+    fetchImpl: async () => authResponse(
+      ["listBuckets", "listFiles", "readFiles"], "devstudio/artifacts/"
+    )
+  });
+  assert.deepEqual(writer.capabilities, ["listBuckets", "listFiles", "readFiles", "writeFiles"]);
+  assert.deepEqual(reader.capabilities, ["listFiles", "readFiles"]);
+});
+
 test("probes only the fixed B2 bucket and source prefix without exposing object names", async () => {
   let listRequest = null;
   const vault = await createB2PrivateSourceVault({
@@ -100,7 +126,7 @@ test("rejects capabilities beyond the known existing key scope", async () => {
       applicationKey: "test-key",
       expectedBucketId: bucketId,
       expectedBucketName: bucketName,
-      fetchImpl: async () => authResponse(["listFiles", "readFiles", "writeFiles", "deleteFiles", "listBuckets"])
+      fetchImpl: async () => authResponse(["listFiles", "readFiles", "writeFiles", "deleteFiles", "listBuckets", "listAllBucketNames"])
     }),
     /b2_source_key_capabilities_mismatch/
   );

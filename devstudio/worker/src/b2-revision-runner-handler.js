@@ -337,9 +337,6 @@ export async function handleB2RevisionRunnerRequest({
         env.DB.prepare("UPDATE jobs SET status='queued',runner_run_id=NULL,finished_at=NULL WHERE job_id=? " +
           "AND revision_id=? AND status=? AND runner_run_id=?")
           .bind(body.job_id,body.revision_id,stale.job_status,body.previous_run_id),
-        env.DB.prepare("UPDATE b2_revision_build_tickets SET consumed_at=? WHERE job_id=? " +
-          "AND run_id=? AND consumed_at IS NULL")
-          .bind(now,body.job_id,body.previous_run_id),
         env.DB.prepare("INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) " +
           "VALUES(?,?,?,?,?,?,?)").bind(eventId,
             "github-actions:"+auth.claims.repositoryId+":"+auth.claims.runId+":"+auth.claims.runAttempt,
@@ -348,9 +345,11 @@ export async function handleB2RevisionRunnerRequest({
               previous_run_id:body.previous_run_id,reconciliation_run_id:auth.claims.runId,
               reason:stale.job_status==="failed"
                 ?"verified_failed_runner_without_artifact"
-                :"orphaned_unconsumed_build_ticket_without_artifact"}))
+                :"orphaned_expired_build_ticket_without_artifact"}))
       ]);
-      if (!Array.isArray(results) || results.length !== 3 || results.some(result=>result?.success===false))
+      // Expired or already-consumed one-time tickets remain immutable audit history.
+      // They are never rewritten during reconciliation.
+      if (!Array.isArray(results) || results.length !== 2 || results.some(result=>result?.success===false))
         return reject("b2_build_job_reconciliation_rejected",409);
       reconcileStage = "verify_requeued_job";
       const queued = await env.DB.prepare(

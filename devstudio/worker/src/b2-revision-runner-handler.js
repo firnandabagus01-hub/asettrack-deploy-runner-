@@ -86,7 +86,7 @@ function expectedOidc(env, workflowFile = "devstudio-b2-source-verification.yml"
     ownerId: env.DEVSTUDIO_GITHUB_OWNER_ID,
     ref: "refs/heads/main",
     workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/" + workflowFile + "@refs/heads/main",
-    eventNames: workflowFile === "devstudio-b2-website-staging.yml" ? ["workflow_dispatch","schedule"] : ["workflow_dispatch"],
+    eventNames: workflowFile === "devstudio-b2-website-staging.yml" ? ["workflow_dispatch","schedule","push"] : ["workflow_dispatch"],
     workflowSha: null,
     environment: "staging"
   };

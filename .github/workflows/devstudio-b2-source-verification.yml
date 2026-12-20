@@ -28,7 +28,6 @@ concurrency:
 jobs:
   verify-b2-source:
     name: Verify registered encrypted B2 source without executing project code
-    if: vars.DEVSTUDIO_B2_SOURCE_VERIFICATION_ENABLED == 'true'
     runs-on: ubuntu-24.04
     environment: staging
     timeout-minutes: 15

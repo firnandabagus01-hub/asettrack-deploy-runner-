@@ -63,16 +63,18 @@ export async function handleArtifactVaultProbe({ request, env, session,
     const probeOne = async (applicationKeyId, applicationKey, capabilities) => {
       if (typeof applicationKeyId !== "string" || !applicationKeyId ||
           typeof applicationKey !== "string" || !applicationKey)
-        return { status: "not_configured", diagnostic: "worker_secret_missing" };
+        return { status: "not_configured", diagnostic: "worker_secret_missing", missingCapabilities: [], unexpectedCapabilities: [] };
       try {
         const vault = await vaultFactory({ ...common, applicationKeyId, applicationKey,
           requiredCapabilities: capabilities });
         const result = await vault.probe();
         return result?.connected === true && result?.prefixScoped === true
-          ? { status: "connected", diagnostic: "none" }
-          : { status: "unavailable", diagnostic: "probe_result_invalid" };
+          ? { status: "connected", diagnostic: "none", missingCapabilities: [], unexpectedCapabilities: [] }
+          : { status: "unavailable", diagnostic: "probe_result_invalid", missingCapabilities: [], unexpectedCapabilities: [] };
       } catch (error) {
-        return { status: "unavailable", diagnostic: safeDiagnostic(error) };
+        return { status: "unavailable", diagnostic: safeDiagnostic(error),
+          missingCapabilities: safeCapabilityNames(error?.missingCapabilities),
+          unexpectedCapabilities: safeCapabilityNames(error?.unexpectedCapabilities) };
       }
     };
     const [writer, reader] = await Promise.all([

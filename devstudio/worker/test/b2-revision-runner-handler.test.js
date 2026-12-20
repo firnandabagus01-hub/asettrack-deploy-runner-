@@ -859,3 +859,14 @@ test("Website staging reconciliation rejects an unrelated or malformed prior run
   assert.equal(response.status,400);
   assert.equal((await response.json()).error,"invalid_stale_build_reconciliation_request");
 });
+
+test("Website staging reconciliation reports safe D1 lookup stage on exception", async () => {
+  const db = dbWith({ first: async () => { throw new Error("sensitive D1 diagnostic"); } });
+  const response = await handleB2RevisionRunnerRequest({
+    request: request("/internal/b2-revision-runner/reconcile-stale-build", {
+      body: { job_id: "f7e69d05-a365-4f27-a12e-d59d3150bba5", revision_id: "b2-4c597b6ecdc7-website", previous_run_id: "50619817659", target: "website" }
+    }), env: { ...env, DB: db }, verifyOidc
+  });
+  assert.equal(response.status,503);
+  assert.deepEqual(await response.json(),{error:"b2_build_job_reconciliation_failed",diagnostic_code:"d1_reconcile_lookup_stale_job"});
+});

@@ -101,6 +101,29 @@ export async function createB2ArtifactVault({
   const apiBase = apiOrigin(storage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
   const downloadBase = apiOrigin(storage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
   const token = auth.authorizationToken;
+  if (typeof readerApplicationKeyId !== "string" || !readerApplicationKeyId ||
+      typeof readerApplicationKey !== "string" || !readerApplicationKey)
+    throw new Error("b2_artifact_reader_configuration_missing");
+  const readerResponse = await fetchImpl(AUTH_URL, {
+    method: "GET", headers: { authorization: "Basic " + btoa(readerApplicationKeyId + ":" + readerApplicationKey), accept: "application/json" },
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const readerAuth = await readJson(readerResponse);
+  const readerStorage = readerAuth?.apiInfo?.storageApi;
+  const readerAllowed = readerStorage?.allowed;
+  const readerCaps = readerAllowed?.capabilities;
+  const readerOptionalCaps = new Set(["listBuckets","readBuckets","readBucketLifecycleRules",
+    "readBucketEncryption","readBucketNotifications","readBucketLogging","readBucketReplications","shareFiles"]);
+  if (typeof readerAuth.authorizationToken !== "string" || !readerAuth.authorizationToken ||
+      typeof readerStorage?.apiUrl !== "string" || typeof readerStorage?.downloadUrl !== "string" ||
+      !Array.isArray(readerCaps) || !["listFiles","readFiles"].every(cap => readerCaps.includes(cap)) ||
+      readerCaps.some(cap => !["listFiles","readFiles"].includes(cap) && !readerOptionalCaps.has(cap)) ||
+      !Array.isArray(readerAllowed?.buckets) || readerAllowed.buckets.length !== 1 ||
+      readerAllowed.buckets[0]?.id !== expectedBucketId || readerAllowed.buckets[0]?.name !== expectedBucketName ||
+      readerAllowed.namePrefix !== KEY_PREFIX)
+    throw new Error("b2_artifact_reader_scope_or_capabilities_rejected");
+  const readerApiBase = apiOrigin(readerStorage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
+  const readerDownloadBase = apiOrigin(readerStorage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
 
   async function apiJson(endpoint, body, readOnly = false) {
     const response = await fetchImpl((readOnly ? readerApiBase : apiBase) + "/b2api/v4/" + endpoint, {

@@ -921,9 +921,9 @@ test("Website staging reconciliation can requeue a failed job only with its fail
     env:{...env,DB:db},verifyOidc
   });
   assert.equal(response.status,200);
-  assert.match(lookupSql,/j.status IN \\('running','failed'\\)/);
-  assert.match(lookupSql,/build\\.b2_revision_job\\.failed/);
-  assert.match(lookupSql,/NOT EXISTS \\(SELECT 1 FROM b2_build_artifacts/);
+  assert.ok(lookupSql.includes("j.status IN ('running','failed')"));
+  assert.ok(lookupSql.includes("build.b2_revision_job.failed"));
+  assert.ok(lookupSql.includes("NOT EXISTS (SELECT 1 FROM b2_build_artifacts"));
   assert.equal(batchCount,3);
   assert.equal(readback,true);
   assert.deepEqual(await response.json(),{status:"reconciled",job_id:jobId,revision_id:revisionId,target:"website"});

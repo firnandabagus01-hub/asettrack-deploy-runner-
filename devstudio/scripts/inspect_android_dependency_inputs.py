@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Static, non-executing preflight for Android offline dependency capsule inputs."""
+import argparse, hashlib, json, re, stat, zipfile
+from pathlib import PurePosixPath
+
+ROOT = "ANDROID/04_PRODUCTION_WORK/"
+MAX_ARCHIVE = 250 * 1024 * 1024
+MAX_ENTRIES = 30000
+HEX = re.compile(r"^[a-fA-F0-9]{64}$")
+
+def safe_name(name):
+    p = PurePosixPath(name)
+    if not name or name.startswith("/") or "\\" in name or ":" in name or any(x in ("", ".", "..") for x in p.parts):
+        raise ValueError("android_source_path_rejected")
+    return name
+
+def inspect(path):
+    with open(path, "rb") as f:
+        if len(f.read(MAX_ARCHIVE + 1)) > MAX_ARCHIVE:
+            raise ValueError("android_source_archive_too_large")
+    with zipfile.ZipFile(path) as z:
+        infos = z.infolist()
+        if not infos or len(infos) > MAX_ENTRIES:
+            raise ValueError("android_source_entry_count_rejected")
+        files = {}
+        for info in infos:
+            name = safe_name(info.filename.rstrip("/"))
+            mode = (info.external_attr >> 16) & 0xffff
+            if stat.S_IFMT(mode) not in (0, stat.S_IFREG, stat.S_IFDIR):
+                raise ValueError("android_source_special_file_rejected")
+            if info.flag_bits & 1:
+                raise ValueError("android_source_encrypted_entry_rejected")
+            if name in files:
+                raise ValueError("android_source_duplicate_path")
+            if not info.is_dir():
+                if info.file_size > 64 * 1024 * 1024:
+                    raise ValueError("android_source_member_too_large")
+                files[name] = info
+
+        wrapper = ROOT + "gradle/wrapper/gradle-wrapper.properties"
+        if wrapper not in files:
+            raise ValueError("android_gradle_wrapper_properties_missing")
+        raw = z.read(files[wrapper])
+        try: props = raw.decode("utf-8")
+        except UnicodeError: raise ValueError("android_gradle_wrapper_properties_invalid")
+        values = {}
+        for line in props.splitlines():
+            line=line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k,v=line.split("=",1); values[k.strip()]=v.strip().replace("\\:",":")
+        url = values.get("distributionUrl","")
+        match = re.fullmatch(r"https://services\.gradle\.org/distributions/gradle-([0-9]+(?:\.[0-9]+){1,3})-(?:bin|all)\.zip",url)
+        if not match:
+            raise ValueError("android_gradle_distribution_url_unpinned_or_rejected")
+        distribution_sha = values.get("distributionSha256Sum","")
+        if not HEX.fullmatch(distribution_sha):
+            distribution_sha = None
+
+        android_files = {n:info for n,info in files.items() if n.startswith(ROOT)}
+        lock_paths = sorted(n for n in android_files if
+            n.endswith("/gradle.lockfile") or "/gradle/dependency-locks/" in n and n.endswith(".lockfile"))
+        verification_paths = sorted(n for n in android_files if n.endswith("/gradle/verification-metadata.xml"))
+        build_text = []
+        for n,info in android_files.items():
+            if n.endswith((".gradle",".gradle.kts",".toml")) and info.file_size <= 2*1024*1024:
+                try: build_text.append((n,z.read(info).decode("utf-8")))
+                except UnicodeError: pass
+        combined = "\n".join(t for _,t in build_text)
+        agp = sorted(set(re.findall(r"(?:com\.android\.application|com\.android\.library)[\s\S]{0,160}?version\s*[= ]\s*[\"']([^'\"\s]+)",combined)))
+        kotlin = sorted(set(re.findall(r"(?:org\.jetbrains\.kotlin\.android|org\.jetbrains\.kotlin\.jvm|kotlin\([\s\S]{0,40}?)[\s\S]{0,160}?version\s*[= ]\s*[\"']([^'\"\s]+)",combined)))
+        if not agp:
+            agp = sorted(set(re.findall(r"(?m)^\s*agp\s*=\s*[\"']([^'\"\s]+)",combined)))
+        if not kotlin:
+            kotlin = sorted(set(re.findall(r"(?m)^\s*kotlin(?:-android)?\s*=\s*[\"']([^'\"\s]+)",combined)))
+        missing=[]
+        if not distribution_sha: missing.append("gradle_distribution_sha256")
+        if not lock_paths: missing.append("dependency_lockfiles")
+        if not verification_paths: missing.append("gradle_verification_metadata")
+        if len(agp)!=1: missing.append("single_pinned_android_gradle_plugin_version")
+        if len(kotlin)!=1: missing.append("single_pinned_kotlin_plugin_version")
+        return {
+            "ok": not missing,
+            "status": "inputs_present_capsule_generation_still_required" if not missing else "blocked_missing_dependency_inputs",
+            "source_archive_sha256": hashlib.sha256(open(path,"rb").read()).hexdigest(),
+            "gradle_distribution_url":url,
+            "gradle_version":match.group(1),
+            "gradle_distribution_sha256":distribution_sha.lower() if distribution_sha else None,
+            "android_gradle_plugin_versions":agp,
+            "kotlin_plugin_versions":kotlin,
+            "lockfiles":lock_paths,
+            "verification_metadata":verification_paths,
+            "missing_requirements":missing,
+            "executed_project_code":False
+        }
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--archive",required=True)
+    a=p.parse_args()
+    try:
+        result=inspect(a.archive); print(json.dumps(result,sort_keys=True)); return 0 if result["ok"] else 2
+    except (OSError,ValueError,zipfile.BadZipFile,RuntimeError) as e:
+        print(json.dumps({"ok":False,"status":"rejected","reason":str(e) or "android_source_preflight_failed","executed_project_code":False})); return 1
+if __name__=="__main__": raise SystemExit(main())

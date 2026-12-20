@@ -46,15 +46,21 @@ test("probe requires admin and explicit probe flag", async () => {
   assert.equal(disabled.status, 503);
 });
 
-test("probe reports provider failures without leaking provider diagnostics", async () => {
-  const result = await handleArtifactVaultProbe({ request: request(), env, session,
-    vaultFactory: async () => { throw new Error("secret-provider-detail"); }
-  });
-  assert.equal(result.status, 200);
-  const body = await result.json();
-  assert.equal(body.writer, "unavailable");
-  assert.equal(body.reader, "unavailable");
-  assert.equal(body.writer_diagnostic, "probe_failed");
-  assert.equal(body.reader_diagnostic, "probe_failed");
-  assert.equal(JSON.stringify(body).includes("secret-provider-detail"), false);
+test("probe distinguishes safe B2 scope failures without leaking provider values", async () => {
+  const cases = [
+    ["b2_source_key_bucket_scope_mismatch", "b2_key_bucket_scope_mismatch"],
+    ["b2_source_key_capabilities_mismatch", "b2_key_capabilities_mismatch"],
+    ["b2_source_key_prefix_mismatch", "b2_key_prefix_mismatch"],
+    ["b2_source_key_scope_response_invalid", "b2_key_scope_response_invalid"]
+  ];
+  for (const [providerCode, diagnostic] of cases) {
+    const result = await handleArtifactVaultProbe({ request: request(), env, session,
+      vaultFactory: async () => { throw new Error(providerCode + ":sensitive-provider-data"); }
+    });
+    assert.equal(result.status, 200);
+    const body = await result.json();
+    assert.equal(body.writer_diagnostic, diagnostic);
+    assert.equal(body.reader_diagnostic, diagnostic);
+    assert.equal(JSON.stringify(body).includes("sensitive-provider-data"), false);
+  }
 });

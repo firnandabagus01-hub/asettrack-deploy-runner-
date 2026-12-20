@@ -207,10 +207,22 @@ jobs:
           expected_manifest="$(awk 'BEGIN{IGNORECASE=1} /^x-manifest-sha256:/{gsub("\\r",""); print $2}' "$work/source.headers" | tail -n1)"
           [[ "$source_sha" == "$expected_source" && "$manifest_sha" == "$expected_manifest" ]] || { echo "::error::Downloaded B2 source digest mismatch."; exit 1; }
           install -d -m 0700 "$work/source"
-          python3 devstudio/scripts/verify_source_bundle.py \
+          if ! python3 devstudio/scripts/verify_source_bundle.py \
             --archive "$work/source.zip" --manifest "$work/manifest.json" \
             --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" \
-            --workspace "$work/source" --report "$work/report.json" > "$work/verifier-output.json"
+            --workspace "$work/source" --report "$work/report.json" > "$work/verifier-output.json"; then
+            echo "::error::Offline source verifier rejected the B2 bundle."
+            python3 - "$work/verifier-output.json" <<'PY'
+          import json, pathlib, sys
+          try:
+              report=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              reason=report.get("reason", "verification_failed")
+          except Exception:
+              reason="verifier_diagnostic_unavailable"
+          print("Offline verifier rejection code:", str(reason)[:120])
+          PY
+            exit 1
+          fi
           echo "Offline source verifier passed; project code was not executed."
 
       - name: Submit the offline verification report and create immutable attestation

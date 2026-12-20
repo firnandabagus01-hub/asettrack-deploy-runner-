@@ -12,6 +12,7 @@ assert re.search(r"(?m)^  workflow_dispatch:\s*$", trigger), "manual dispatch mi
 for forbidden in ("pull_request:", "schedule:", "release:"):
     assert forbidden not in trigger, f"automatic trigger forbidden: {forbidden}"
 assert "push:" in trigger, "scoped main push trigger missing"
+assert text.count('if [[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_run" ]]') >= 2, "both source resolution and workflow_run handling must use latest Android candidate"
 push_block=trigger.split("push:",1)[1].split("workflow_dispatch:",1)[0]
 assert "branches: [main]" in push_block, "push trigger must be limited to main"
 push_paths=[line.strip()[2:].strip().strip('"').strip("'") for line in push_block.splitlines() if line.strip().startswith("- ")]

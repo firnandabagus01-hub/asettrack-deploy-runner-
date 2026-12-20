@@ -131,7 +131,7 @@ jobs:
           work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
           already_verified=false
           mark_already_verified() { already_verified=true; }
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
             oidc_token="$(cat "$work/oidc-token")"
             status="$(curl --silent --show-error --max-time 30 --output "$work/candidate.json" --write-out '%{http_code}' \
               -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \

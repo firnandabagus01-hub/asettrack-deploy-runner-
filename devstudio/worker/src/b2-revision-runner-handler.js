@@ -531,11 +531,17 @@ export async function handleB2RevisionRunnerRequest({
           row.source_sha256!==row.verified_source_sha256 ||
           row.manifest_sha256!==row.verified_manifest_sha256 || row.manifest_sha256!==manifestSha)
         return reject("b2_artifact_job_or_revision_identity_mismatch",409);
+      const consumedAt=new Date().toISOString();
       const consumed=await env.DB.prepare(
         "UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id=? AND consumed_at IS NULL "+
         "AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
-      ).bind(new Date().toISOString(),row.ticket_id).run();
-      if (consumed?.success===false || Number(consumed?.meta?.changes)!==1)
+      ).bind(consumedAt,row.ticket_id).run();
+      if (consumed?.success===false)
+        return reject("b2_artifact_ticket_already_consumed",409);
+      const consumedTicket=await env.DB.prepare(
+        "SELECT ticket_id FROM b2_revision_build_tickets WHERE ticket_id=? AND consumed_at=?"
+      ).bind(row.ticket_id,consumedAt).first();
+      if (consumedTicket?.ticket_id!==row.ticket_id)
         return reject("b2_artifact_ticket_already_consumed",409);
       const vault=await artifactVaultFactory({
         applicationKeyId:env.B2_ARTIFACT_APPLICATION_KEY_ID,
@@ -560,7 +566,15 @@ export async function handleB2RevisionRunnerRequest({
       ).bind(artifactId,row.job_id,row.project_id,row.revision_id,row.target,receipt.objectName,
         sourceSha,manifestSha,bytes.byteLength,contentType,"website-staging.zip",
         claims.runId,Number(claims.runAttempt),verifiedAt).run();
-      if (inserted?.success===false || Number(inserted?.meta?.changes)!==1)
+      if (inserted?.success===false)
+        return reject("b2_artifact_receipt_persistence_failed",503);
+      const persistedArtifact=await env.DB.prepare(
+        "SELECT artifact_id FROM b2_build_artifacts WHERE artifact_id=? AND job_id=? AND project_id=? "+
+        "AND revision_id=? AND object_key=? AND sha256=? AND manifest_sha256=? AND byte_length=? "+
+        "AND run_id=? AND run_attempt=? AND readback_verified_at=?"
+      ).bind(artifactId,row.job_id,row.project_id,row.revision_id,receipt.objectName,sourceSha,
+        manifestSha,bytes.byteLength,claims.runId,Number(claims.runAttempt),verifiedAt).first();
+      if (persistedArtifact?.artifact_id!==artifactId)
         return reject("b2_artifact_receipt_persistence_failed",503);
       return json(201,{status:"succeeded",artifact_id:artifactId,job_id:row.job_id,
         revision_id:row.revision_id,object_key:receipt.objectName,sha256:sourceSha,
@@ -614,9 +628,18 @@ export async function handleB2RevisionRunnerRequest({
           JSON.stringify({reason_code:body.reason_code,run_id:claims.runId,
             run_attempt:Number(claims.runAttempt)}))
       ]);
-      if (!Array.isArray(results) || results.length!==3 ||
-          results.some(result=>result?.success===false) ||
-          results.some(result=>Number(result?.meta?.changes)!==1))
+      if (!Array.isArray(results) || results.length!==3 || results.some(result=>result?.success===false))
+        return reject("b2_build_failure_record_rejected",409);
+      const [consumedTicket,failedJob,auditEvent]=await Promise.all([
+        env.DB.prepare("SELECT ticket_id FROM b2_revision_build_tickets WHERE ticket_id=? AND consumed_at=?")
+          .bind(row.ticket_id,now).first(),
+        env.DB.prepare("SELECT job_id FROM jobs WHERE job_id=? AND status='failed' AND finished_at=? AND runner_run_id=?")
+          .bind(row.job_id,now,claims.runId).first(),
+        env.DB.prepare("SELECT event_id FROM audit_events WHERE event_id=?")
+          .bind("b2-build-failed:"+row.ticket_id).first()
+      ]);
+      if (consumedTicket?.ticket_id!==row.ticket_id || failedJob?.job_id!==row.job_id ||
+          auditEvent?.event_id!=="b2-build-failed:"+row.ticket_id)
         return reject("b2_build_failure_record_rejected",409);
       return json(200,{status:"failed",job_id:row.job_id,reason_code:body.reason_code,finished_at:now});
     } catch { return unavailable(); }

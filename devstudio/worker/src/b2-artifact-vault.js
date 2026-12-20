@@ -86,7 +86,10 @@ export async function createB2ArtifactVault({
   const allowed = storage?.allowed;
   const caps = allowed?.capabilities;
   const expectedCaps = ["writeFiles"];
-  const writerOptionalCaps = new Set(["deleteFiles","writeBucketEncryption","writeBucketLogging",
+  // B2 keys can carry harmless additional capabilities. Require writeFiles,
+  // but do not reject list/read permissions that are already present on an
+  // existing key; bucket ID, bucket name, and exact prefix remain mandatory.
+  const writerOptionalCaps = new Set(["listFiles","readFiles","deleteFiles","writeBucketEncryption","writeBucketLogging",
     "writeBucketLifecycleRules","writeBucketNotifications","writeBucketReplications","listBuckets"]);
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||

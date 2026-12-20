@@ -866,7 +866,7 @@ function renderWorkspaceData(){
     detail:"Revision: "+item.revision_id+" · Manifest: "+item.manifest_sha256+" · Pemohon: "+item.requested_by+" · Reviewer: "+(item.reviewed_by||"Belum ada")
   }));
   appendRows(backup,[
-    {title:"Primary source · B2 VERIFIED",detail:"Bundle sanitized tersimpan di palapa-devstudio-vault/devstudio/source/ · 7.731.064 byte · SHA-256 0bb7e2e1ff6a70092967e45c3a0392abc6071befec6e334990a17355e3de9772 · 205 entri · decrypt/HMAC/ZIP/read-back PASS."},
+    {title:"Primary source · B2 VERIFIED",detail:"Bundle sanitized tersimpan di palapa-devstudio-vault/devstudio/source/ · 7.731.112 byte · SHA-256 4c597b6ecdc73199da1be7988e1df672cb25b7094291e429fbe9f08c73219e12 · Gradle 9.3.1 checksum pinned · B2 read-back/HMAC/ZIP PASS. Registrasi revisi menunggu deployment konfigurasi Worker."},
     {title:"Independent backup · Dropbox STALE",detail:"/DevStudio-Backups/CURRENT-source-bundle.enc · 3,5 MB · belum hash-match dengan bundle B2 tersanitasi terbaru."},
     {title:"Restore verification · LOCAL PASS",detail:"Restore test lokal sebelumnya lulus: Android 125 file dan Website 178 file. Source B2 tetap menjadi sumber utama; local folders hanya backup."},
     ...restoreRows
@@ -880,7 +880,7 @@ function renderWorkspaceData(){
   if(session?.role==="admin"){
     const snapshotLink=element("a","button-secondary","Unduh snapshot terenkripsi");
     snapshotLink.href="/api/v1/admin/source-vault/download";
-    snapshotLink.download="CURRENT-source-bundle-sanitized-20261217T080614Z-50006674928.enc";
+    snapshotLink.download="CURRENT-source-bundle-sanitized-20261220T053517Z-50586662985.enc";
     snapshotLink.rel="noreferrer";backupActions.append(snapshotLink);
     const registerButton=element("button","button-primary","Validasi & daftarkan revisi B2");
     const registerStatus=element("pre","backup-registration-status",sourceRegistrationStatus);

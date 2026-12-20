@@ -86,15 +86,14 @@ export async function createB2ArtifactVault({
   const allowed = storage?.allowed;
   const caps = allowed?.capabilities;
   const expectedCaps = ["writeFiles"];
-  // B2 keys can carry harmless additional capabilities. Require writeFiles,
-  // but do not reject list/read permissions that are already present on an
-  // existing key; bucket ID, bucket name, and exact prefix remain mandatory.
-  const writerOptionalCaps = new Set(["listFiles","readFiles","deleteFiles","writeBucketEncryption","writeBucketLogging",
-    "writeBucketLifecycleRules","writeBucketNotifications","writeBucketReplications","listBuckets"]);
+  // Existing B2 keys may have extra capabilities. This Worker only invokes
+  // the explicit APIs below; validate required operations and exact bucket /
+  // prefix scope, but do not reject unrelated capability names.
+  const validCapabilities = value => Array.isArray(value) &&
+    value.every(cap => typeof cap === "string" && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(cap));
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
-      !Array.isArray(caps) || !expectedCaps.every(cap => caps.includes(cap)) ||
-      caps.some(cap => !expectedCaps.includes(cap) && !writerOptionalCaps.has(cap)) ||
+      !validCapabilities(caps) || !expectedCaps.every(cap => caps.includes(cap)) ||
       !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId ||
       allowed.buckets[0]?.name !== expectedBucketName ||
@@ -116,14 +115,11 @@ export async function createB2ArtifactVault({
   const readerStorage = readerAuth?.apiInfo?.storageApi;
   const readerAllowed = readerStorage?.allowed;
   const readerCaps = readerAllowed?.capabilities;
-  const readerOptionalCaps = new Set(["writeFiles","deleteFiles","writeBucketEncryption","writeBucketLogging",
-    "writeBucketLifecycleRules","writeBucketNotifications","writeBucketReplications","listBuckets","readBuckets",
-    "readBucketLifecycleRules","readBucketEncryption","readBucketNotifications","readBucketLogging",
-    "readBucketReplications","shareFiles"]);
+  // A combined existing key may also have writer or administrative
+  // capabilities. They are tolerated but never exposed as vault methods.
   if (typeof readerAuth.authorizationToken !== "string" || !readerAuth.authorizationToken ||
       typeof readerStorage?.apiUrl !== "string" || typeof readerStorage?.downloadUrl !== "string" ||
-      !Array.isArray(readerCaps) || !["listFiles","readFiles"].every(cap => readerCaps.includes(cap)) ||
-      readerCaps.some(cap => !["listFiles","readFiles"].includes(cap) && !readerOptionalCaps.has(cap)) ||
+      !validCapabilities(readerCaps) || !["listFiles","readFiles"].every(cap => readerCaps.includes(cap)) ||
       !Array.isArray(readerAllowed?.buckets) || readerAllowed.buckets.length !== 1 ||
       readerAllowed.buckets[0]?.id !== expectedBucketId || readerAllowed.buckets[0]?.name !== expectedBucketName ||
       readerAllowed.namePrefix !== KEY_PREFIX)

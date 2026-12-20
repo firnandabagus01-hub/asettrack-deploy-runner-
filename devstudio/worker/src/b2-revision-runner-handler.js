@@ -239,8 +239,30 @@ export async function handleB2RevisionRunnerRequest({
         "AND e.approval_required=1 AND s.validation_level='archive_safety_required_paths' "+
         "ORDER BY j.created_at ASC,j.job_id ASC LIMIT 1"
       ).bind().first();
-      if (!row) return new Response(null,{status:204,headers:{"cache-control":"no-store"}});
-      return json(200,{job_id:row.job_id,revision_id:row.revision_id,target:row.target});
+      if (row) return json(200,{job_id:row.job_id,revision_id:row.revision_id,target:row.target});
+      // Recover only a genuinely orphaned admission: the one-time source ticket
+      // is still unconsumed and expired, and no immutable artifact receipt exists.
+      // A runner that downloaded source has consumed its ticket and is never auto-requeued.
+      const orphan = await env.DB.prepare(
+        "SELECT j.job_id,j.revision_id,j.target,j.runner_run_id AS previous_run_id FROM jobs j "+
+        "INNER JOIN projects p ON p.project_id=j.project_id "+
+        "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
+        "INNER JOIN revisions r ON r.project_id=j.project_id AND r.revision_id=j.revision_id "+
+        "INNER JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
+        "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "INNER JOIN b2_revision_build_tickets t ON t.job_id=j.job_id AND t.revision_id=j.revision_id "+
+        "AND t.ticket_kind='build-download' AND t.run_id=j.runner_run_id "+
+        "WHERE p.slug='asettrack-website' AND p.status='active' AND j.target='website' "+
+        "AND j.status='running' AND j.runner_run_id IS NOT NULL AND e.name='staging' "+
+        "AND e.approval_required=1 AND s.validation_level='archive_safety_required_paths' "+
+        "AND t.consumed_at IS NULL AND t.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now') "+
+        "AND NOT EXISTS (SELECT 1 FROM b2_build_artifacts a WHERE a.job_id=j.job_id) "+
+        "ORDER BY j.created_at ASC,j.job_id ASC LIMIT 1"
+      ).bind().first();
+      if (!orphan) return new Response(null,{status:204,headers:{"cache-control":"no-store"}});
+      return json(200,{job_id:orphan.job_id,revision_id:orphan.revision_id,
+        target:orphan.target,previous_run_id:orphan.previous_run_id});
     } catch { return unavailable(); }
   }
 

@@ -73,6 +73,34 @@ test("B2-native runner remains closed unless its independent gates are enabled",
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: "service_unavailable" });
 });
+test("Android source candidate resolves only the latest registered unverified revision", async () => {
+  let expectedEvents=[];
+  const db=dbWith({first:async sql=>{
+    assert.match(sql,/p\.slug='asettrack-android'/);
+    assert.match(sql,/NOT EXISTS \(SELECT 1 FROM revision_verifications/);
+    assert.match(sql,/archive_safety_required_paths/);
+    return {revision_id:"b2-android-registered-01",source_sha256:"a".repeat(64),
+      manifest_sha256:"b".repeat(64),archive_bytes:987654,registered_at:"2026-12-20T15:00:00.000Z"};
+  }});
+  const verifier=async({token,expected})=>{
+    expectedEvents=expected.eventNames;
+    return {ok:token===OIDC_TOKEN,value:{...claims,eventName:"push"}};
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-source-candidate",{
+      body:{target:"android-group"}
+    }),
+    env:{...env,DB:db},verifyOidc:verifier
+  });
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{
+    target:"android-group",revision_id:"b2-android-registered-01",
+    source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
+    archive_bytes:987654,registered_at:"2026-12-20T15:00:00.000Z"
+  });
+  assert.deepEqual(expectedEvents,["workflow_dispatch","push"]);
+});
+
 test("ticket endpoint rejects malformed target/revision requests", async () => {
   const response = await handleB2RevisionRunnerRequest({
     request: request("/internal/b2-revision-runner/tickets", { body: { revision_id: "../source", target: "production" } }),

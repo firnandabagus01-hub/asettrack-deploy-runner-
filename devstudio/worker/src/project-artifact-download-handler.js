@@ -31,6 +31,8 @@ export async function handleProjectArtifactDownload({
 }) {
   if (!request || !env || !session) return reject("service_unavailable", 503);
   if (request.method !== "GET") return reject("method_not_allowed", 405);
+  if (!["operator", "admin"].includes(session.role))
+    return reject("forbidden", 403);
   if (!SLUG.test(slug || "") || !JOB_ID.test(jobId || "")) return reject("invalid_job", 400);
   if (!configured(env)) return reject("service_unavailable", 503);
 

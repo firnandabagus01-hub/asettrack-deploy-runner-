@@ -1,6 +1,7 @@
 name: Verify DevStudio B2 Website artifact receipt
 
 # Main-branch updates to this file trigger an authenticated read-only receipt check.
+# The Worker entrypoint routes this endpoint to the receipt verifier.
 
 on:
   push:

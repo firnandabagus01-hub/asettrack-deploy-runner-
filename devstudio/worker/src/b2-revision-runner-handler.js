@@ -284,34 +284,44 @@ export async function handleB2RevisionRunnerRequest({
     let reconcileStage = "lookup_stale_job";
     try {
       const stale = await env.DB.prepare(
-        "SELECT j.job_id,j.project_id,j.revision_id,j.runner_run_id,r.source_sha256,r.manifest_sha256 " +
+        "SELECT j.job_id,j.project_id,j.revision_id,j.runner_run_id,j.status AS job_status,r.source_sha256,r.manifest_sha256 " +
         "FROM jobs j INNER JOIN revisions r ON r.project_id=j.project_id AND r.revision_id=j.revision_id " +
         "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id " +
         "INNER JOIN projects p ON p.project_id=j.project_id " +
-        "WHERE j.job_id=? AND j.revision_id=? AND j.target='website' AND j.status='running' " +
-        "AND j.runner_run_id=? AND e.name='staging' AND e.approval_required=1 " +
+        "WHERE j.job_id=? AND j.revision_id=? AND j.target='website' " +
+        "AND j.status IN ('running','failed') AND j.runner_run_id=? " +
+        "AND e.name='staging' AND e.approval_required=1 " +
         "AND p.slug='asettrack-website' AND p.status='active' " +
-        "AND EXISTS (SELECT 1 FROM b2_revision_build_tickets t WHERE t.job_id=j.job_id " +
+        "AND ((j.status='running' AND EXISTS (SELECT 1 FROM b2_revision_build_tickets t WHERE t.job_id=j.job_id " +
         "AND t.revision_id=j.revision_id AND t.ticket_kind='build-download' " +
-        "AND t.run_id=? AND t.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')) " +
+        "AND t.run_id=? AND t.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now'))) " +
+        "OR (j.status='failed' AND EXISTS (SELECT 1 FROM audit_events a WHERE a.resource_type='job' " +
+        "AND a.resource_id=j.job_id AND a.action='build.b2_revision_job.failed' " +
+        "AND json_extract(a.details_json,'$.run_id')=?))) " +
         "AND NOT EXISTS (SELECT 1 FROM b2_build_artifacts a WHERE a.job_id=j.job_id)"
-      ).bind(body.job_id,body.revision_id,body.previous_run_id,body.previous_run_id).first();
+      ).bind(body.job_id,body.revision_id,body.previous_run_id,body.previous_run_id,body.previous_run_id).first();
       if (!stale) return reject("stale_website_staging_job_not_reconcilable",409);
       const eventId = "b2-build-reconcile:"+body.job_id+":"+auth.claims.runId+":"+auth.claims.runAttempt;
+      const now = new Date().toISOString();
       reconcileStage = "atomic_requeue_and_audit";
       const results = await env.DB.batch([
-        env.DB.prepare("UPDATE jobs SET status='queued',runner_run_id=NULL WHERE job_id=? " +
-          "AND revision_id=? AND status='running' AND runner_run_id=?")
-          .bind(body.job_id,body.revision_id,body.previous_run_id),
+        env.DB.prepare("UPDATE jobs SET status='queued',runner_run_id=NULL,finished_at=NULL WHERE job_id=? " +
+          "AND revision_id=? AND status=? AND runner_run_id=?")
+          .bind(body.job_id,body.revision_id,stale.job_status,body.previous_run_id),
+        env.DB.prepare("UPDATE b2_revision_build_tickets SET consumed_at=? WHERE job_id=? " +
+          "AND run_id=? AND consumed_at IS NULL")
+          .bind(now,body.job_id,body.previous_run_id),
         env.DB.prepare("INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) " +
           "VALUES(?,?,?,?,?,?,?)").bind(eventId,
             "github-actions:"+auth.claims.repositoryId+":"+auth.claims.runId+":"+auth.claims.runAttempt,
             "build.b2_revision_job.reconciled","job",body.job_id,stale.project_id,
             JSON.stringify({revision_id:body.revision_id,target:"website",
               previous_run_id:body.previous_run_id,reconciliation_run_id:auth.claims.runId,
-              reason:"orphaned_unconsumed_build_ticket_without_artifact"}))
+              reason:stale.job_status==="failed"
+                ?"verified_failed_runner_without_artifact"
+                :"orphaned_unconsumed_build_ticket_without_artifact"}))
       ]);
-      if (!Array.isArray(results) || results.length !== 2 || results.some(result=>result?.success===false))
+      if (!Array.isArray(results) || results.length !== 3 || results.some(result=>result?.success===false))
         return reject("b2_build_job_reconciliation_rejected",409);
       reconcileStage = "verify_requeued_job";
       const queued = await env.DB.prepare(

@@ -111,7 +111,7 @@ function renderBuildRequestForm(panel){
   const dispatchPanel=element("div","build-dispatch");
   form.append(heading,note);
   const canRequest=["operator","admin"].includes(session?.role);
-  const eligible=workspaceState.projects.filter(project=>canRequest&&["operator","admin"].includes(project.role));
+  const eligible=workspaceState.projects.filter(project=>canRequest&&["operator","admin"].includes(project.role)&&/web|website/i.test(project.slug+" "+project.display_name));
   const field=(labelText,control)=>{
     const wrap=element("label","build-field");
     wrap.append(element("span","",labelText),control);
@@ -132,12 +132,12 @@ function renderBuildRequestForm(panel){
   submit.type="submit";
   const refreshRevisions=()=>{
     revision.replaceChildren();
-    const rows=workspaceState.revisions.get(project.value)||[];
+    const rows=(workspaceState.revisions.get(project.value)||[]).filter(item=>/-website$/i.test(String(item.revision_id||"")));
     const verifiedRows=rows.filter(item=>item.verified===true);
     const sourceOnlyRows=rows.filter(item=>item.source_validated===true&&item.verified!==true);
     note.textContent=sourceOnlyRows.length
-      ?"Source B2 sudah tervalidasi, tetapi Build tetap terkunci sampai attestation verifier dan source-intake claim dengan read-back cocok tersedia."
-      :"Hanya Website Staging yang dapat dipilih. API akan memeriksa ulang claim B2, read-back, dan attestation sebelum antrean dibuat.";
+      ?"Source Website B2 sudah tervalidasi, tetapi Build menunggu attestation verifier yang cocok. Revisi Android tidak dapat dipilih untuk target Website."
+      :"Target Website hanya menampilkan revisi dengan akhiran -website. Revisi Android Group sengaja dikeluarkan agar project, target, dan revision tidak tertukar.";
     for(const item of rows){
       const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12)+(item.verified===true?" · BUILD VERIFIED":item.source_validated===true?" · B2 SOURCE VALIDATED · BUILD LOCKED":" · BELUM DIVERIFIKASI"));
       option.value=item.revision_id;
@@ -152,7 +152,7 @@ function renderBuildRequestForm(panel){
 
   if(!canRequest)note.textContent="Akun ini belum memiliki peran operator/admin DevStudio.";
   else if(!eligible.length)note.textContent="Belum ada proyek dengan peran operator/admin yang dapat membuat build.";
-  else if(!(workspaceState.revisions.get(project.value)||[]).some(item=>item.verified===true))note.textContent="Belum ada snapshot dengan attestation SHA-256 yang cocok. Revisi yang belum diverifikasi tidak dapat dibuild.";
+  else if(!(workspaceState.revisions.get(project.value)||[]).some(item=>/-website$/i.test(String(item.revision_id||""))&&item.verified===true))note.textContent="Belum ada revisi Website dengan attestation SHA-256 yang cocok. Revisi Android Group tidak dapat dipakai untuk Website Staging.";
   form.append(field("Proyek",project),field("Revisi immutable",revision),field("Target",target),field("Lingkungan",environment),submit,dispatchPanel);
   form.addEventListener("submit",async event=>{
     event.preventDefault();

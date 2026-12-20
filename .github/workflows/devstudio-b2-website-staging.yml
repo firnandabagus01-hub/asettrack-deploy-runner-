@@ -3,6 +3,10 @@ name: DevStudio B2-native Website Staging Build
 run-name: DevStudio B2 website staging - ${{ inputs.job_id || 'queue-poll' }}
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/devstudio-b2-website-staging.yml"
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:
@@ -54,7 +58,7 @@ jobs:
           set -euo pipefail
           # Empty manual inputs mean queue-poll mode, matching the optional input
           # descriptions. Supplying either identifier selects explicit-job mode.
-          if [[ "$EVENT_NAME" == "schedule" ]] ||
+          if [[ "$EVENT_NAME" == "schedule" || "$EVENT_NAME" == "push" ]] ||
              [[ "$EVENT_NAME" == "workflow_dispatch" && -z "$INPUT_JOB_ID" && -z "$INPUT_REVISION_ID" ]]; then
             oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
             oidc_response="$(curl --fail --silent --show-error --max-time 20 \

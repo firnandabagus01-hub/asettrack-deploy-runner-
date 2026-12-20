@@ -351,7 +351,36 @@ export async function handleB2RevisionRunnerRequest({
         "AND j.runner_run_id IS NULL AND e.name='staging' AND e.approval_required=1 " +
         "AND s.validation_level='archive_safety_required_paths' AND p.slug='asettrack-website' AND p.status='active'"
       ).bind(body.job_id, body.revision_id).first();
-      if (!row) return reject("verified_website_staging_job_not_found", 404);
+      if (!row) {
+        // Return only a fixed diagnostic code; never expose project data or raw D1 errors.
+        const state = await env.DB.prepare(
+          "SELECT j.status AS job_status,j.runner_run_id,p.slug,p.status AS project_status," +
+          "e.name AS environment_name,e.approval_required,s.validation_level," +
+          "CASE WHEN v.verification_id IS NULL THEN 0 ELSE 1 END AS revision_verified " +
+          "FROM jobs j " +
+          "LEFT JOIN projects p ON p.project_id=j.project_id " +
+          "LEFT JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id " +
+          "LEFT JOIN revisions r ON r.project_id=j.project_id AND r.revision_id=j.revision_id " +
+          "LEFT JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id " +
+          "LEFT JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id " +
+          "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 " +
+          "WHERE j.job_id=? AND j.revision_id=? AND j.target='website' LIMIT 1"
+        ).bind(body.job_id,body.revision_id).first();
+        let diagnosticCode = "job_identity_not_found";
+        if (state) {
+          if (state.job_status !== "queued") diagnosticCode = "job_status_not_queued";
+          else if (state.runner_run_id) diagnosticCode = "job_already_claimed";
+          else if (state.slug !== "asettrack-website") diagnosticCode = "project_slug_mismatch";
+          else if (state.project_status !== "active") diagnosticCode = "project_inactive";
+          else if (state.environment_name !== "staging" || Number(state.approval_required) !== 1)
+            diagnosticCode = "staging_environment_mismatch";
+          else if (state.validation_level !== "archive_safety_required_paths")
+            diagnosticCode = "b2_source_registration_not_eligible";
+          else if (Number(state.revision_verified) !== 1) diagnosticCode = "revision_attestation_missing";
+          else diagnosticCode = "build_admission_predicate_mismatch";
+        }
+        return json(404,{error:"verified_website_staging_job_not_found",diagnostic_code:diagnosticCode});
+      }
       const ticket = base64url(crypto.getRandomValues(new Uint8Array(32)));
       const ticketId = crypto.randomUUID();
       const ticketHash = await sha256Hex(new TextEncoder().encode(ticket));

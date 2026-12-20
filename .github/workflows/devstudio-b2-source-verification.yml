@@ -217,10 +217,10 @@ jobs:
           text=archive.read(path).decode("utf-8",errors="strict")
           match=re.search(r"(?m)^distributionUrl=(.+)$",text)
           if not match: raise SystemExit("Gradle distributionUrl missing.")
-          url=match.group(1).replace("\\\\:",":").strip()
-          pattern=r"https://services\\.gradle\\.org/distributions/gradle-[0-9]+(?:\\.[0-9]+){1,2}-(?:bin|all)\\.zip"
+          url=match.group(1).replace("\\:",":").strip()
+          pattern=r"https://services\.gradle\.org/distributions/gradle-[0-9]+(?:\.[0-9]+){1,2}-(?:bin|all)\.zip"
           if not re.fullmatch(pattern,url): raise SystemExit("Gradle URL is not an approved official URL.")
-          pathlib.Path(sys.argv[2]).write_text(url+"\\n",encoding="utf-8")
+          pathlib.Path(sys.argv[2]).write_text(url+"\n",encoding="utf-8")
           print("Registered Android source Gradle distribution URL:",url)
           PY
           gradle_url="$(cat "$work/gradle-distribution-url")"
@@ -233,9 +233,9 @@ jobs:
             echo "Official Gradle checksum endpoint unavailable (HTTP $checksum_status); source remains unchanged."
           fi
           install -d -m 0700 "$work/source"
-          if ! python3 devstudio/scripts/verify_source_bundle.py \\
-            --archive "$work/source.zip" --manifest "$work/manifest.json" \\
-            --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" \\
+          if ! python3 devstudio/scripts/verify_source_bundle.py \
+            --archive "$work/source.zip" --manifest "$work/manifest.json" \
+            --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" \
             --workspace "$work/source" --report "$work/report.json" > "$work/verifier-output.json"; then
             echo "::error::Offline source verifier rejected the B2 bundle."
             python3 - "$work/verifier-output.json" <<'PY'

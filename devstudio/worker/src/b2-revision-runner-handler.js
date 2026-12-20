@@ -825,13 +825,19 @@ export async function handleB2RevisionRunnerRequest({
     let report;
     try { report = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(reportBytes)); }
     catch { return reject("report_invalid_json"); }
-    const reportKeys = [
+    const baseReportKeys = [
       "archive_size", "entry_count", "expanded_bytes", "expanded_bytes_limit",
       "manifest_sha256", "ok", "project_slug", "report_status",
       "revision_id", "source_sha256", "target", "verifier_version"
     ];
+    const androidChecksumKeys = [
+      "gradle_distribution_checksum_source", "gradle_distribution_sha256"
+    ];
+    const expectedReportKeys = report?.target === "android-group"
+      ? [...baseReportKeys, ...androidChecksumKeys].sort()
+      : baseReportKeys;
     if (!report || typeof report !== "object" || Array.isArray(report) ||
-        Object.keys(report).sort().join(",") !== reportKeys.join(",") ||
+        Object.keys(report).sort().join(",") !== expectedReportKeys.join(",") ||
         report.ok !== true || report.report_status !== "passed" ||
         report.verifier_version !== "1.0.0" ||
         !Number.isSafeInteger(report.archive_size) || report.archive_size < 22 ||
@@ -845,7 +851,10 @@ export async function handleB2RevisionRunnerRequest({
         !/^[a-z0-9][a-z0-9-]{0,62}$/.test(report.project_slug) ||
         typeof report.revision_id !== "string" ||
         !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(report.revision_id) ||
-        !["website", "android-group"].includes(report.target))
+        !["website", "android-group"].includes(report.target) ||
+        (report.target === "android-group" &&
+          (!/^[a-f0-9]{64}$/.test(report.gradle_distribution_sha256 || "") ||
+           report.gradle_distribution_checksum_source !== "official_external_checksum")))
       return reject("report_policy_rejected");
 
     try {
@@ -888,7 +897,11 @@ export async function handleB2RevisionRunnerRequest({
             target: row.target, source_sha256: row.source_sha256,
             manifest_sha256: row.manifest_sha256, report_sha256: body.report_sha256,
             verifier_version: report.verifier_version, run_id: claims.runId,
-            run_attempt: Number(claims.runAttempt)
+            run_attempt: Number(claims.runAttempt),
+            ...(report.target === "android-group" ? {
+              gradle_distribution_sha256: report.gradle_distribution_sha256,
+              gradle_distribution_checksum_source: report.gradle_distribution_checksum_source
+            } : {})
           }))
       ]);
       if (!Array.isArray(results) || results.length !== 2 ||

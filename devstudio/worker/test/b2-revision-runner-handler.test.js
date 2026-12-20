@@ -291,6 +291,88 @@ test("offline verification report creates the attestation only after the ticket 
   assert.equal(batchCount, 2);
 });
 
+test("Android verification report accepts and audits the independently sourced Gradle checksum", async () => {
+  const checksum = "b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06";
+  const report = {
+    ok: true, report_status: "passed", verifier_version: "1.0.0",
+    project_slug: "asettrack-android", revision_id: "b2-0bb7e2e1ff6a-android-group",
+    target: "android-group", archive_size: 2048, source_sha256: "a".repeat(64),
+    manifest_sha256: "b".repeat(64), entry_count: 12,
+    expanded_bytes: 4096, expanded_bytes_limit: 250 * 1024 * 1024,
+    gradle_distribution_sha256: checksum,
+    gradle_distribution_checksum_source: "official_external_checksum"
+  };
+  const reportBytes = new TextEncoder().encode(JSON.stringify(report));
+  const reportHash = await (async () => {
+    const digest = await crypto.subtle.digest("SHA-256", reportBytes);
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  })();
+  const encoded = btoa(String.fromCharCode(...reportBytes))
+    .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const db = dbWith({
+    first: async sql => sql.includes("FROM source_revision_access_tickets") ? ({
+      ticket_id: "11111111-1111-4111-8111-111111111111",
+      project_id: "project-asettrack-android", revision_id: report.revision_id,
+      target: "android-group", source_sha256: report.source_sha256,
+      manifest_sha256: report.manifest_sha256, repository_id: claims.repositoryId,
+      owner_id: claims.ownerId, workflow_sha: claims.workflowSha, workflow_ref: claims.ref,
+      environment: "staging", run_id: claims.runId, run_attempt: 1,
+      consumed_at: "2026-12-20T10:00:00.000Z", archive_bytes: report.archive_size,
+      slug: "asettrack-android"
+    }) : null
+  });
+  let batchStatements = [];
+  db.batch = async statements => {
+    batchStatements = statements;
+    return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+  };
+  const response = await handleB2RevisionRunnerRequest({
+    request: request("/internal/b2-revision-runner/verification-report", {
+      body: {
+        ticket_id: "11111111-1111-4111-8111-111111111111",
+        report_base64url: encoded, report_sha256: reportHash
+      }
+    }),
+    env: { ...env, DB: db }, verifyOidc
+  });
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).status, "verified");
+  const auditInsert = batchStatements[1];
+  assert.match(auditInsert.sql, /INSERT INTO audit_events/);
+  assert.match(auditInsert.args[6], new RegExp(checksum));
+  assert.match(auditInsert.args[6], /official_external_checksum/);
+});
+
+test("Android verification report rejects a missing or untrusted external checksum", async () => {
+  const checksum = "b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06";
+  const base = {
+    ok: true, report_status: "passed", verifier_version: "1.0.0",
+    project_slug: "asettrack-android", revision_id: "b2-0bb7e2e1ff6a-android-group",
+    target: "android-group", archive_size: 2048, source_sha256: "a".repeat(64),
+    manifest_sha256: "b".repeat(64), entry_count: 12,
+    expanded_bytes: 4096, expanded_bytes_limit: 250 * 1024 * 1024
+  };
+  for (const report of [
+    { ...base, gradle_distribution_sha256: checksum },
+    { ...base, gradle_distribution_sha256: "z".repeat(64),
+      gradle_distribution_checksum_source: "user_supplied" }
+  ]) {
+    const bytes = new TextEncoder().encode(JSON.stringify(report));
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+    const encoded = btoa(String.fromCharCode(...bytes))
+      .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+    const response = await handleB2RevisionRunnerRequest({
+      request: request("/internal/b2-revision-runner/verification-report", {
+        body: { ticket_id: "11111111-1111-4111-8111-111111111111",
+          report_base64url: encoded, report_sha256: hash }
+      }),
+      env: { ...env, DB: dbWith() }, verifyOidc
+    });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, "report_policy_rejected");
+  }
+});
 
 test("Website build admission requires verified staging job and binds exact OIDC workflow", async () => {
   let expectedWorkflow = null;

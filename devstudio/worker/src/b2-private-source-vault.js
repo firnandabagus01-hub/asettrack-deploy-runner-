@@ -69,7 +69,9 @@ function safeObjectName(value, prefix) {
  */
 export async function createB2PrivateSourceVault({
   applicationKeyId, applicationKey, expectedBucketId, expectedBucketName,
-  requiredNamePrefix = "devstudio/source/", fetchImpl = fetch, timeoutMs = 15000
+  requiredNamePrefix = "devstudio/source/",
+  requiredCapabilities = ["listFiles", "readFiles", "writeFiles"],
+  fetchImpl = fetch, timeoutMs = 15000
 }) {
   if (typeof applicationKeyId !== "string" || !applicationKeyId ||
       typeof applicationKey !== "string" || !applicationKey ||
@@ -77,6 +79,9 @@ export async function createB2PrivateSourceVault({
       typeof expectedBucketName !== "string" || !/^[A-Za-z0-9._-]{3,100}$/.test(expectedBucketName) ||
       typeof requiredNamePrefix !== "string" ||
       !["devstudio/source/", "devstudio/artifacts/"].includes(requiredNamePrefix) ||
+      !Array.isArray(requiredCapabilities) ||
+      !([["listFiles","readFiles"],["listFiles","readFiles","writeFiles"]].some(allowed =>
+        allowed.length === requiredCapabilities.length && allowed.every((capability,index) => capability === requiredCapabilities[index]))) ||
       typeof fetchImpl !== "function" || !Number.isSafeInteger(timeoutMs) ||
       timeoutMs < 1000 || timeoutMs > 30000)
     throw new TypeError("b2_private_source_vault_configuration_invalid");
@@ -95,8 +100,9 @@ export async function createB2PrivateSourceVault({
   const capabilities = allowed?.capabilities;
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
-      !Array.isArray(capabilities) || capabilities.length !== 3 ||
-      !["listFiles", "readFiles", "writeFiles"].every(capability => capabilities.includes(capability)) ||
+      !Array.isArray(capabilities) || capabilities.length !== requiredCapabilities.length ||
+      requiredCapabilities.some(capability => !capabilities.includes(capability)) ||
+      capabilities.some(capability => !requiredCapabilities.includes(capability)) ||
       !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId ||
       allowed.buckets[0]?.name !== expectedBucketName ||
@@ -118,7 +124,7 @@ export async function createB2PrivateSourceVault({
   }
 
   return Object.freeze({
-    capabilities: Object.freeze(["listFiles", "readFiles", "writeFiles"]),
+    capabilities: Object.freeze([...requiredCapabilities]),
     // A bounded, read-only live connectivity probe. It never returns object names
     // and cannot list outside the fixed bucket/prefix or mutate provider state.
     async probe() {
@@ -223,6 +229,8 @@ export async function createB2PrivateSourceVault({
       return Object.freeze({ objectCount: inspected.length, totalBytes, objects: Object.freeze(inspected) });
     },
     async putImmutable({ objectName, bytes, expectedSha256, contentType = "application/zip" }) {
+      if (!requiredCapabilities.includes("writeFiles"))
+        throw new Error("b2_source_write_capability_required");
       const name = safeObjectName(objectName, requiredNamePrefix);
       if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > MAX_ARCHIVE_BYTES ||
           !SHA256.test(expectedSha256 || "") || await digestHex("SHA-256", bytes) !== expectedSha256 ||

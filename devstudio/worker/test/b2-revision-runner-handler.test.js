@@ -378,11 +378,14 @@ test("Website build admission requires verified staging job and binds exact OIDC
   let expectedWorkflow = null;
   let batchSql = [];
   const db = dbWith({
-    first: async (sql, args) => sql.includes("FROM jobs j") ? ({
+    first: async (sql, args) => sql.includes("FROM jobs j INNER JOIN environments") ? ({
       job_id: "job-website-01", project_id: "project-asettrack-website",
       revision_id: "b2-revision-website", target: "website",
       source_sha256: "a".repeat(64), manifest_sha256: "b".repeat(64)
-    }) : null,
+    }) : sql.includes("FROM b2_revision_build_tickets")
+      ? { ticket_id: args[0] }
+      : sql.includes("FROM jobs WHERE job_id=?")
+        ? { job_id: args[0] } : null,
     batch: async statements => {
       batchSql = statements.map(statement => statement.sql);
       return statements.map(() => ({ success: true, meta: { changes: 1 } }));
@@ -714,4 +717,52 @@ test("scheduled B2 Website runner returns no content when no eligible job is que
     env:{...env,DB:db},verifyOidc
   });
   assert.equal(response.status,204);
+});
+
+
+test("build ticket admission trusts durable D1 read-back, not batch changes metadata", async () => {
+  const jobId = "f7e69d05-a365-4f27-a12e-d59d3150bba5";
+  const revisionId = "b2-4c597b6ecdc7-website";
+  let batchCalled = false;
+  const db = dbWith({
+    first: async sql => {
+      if (sql.includes("FROM jobs j INNER JOIN environments")) return {
+        job_id: jobId, project_id: "project-asettrack-website",
+        revision_id: revisionId, target: "website",
+        source_sha256: "a".repeat(64), manifest_sha256: "b".repeat(64)
+      };
+      if (sql.includes("FROM b2_revision_build_tickets")) return { ticket_id: issuedTicketId };
+      if (sql.includes("FROM jobs WHERE job_id=?")) return { job_id: jobId };
+      return null;
+    },
+    batch: async statements => {
+      batchCalled = statements.length === 3;
+      // Some D1 responses omit or normalize meta.changes despite successful writes.
+      return statements.map(() => ({ success: true }));
+    }
+  });
+  let issuedTicketId = null;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = sql => {
+    const statement = originalPrepare(sql);
+    const originalBind = statement.bind;
+    statement.bind = (...args) => {
+      if (sql.includes("INSERT INTO b2_revision_build_tickets")) issuedTicketId = args[0];
+      return originalBind(...args);
+    };
+    return statement;
+  };
+  const response = await handleB2RevisionRunnerRequest({
+    request: request("/internal/b2-revision-runner/build-tickets", {
+      body: { job_id: jobId, revision_id: revisionId, target: "website" }
+    }),
+    env: { ...env, DB: db }, verifyOidc
+  });
+  assert.equal(batchCalled, true);
+  assert.equal(response.status, 201);
+  const payload = await response.json();
+  assert.equal(payload.job_id, jobId);
+  assert.equal(payload.revision_id, revisionId);
+  assert.equal(payload.target, "website");
+  assert.match(payload.ticket, /^[A-Za-z0-9_-]{43}$/);
 });

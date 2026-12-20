@@ -299,8 +299,29 @@ export async function handleB2RevisionRunnerRequest({
       ];
       const results = await env.DB.batch(statements);
       if (!Array.isArray(results) || results.length !== 3 ||
-          results.some(result => result?.success === false) ||
-          results.some(result => Number(result?.meta?.changes) !== 1))
+          results.some(result => result?.success === false))
+        return reject("b2_build_ticket_admission_rejected", 409);
+
+      // D1 batch metadata is not a stable cross-runtime proof of affected rows.
+      // Confirm the committed ticket and matching running job from durable state.
+      // D1 batch is transactional, so a partial write cannot pass this read-back.
+      const [persistedTicket, persistedJob] = await Promise.all([
+        env.DB.prepare(
+          "SELECT ticket_id FROM b2_revision_build_tickets " +
+          "WHERE ticket_id=? AND ticket_sha256=? AND ticket_kind='build-download' " +
+          "AND project_id=? AND revision_id=? AND job_id=? AND target='website' " +
+          "AND source_sha256=? AND manifest_sha256=? AND repository_id=? AND owner_id=? " +
+          "AND workflow_sha=? AND workflow_ref=? AND environment='staging' " +
+          "AND run_id=? AND run_attempt=? AND consumed_at IS NULL AND expires_at=?"
+        ).bind(ticketId,ticketHash,row.project_id,row.revision_id,row.job_id,
+          row.source_sha256,row.manifest_sha256,claims.repositoryId,claims.ownerId,
+          claims.workflowSha,claims.ref,claims.runId,Number(claims.runAttempt),expiresAt).first(),
+        env.DB.prepare(
+          "SELECT job_id FROM jobs WHERE job_id=? AND project_id=? AND revision_id=? " +
+          "AND target='website' AND status='running' AND runner_run_id=?"
+        ).bind(row.job_id,row.project_id,row.revision_id,claims.runId).first()
+      ]);
+      if (persistedTicket?.ticket_id !== ticketId || persistedJob?.job_id !== row.job_id)
         return reject("b2_build_ticket_admission_rejected", 409);
       return json(201,{ticket,ticket_id:ticketId,ticket_kind:"build-download",
         job_id:row.job_id,revision_id:row.revision_id,target:"website",

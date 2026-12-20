@@ -172,18 +172,19 @@ jobs:
           else
             revision_id="$INPUT_REVISION_ID"
             target="$INPUT_TARGET"
-            oidc_token="$(cat "$work/oidc-token")"
-            status="$(curl --silent --show-error --max-time 30 --output "$work/exact-status.json" --write-out '%{http_code}' \
-              -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
-              --data "$(REVISION_ID="$revision_id" python3 -c 'import json,os; print(json.dumps({"target":"android-group","revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')" \
-              "$WORKER_ORIGIN/internal/b2-revision-runner/android-source-candidate")"
-            unset oidc_token
-            if [[ "$status" != "200" ]]; then
-              echo "::error::Exact Android revision status lookup failed (HTTP $status)."
-              exit 1
-            fi
-            exact_revision="$(python3 - "$work/exact-status.json" "$revision_id" <<'PY'
-          import json,pathlib,re,sys
+            if [[ "$target" == "android-group" ]]; then
+              oidc_token="$(cat "$work/oidc-token")"
+              status="$(curl --silent --show-error --max-time 30 --output "$work/exact-status.json" --write-out '%{http_code}' \
+                -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
+                --data "$(REVISION_ID="$revision_id" python3 -c 'import json,os; print(json.dumps({"target":"android-group","revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')" \
+                "$WORKER_ORIGIN/internal/b2-revision-runner/android-source-candidate")"
+              unset oidc_token
+              if [[ "$status" != "200" ]]; then
+                echo "::error::Exact Android revision status lookup failed (HTTP $status)."
+                exit 1
+              fi
+              exact_revision="$(python3 - "$work/exact-status.json" "$revision_id" <<'PY'
+          import json,pathlib,sys
           value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           if value.get("target")!="android-group" or value.get("revision_id")!=sys.argv[2]:
               raise SystemExit("Exact Android revision identity mismatch.")
@@ -192,11 +193,12 @@ jobs:
               raise SystemExit("Android verification status missing.")
           print(status)
           PY
-            )"
-            if [[ "$exact_revision" == "verified" ]]; then
-              echo "already_verified=true" >> "$GITHUB_OUTPUT"
-              echo "The requested Android revision already has its immutable verification attestation. Skipping duplicate source verification."
-              exit 0
+              )"
+              if [[ "$exact_revision" == "verified" ]]; then
+                echo "already_verified=true" >> "$GITHUB_OUTPUT"
+                echo "The requested Android revision already has its immutable verification attestation. Skipping duplicate source verification."
+                exit 0
+              fi
             fi
           fi
           [[ "$revision_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::Resolved revision ID invalid."; exit 2; }

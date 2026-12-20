@@ -66,12 +66,12 @@ def inspect(path):
                 try: build_text.append((n,z.read(info).decode("utf-8")))
                 except UnicodeError: pass
         combined = "\n".join(t for _,t in build_text)
-        agp = sorted(set(re.findall(r"(?:com\.android\.application|com\.android\.library)[\\s\\S]{0,160}?version\\s*[= ]\\s*[\"']([^'\"\\s]+)",combined)))
-        kotlin = sorted(set(re.findall(r"(?:org\.jetbrains\.kotlin\.android|org\.jetbrains\.kotlin\.jvm|kotlin\\([\\s\\S]{0,40}?)[\\s\\S]{0,160}?version\\s*[= ]\\s*[\"']([^'\"\\s]+)",combined)))
+        agp = sorted(set(re.findall(r"(?:com\.android\.application|com\.android\.library)[\s\S]{0,160}?version\s*[= ]\s*[\"']([^'\"\s]+)",combined)))
+        kotlin = sorted(set(re.findall(r"(?:org\.jetbrains\.kotlin\.android|org\.jetbrains\.kotlin\.jvm|kotlin\([\s\S]{0,40}?)[\s\S]{0,160}?version\s*[= ]\s*[\"']([^'\"\s]+)",combined)))
         if not agp:
-            agp = sorted(set(re.findall(r"(?m)^\\s*agp\\s*=\\s*[\"']([^'\"\\s]+)",combined)))
+            agp = sorted(set(re.findall(r"(?m)^\s*agp\s*=\s*[\"']([^'\"\s]+)",combined)))
         if not kotlin:
-            kotlin = sorted(set(re.findall(r"(?m)^\\s*kotlin(?:-android)?\\s*=\\s*[\"']([^'\"\\s]+)",combined)))
+            kotlin = sorted(set(re.findall(r"(?m)^\s*kotlin(?:-android)?\s*=\s*[\"']([^'\"\s]+)",combined)))
         missing=[]
         if not distribution_sha: missing.append("gradle_distribution_sha256")
         if not lock_paths: missing.append("dependency_lockfiles")

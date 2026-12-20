@@ -7,6 +7,7 @@ import { inspectSourceZip } from "./source-zip-safety.js";
 import { sha256Hex } from "./source-intake-contract.js";
 
 const TICKET_PATH = "/internal/b2-revision-runner/tickets";
+const ANDROID_PREFLIGHT_TICKET_PATH = "/internal/b2-revision-runner/android-dependency-preflight-ticket";
 const ANDROID_SOURCE_CANDIDATE_PATH = "/internal/b2-revision-runner/android-source-candidate";
 const BUNDLE_PATH = "/internal/b2-revision-runner/source-bundle";
 const REPORT_PATH = "/internal/b2-revision-runner/verification-report";
@@ -89,7 +90,7 @@ function expectedOidc(env, workflowFile = "devstudio-b2-source-verification.yml"
     ref: "refs/heads/main",
     workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/" + workflowFile + "@refs/heads/main",
     eventNames: workflowFile === "devstudio-b2-website-staging.yml" ? ["workflow_dispatch","schedule","push"] :
-      (workflowFile === "devstudio-b2-source-verification.yml" ? ["workflow_dispatch","push"] :
+      (workflowFile === "devstudio-b2-source-verification.yml" ? ["workflow_dispatch","push","workflow_run"] :
       (workflowFile === "devstudio-b2-artifact-receipt-check.yml" ? ["push","workflow_dispatch"] : ["workflow_dispatch"])),
     workflowSha: null,
     environment: "staging"
@@ -602,6 +603,67 @@ export async function handleB2RevisionRunnerRequest({
     } catch { return unavailable(); }
   }
 
+  if (url.pathname === ANDROID_PREFLIGHT_TICKET_PATH) {
+    if (request.method !== "POST") return reject("method_not_allowed",405);
+    const auth = await authenticate(request,env,verifyOidc);
+    if (auth.response) return auth.response;
+    const body = await readBoundedJson(request,2048);
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).join(",") !== "revision_id" ||
+        typeof body.revision_id !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id))
+      return reject("invalid_android_preflight_ticket_request");
+    try {
+      const row = await env.DB.prepare(
+        "SELECT s.registration_id,s.project_id,s.revision_id,s.container_object_key,s.container_sha256,"+
+        "s.container_bytes,s.archive_sha256,s.archive_bytes,s.manifest_object_key,s.manifest_sha256,"+
+        "s.validation_level,r.source_object_key,r.source_sha256,r.manifest_object_key AS revision_manifest_key,"+
+        "r.manifest_sha256 AS revision_manifest_sha,p.slug "+
+        "FROM source_vault_registrations s "+
+        "INNER JOIN revisions r ON r.project_id=s.project_id AND r.revision_id=s.revision_id "+
+        "INNER JOIN projects p ON p.project_id=s.project_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
+        "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "WHERE s.revision_id=? AND p.slug='asettrack-android' AND p.status='active' "+
+        "AND s.validation_level='archive_safety_required_paths' "+
+        "AND r.source_object_key=s.container_object_key AND r.source_sha256=s.archive_sha256 "+
+        "AND r.manifest_object_key=s.manifest_object_key AND r.manifest_sha256=s.manifest_sha256"
+      ).bind(body.revision_id).first();
+      if (!row) return reject("verified_android_b2_revision_not_found",404);
+      const claims=auth.claims;
+      const ticket=base64url(crypto.getRandomValues(new Uint8Array(32)));
+      const ticketId=crypto.randomUUID();
+      const ticketHash=await sha256Hex(new TextEncoder().encode(ticket));
+      const expiresAt=new Date(Date.now()+10*60*1000).toISOString();
+      await env.DB.prepare(
+        "INSERT INTO android_dependency_preflight_tickets "+
+        "(ticket_id,ticket_sha256,registration_id,project_id,revision_id,target,"+
+        "container_object_key,container_sha256,container_bytes,source_sha256,archive_bytes,"+
+        "manifest_object_key,manifest_sha256,repository_id,owner_id,workflow_sha,workflow_ref,"+
+        "environment,run_id,run_attempt,expires_at) "+
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+      ).bind(ticketId,ticketHash,row.registration_id,row.project_id,row.revision_id,"android-group",
+        row.container_object_key,row.container_sha256,row.container_bytes,row.archive_sha256,row.archive_bytes,
+        row.manifest_object_key,row.manifest_sha256,claims.repositoryId,claims.ownerId,claims.workflowSha,
+        claims.ref,claims.environment,claims.runId,Number(claims.runAttempt),expiresAt).run();
+      const persisted=await env.DB.prepare(
+        "SELECT ticket_id FROM android_dependency_preflight_tickets WHERE ticket_id=? AND ticket_sha256=? "+
+        "AND registration_id=? AND project_id=? AND revision_id=? AND target='android-group' "+
+        "AND repository_id=? AND owner_id=? AND workflow_sha=? AND workflow_ref=? AND environment=? "+
+        "AND run_id=? AND run_attempt=? AND consumed_at IS NULL AND expires_at=?"
+      ).bind(ticketId,ticketHash,row.registration_id,row.project_id,row.revision_id,
+        claims.repositoryId,claims.ownerId,claims.workflowSha,claims.ref,claims.environment,
+        claims.runId,Number(claims.runAttempt),expiresAt).first();
+      if (persisted?.ticket_id!==ticketId) return reject("android_preflight_ticket_issue_rejected",409);
+      return json(201,{ticket,ticket_id:ticketId,ticket_kind:"android-dependency-preflight-download",
+        revision_id:row.revision_id,target:"android-group",source_sha256:row.archive_sha256,
+        manifest_sha256:row.manifest_sha256,expires_at:expiresAt});
+    } catch(error) {
+      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_preflight_ticket_issue_failed";
+      return reject(reason,503);
+    }
+  }
+
   if (url.pathname === TICKET_PATH) {
     if (request.method !== "POST") return reject("method_not_allowed", 405);
     const auth = await authenticate(request, env, verifyOidc);
@@ -1059,15 +1121,26 @@ export async function handleB2RevisionRunnerRequest({
     let container = null, archive = null, manifest = null;
     try {
       const claims = auth.claims;
-      const row = await env.DB.prepare(
-        "SELECT t.ticket_id,t.project_id,t.revision_id,t.target,t.container_object_key,t.container_sha256," +
-        "t.container_bytes,t.source_sha256,t.archive_bytes,t.manifest_object_key,t.manifest_sha256," +
-        "t.repository_id,t.owner_id,t.workflow_sha,t.workflow_ref,t.environment,t.run_id,t.run_attempt," +
-        "t.expires_at,s.validation_level,p.slug " +
-        "FROM source_revision_access_tickets t " +
-        "INNER JOIN source_vault_registrations s ON s.registration_id=t.registration_id " +
-        "INNER JOIN projects p ON p.project_id=t.project_id " +
-        "WHERE t.ticket_sha256=? AND t.ticket_kind='verify-download' AND t.consumed_at IS NULL " +
+      let row = await env.DB.prepare(
+        "SELECT t.ticket_id,'android-dependency-preflight-download' AS ticket_kind,t.project_id,t.revision_id,t.target,"+
+        "t.container_object_key,t.container_sha256,t.container_bytes,t.source_sha256,t.archive_bytes,"+
+        "t.manifest_object_key,t.manifest_sha256,t.repository_id,t.owner_id,t.workflow_sha,t.workflow_ref,"+
+        "t.environment,t.run_id,t.run_attempt,t.expires_at,s.validation_level,p.slug "+
+        "FROM android_dependency_preflight_tickets t "+
+        "INNER JOIN source_vault_registrations s ON s.registration_id=t.registration_id "+
+        "INNER JOIN projects p ON p.project_id=t.project_id "+
+        "WHERE t.ticket_sha256=? AND t.consumed_at IS NULL "+
+        "AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(ticketHash).first();
+      if (!row) row = await env.DB.prepare(
+        "SELECT t.ticket_id,'verify-download' AS ticket_kind,t.project_id,t.revision_id,t.target,t.container_object_key,t.container_sha256,"+
+        "t.container_bytes,t.source_sha256,t.archive_bytes,t.manifest_object_key,t.manifest_sha256,"+
+        "t.repository_id,t.owner_id,t.workflow_sha,t.workflow_ref,t.environment,t.run_id,t.run_attempt,"+
+        "t.expires_at,s.validation_level,p.slug "+
+        "FROM source_revision_access_tickets t "+
+        "INNER JOIN source_vault_registrations s ON s.registration_id=t.registration_id "+
+        "INNER JOIN projects p ON p.project_id=t.project_id "+
+        "WHERE t.ticket_sha256=? AND t.ticket_kind='verify-download' AND t.consumed_at IS NULL "+
         "AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
       ).bind(ticketHash).first();
       if (!row) return reject("b2_revision_ticket_not_found_or_expired", 404);
@@ -1138,20 +1211,21 @@ export async function handleB2RevisionRunnerRequest({
         return reject("b2_revision_manifest_identity_mismatch", 422);
 
       const consumedAt = new Date().toISOString();
+      const ticketTable=row.ticket_kind==="android-dependency-preflight-download"
+        ?"android_dependency_preflight_tickets":"source_revision_access_tickets";
       await env.DB.prepare(
-        "UPDATE source_revision_access_tickets SET consumed_at=? " +
-        "WHERE ticket_id=? AND ticket_sha256=? AND consumed_at IS NULL " +
+        "UPDATE "+ticketTable+" SET consumed_at=? "+
+        "WHERE ticket_id=? AND ticket_sha256=? AND consumed_at IS NULL "+
         "AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
-      ).bind(consumedAt, row.ticket_id, ticketHash).run();
+      ).bind(consumedAt,row.ticket_id,ticketHash).run();
 
       // D1 runtime metadata is not a reliable cross-version indication of UPDATE
       // changes. Confirm the exact one-time transition durably before returning
       // the source bytes. The unique timestamp makes a previously consumed ticket
       // fail closed, while avoiding false 409s when metadata omits the change count.
       const consumedTicket = await env.DB.prepare(
-        "SELECT ticket_id FROM source_revision_access_tickets " +
-        "WHERE ticket_id=? AND ticket_sha256=? AND consumed_at=?"
-      ).bind(row.ticket_id, ticketHash, consumedAt).first();
+        "SELECT ticket_id FROM "+ticketTable+" WHERE ticket_id=? AND ticket_sha256=? AND consumed_at=?"
+      ).bind(row.ticket_id,ticketHash,consumedAt).first();
       if (consumedTicket?.ticket_id !== row.ticket_id)
         return reject("b2_revision_ticket_already_consumed", 409);
 

@@ -8,6 +8,10 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/devstudio-b2-source-verification.yml"
+  workflow_run:
+    workflows: ["Deploy PALAPA DevStudio Worker"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       revision_id:
@@ -33,6 +37,7 @@ concurrency:
 jobs:
   verify-b2-source:
     name: Verify registered encrypted B2 source without executing project code
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     environment: staging
     timeout-minutes: 15
@@ -52,7 +57,7 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
             TARGET="android-group"
             REVISION_ID="AUTO"
           fi
@@ -124,9 +129,8 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
-          mark_already_verified() {
-            printf 'already_verified=true\n' >> "$GITHUB_OUTPUT"
-          }
+          already_verified=false
+          mark_already_verified() { already_verified=true; }
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             oidc_token="$(cat "$work/oidc-token")"
             status="$(curl --silent --show-error --max-time 30 --output "$work/candidate.json" --write-out '%{http_code}' \
@@ -142,11 +146,32 @@ jobs:
           raise SystemExit(0 if value.get("error")=="android_source_revision_already_verified" else 1)
           PY
             then
+              revision_id="$(python3 - "$work/candidate.json" <<'PY'
+          import json,pathlib,re,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          revision=value.get("revision_id","")
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",revision):
+              raise SystemExit("Verified Android revision ID invalid.")
+          print(revision)
+          PY
+              )"
+              target="android-group"
               mark_already_verified
-              echo "Latest Android B2 revision already has a verification attestation; duplicate verification skipped."
-              exit 0
-            fi
-            if [[ "$status" != "200" ]]; then
+              echo "Latest Android B2 revision is already attested; proceeding with read-only dependency preflight."
+            elif [[ "$status" == "200" ]]; then
+              revision_id="$(python3 - "$work/candidate.json" <<'PY'
+          import json,pathlib,re,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("target")!="android-group": raise SystemExit("Candidate target mismatch.")
+          revision=value.get("revision_id","")
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",revision):
+              raise SystemExit("Candidate revision ID invalid.")
+          print(revision)
+          PY
+              )"
+              target="android-group"
+              echo "Resolved latest registered, unverified Android B2 source revision."
+            else
               echo "::error::Android B2 source candidate lookup failed (HTTP $status)."
               python3 - "$work/candidate.json" <<'PY'
           import json,pathlib,sys
@@ -159,18 +184,6 @@ jobs:
           PY
               exit 1
             fi
-            revision_id="$(python3 - "$work/candidate.json" <<'PY'
-          import json,pathlib,re,sys
-          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          if value.get("target")!="android-group": raise SystemExit("Candidate target mismatch.")
-          revision=value.get("revision_id","")
-          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",revision):
-              raise SystemExit("Candidate revision ID invalid.")
-          print(revision)
-          PY
-            )"
-            target="android-group"
-            echo "Resolved latest registered, unverified Android B2 source revision."
           else
             revision_id="$INPUT_REVISION_ID"
             target="$INPUT_TARGET"
@@ -198,8 +211,7 @@ jobs:
               )"
               if [[ "$exact_revision" == "verified" ]]; then
                 mark_already_verified
-                echo "Requested Android revision already has its immutable attestation; duplicate verification skipped."
-                exit 0
+                echo "Requested Android revision is already attested; proceeding with read-only dependency preflight."
               fi
             fi
           fi
@@ -210,24 +222,29 @@ jobs:
           {
             echo "revision_id=$revision_id"
             echo "target=$target"
-            echo "already_verified=false"
+            echo "already_verified=$already_verified"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Request one-time B2 revision ticket from DevStudio Worker
-        if: steps.resolve_source.outputs.already_verified != 'true'
+      - name: Request one-time B2 source ticket or read-only Android preflight ticket
         shell: bash
         env:
           REVISION_ID: ${{ steps.resolve_source.outputs.revision_id }}
           TARGET: ${{ steps.resolve_source.outputs.target }}
+          ALREADY_VERIFIED: ${{ steps.resolve_source.outputs.already_verified }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
           oidc_token="$(cat "$work/oidc-token")"
-          ticket_body="$(REVISION_ID="$REVISION_ID" TARGET="$TARGET" python3 -c \
-            'import json,os; print(json.dumps({"revision_id":os.environ["REVISION_ID"],"target":os.environ["TARGET"]},separators=(",",":")))')"
+          if [[ "$ALREADY_VERIFIED" == "true" ]]; then
+            ticket_body="$(REVISION_ID="$REVISION_ID" python3 -c 'import json,os; print(json.dumps({"revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')"
+            ticket_path="android-dependency-preflight-ticket"
+          else
+            ticket_body="$(REVISION_ID="$REVISION_ID" TARGET="$TARGET" python3 -c 'import json,os; print(json.dumps({"revision_id":os.environ["REVISION_ID"],"target":os.environ["TARGET"]},separators=(",",":")))')"
+            ticket_path="tickets"
+          fi
           status="$(curl --silent --show-error --max-time 30 --output "$work/ticket-response.json" --write-out '%{http_code}' \
             -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
-            --data "$ticket_body" "$WORKER_ORIGIN/internal/b2-revision-runner/tickets")"
+            --data "$ticket_body" "$WORKER_ORIGIN/internal/b2-revision-runner/$ticket_path")"
           unset oidc_token ticket_body
           if [[ "$status" != "201" ]]; then
             echo "::error::DevStudio Worker ticket endpoint rejected the request (HTTP $status)."
@@ -243,9 +260,10 @@ jobs:
             exit 1
           fi
           python3 - "$work/ticket-response.json" "$work/tickets.json" <<'PY'
-          import json, pathlib, sys
+          import json, os, pathlib, sys
           value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          if value.get("ticket_kind") != "verify-download" or len(value.get("ticket","")) != 43:
+          allowed=("android-dependency-preflight-download",) if os.environ.get("ALREADY_VERIFIED")=="true" else ("verify-download",)
+          if value.get("ticket_kind") not in allowed or len(value.get("ticket","")) != 43:
               raise SystemExit("B2 source ticket response rejected.")
           if not value.get("ticket_id") or value.get("target") not in ("website","android-group"):
               raise SystemExit("B2 source ticket identity rejected.")
@@ -256,8 +274,7 @@ jobs:
           rm -f "$work/oidc-token"
           echo "One-time ticket issued for the selected immutable B2 revision."
 
-      - name: Download encrypted-B2-derived ZIP and verify source offline
-        if: steps.resolve_source.outputs.already_verified != 'true'
+      - name: Download attested B2 source and run static Android dependency preflight
         shell: bash
         env:
           REVISION_ID: ${{ steps.resolve_source.outputs.revision_id }}

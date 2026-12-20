@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static security checks for the manual-only B2-native source verification workflow."""
+"""Static security checks for B2 source verification and attested Android dependency preflight."""
 from pathlib import Path
 import re
 
@@ -9,7 +9,7 @@ text = path.read_text(encoding="utf-8")
 assert re.search(r"(?m)^on:\s*$", text), "workflow trigger block missing"
 trigger = text.split("permissions:", 1)[0]
 assert re.search(r"(?m)^  workflow_dispatch:\s*$", trigger), "manual dispatch missing"
-for forbidden in ("pull_request:", "schedule:", "release:", "workflow_run:"):
+for forbidden in ("pull_request:", "schedule:", "release:"):
     assert forbidden not in trigger, f"automatic trigger forbidden: {forbidden}"
 assert "push:" in trigger, "scoped main push trigger missing"
 push_block=trigger.split("push:",1)[1].split("workflow_dispatch:",1)[0]
@@ -26,12 +26,14 @@ required = {
     "checkout credentials disabled": "persist-credentials: false",
     "Android latest-source candidate endpoint": "/internal/b2-revision-runner/android-source-candidate",
     "exact Android revision status lookup": '"revision_id":os.environ["REVISION_ID"]',
-    "already-verified source is skipped": 'already_verified=true',
+    "already-verified Android source gets a separate read-only preflight ticket": "android-dependency-preflight-ticket",
+    "verified state is emitted": "already_verified=$already_verified",
     "manual Android verification status is checked before ticket": "Exact Android revision status lookup failed",
 
     "static Android dependency preflight": "inspect_android_dependency_inputs.py",
-    "push candidate resolution": 'if [[ "$GITHUB_EVENT_NAME" == "push" ]]',
-    "B2 ticket endpoint": "/internal/b2-revision-runner/tickets",
+    "push/deploy-completion candidate resolution": 'if [[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_run" ]]',
+    "normal verification ticket path": 'ticket_path="tickets"',
+    "attested Android preflight ticket path": 'ticket_path="android-dependency-preflight-ticket"',
     "B2 source endpoint": "/internal/b2-revision-runner/source-bundle",
     "B2 report endpoint": "/internal/b2-revision-runner/verification-report",
     "source ticket sent separately from OIDC": "X-B2-Revision-Ticket",
@@ -56,7 +58,8 @@ for forbidden in (
     if forbidden in text:
         raise SystemExit(f"FAIL: forbidden build/cache/artifact behavior: {forbidden}")
 
-assert text.index("/internal/b2-revision-runner/tickets") < text.index("/internal/b2-revision-runner/source-bundle")
+assert text.index('ticket_path="tickets"') < text.index("/internal/b2-revision-runner/source-bundle")
+assert text.index('ticket_path="android-dependency-preflight-ticket"') < text.index("/internal/b2-revision-runner/source-bundle")
 assert text.index("/internal/b2-revision-runner/source-bundle") < text.index("verify_source_bundle.py")
 assert text.index("verify_source_bundle.py") < text.index("/internal/b2-revision-runner/verification-report")
 assert text.index("/internal/b2-revision-runner/verification-report") < text.index('rm -rf "$work"')

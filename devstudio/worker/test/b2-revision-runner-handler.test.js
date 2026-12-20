@@ -98,7 +98,7 @@ test("Android source candidate resolves only the latest registered unverified re
     source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
     archive_bytes:987654,registered_at:"2026-12-20T15:00:00.000Z"
   });
-  assert.deepEqual(expectedEvents,["workflow_dispatch","push"]);
+  assert.deepEqual(expectedEvents,["workflow_dispatch","push","workflow_run"]);
 });
 
 test("Android source candidate reports whether registration is missing or already verified", async () => {
@@ -1194,4 +1194,105 @@ test("Website staging reconciliation reports safe D1 lookup stage on exception",
   });
   assert.equal(response.status,503);
   assert.deepEqual(await response.json(),{error:"b2_build_job_reconciliation_failed",diagnostic_code:"d1_reconcile_lookup_stale_job"});
+});
+
+
+test("verified Android revision can issue only a run-bound read-only dependency-preflight ticket",async()=>{
+  let insertedSql="",insertedArgs=[],expected=null;
+  const db=dbWith({first:async(sql,args)=>{
+    if(sql.includes("FROM source_vault_registrations")) return {
+      registration_id:"reg-android",project_id:"project-asettrack-android",
+      revision_id:"b2-4c597b6ecdc7-android-group",
+      container_object_key:"devstudio/source/android.enc",container_sha256:"c".repeat(64),
+      container_bytes:4096,archive_sha256:"a".repeat(64),archive_bytes:8192,
+      manifest_object_key:"devstudio/workspace/manifests/android.json",manifest_sha256:"b".repeat(64),
+      validation_level:"archive_safety_required_paths",source_object_key:"devstudio/source/android.enc",
+      source_sha256:"a".repeat(64),revision_manifest_key:"devstudio/workspace/manifests/android.json",
+      revision_manifest_sha:"b".repeat(64),slug:"asettrack-android"
+    };
+    if(sql.includes("SELECT ticket_id FROM android_dependency_preflight_tickets"))return {ticket_id:args[0]};
+    return null;
+  }});
+  const original=db.prepare.bind(db);
+  db.prepare=sql=>{const st=original(sql),bind=st.bind;st.bind=(...args)=>{if(sql.includes("INSERT INTO android_dependency_preflight_tickets")){insertedSql=sql;insertedArgs=args;}return bind(...args);};return st;};
+  const verifier=async({token,expected:policy})=>{expected=policy;return {ok:token===OIDC_TOKEN,value:claims};};
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-dependency-preflight-ticket",{
+      body:{revision_id:"b2-4c597b6ecdc7-android-group"}
+    }),
+    env:{...env,DB:db},verifyOidc:verifier
+  });
+  assert.equal(response.status,201);
+  const payload=await response.json();
+  assert.equal(payload.ticket_kind,"android-dependency-preflight-download");
+  assert.equal(payload.target,"android-group");
+  assert.equal(payload.source_sha256,"a".repeat(64));
+  assert.match(payload.ticket,/^[A-Za-z0-9_-]{43}$/);
+  assert.match(insertedSql,/android_dependency_preflight_tickets/);
+  assert.equal(insertedArgs[5],"android-group");
+  assert.equal(expected.workflowRef,"firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-source-verification.yml@refs/heads/main");
+});
+
+
+test("read-only Android preflight bundle consumes its isolated ticket and returns only attested source bytes",async()=>{
+  const archiveBytes=new Uint8Array([0x50,0x4b,0x03,0x04,1,2,3,4]);
+  const hash=async bytes=>{
+    const digest=await crypto.subtle.digest("SHA-256",bytes);
+    return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+  };
+  const sourceHash=await hash(archiveBytes);
+  const manifestBytes=new TextEncoder().encode(JSON.stringify({
+    archive_size:archiveBytes.byteLength,manifest_version:1,project_slug:"asettrack-android",
+    revision_id:"b2-4c597b6ecdc7-android-group",source_sha256:sourceHash,target:"android-group"
+  }));
+  const manifestHash=await hash(manifestBytes);
+  const ticket="p".repeat(43);
+  let consumedAt=null;
+  const db=dbWith({first:async(sql,args)=>{
+    if(sql.includes("FROM android_dependency_preflight_tickets"))return {
+      ticket_id:"33333333-3333-4333-8333-333333333333",
+      ticket_kind:"android-dependency-preflight-download",project_id:"project-asettrack-android",
+      revision_id:"b2-4c597b6ecdc7-android-group",target:"android-group",
+      container_object_key:"devstudio/source/android.enc",container_sha256:"c".repeat(64),
+      container_bytes:1024,source_sha256:sourceHash,archive_bytes:archiveBytes.byteLength,
+      manifest_object_key:"devstudio/workspace/manifests/android.json",manifest_sha256:manifestHash,
+      repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+      workflow_ref:claims.ref,environment:"staging",run_id:claims.runId,run_attempt:1,
+      expires_at:"2099-01-01T00:00:00.000Z",validation_level:"archive_safety_required_paths",
+      slug:"asettrack-android"
+    };
+    if(sql.includes("SELECT ticket_id FROM android_dependency_preflight_tickets"))return args[2]===consumedAt?{ticket_id:args[0]}:null;
+    return null;
+  }});
+  const prepare=db.prepare.bind(db);
+  db.prepare=sql=>{
+    const statement=prepare(sql),bind=statement.bind;
+    statement.bind=(...args)=>{
+      const bound=bind(...args);
+      if(sql.includes("UPDATE android_dependency_preflight_tickets SET consumed_at"))return {...bound,run:async()=>{consumedAt=args[0];return {success:true};}};
+      if(sql.includes("SELECT ticket_id FROM android_dependency_preflight_tickets"))return {...bound,first:async()=>args[2]===consumedAt?{ticket_id:args[0]}:null};
+      return bound;
+    };
+    return statement;
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/source-bundle",{
+      method:"GET",headers:{authorization:"Bearer "+OIDC_TOKEN,"x-b2-revision-ticket":ticket,"cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:db},verifyOidc,
+    inspectorFactory:async()=>({readImmutable:async()=>({readbackVerified:true,storedBytes:1024,bytes:new Uint8Array(1024)})}),
+    workspaceFactory:async()=>({readImmutable:async()=>({readbackVerified:true,bytes:manifestBytes})}),
+    decrypt:async()=>archiveBytes,
+    inspectZip:()=>({ok:true,value:{entryCount:3,entries:[
+      "ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.properties",
+      "ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.jar",
+      "ANDROID/04_PRODUCTION_WORK/gradlew",
+      "ANDROID/04_PRODUCTION_WORK/settings.gradle",
+      "ANDROID/04_PRODUCTION_WORK/app/build.gradle"
+    ]}})
+  });
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("x-source-sha256"),sourceHash);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()),archiveBytes);
+  assert.ok(consumedAt);
 });

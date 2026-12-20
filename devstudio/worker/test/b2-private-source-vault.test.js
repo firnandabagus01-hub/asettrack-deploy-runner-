@@ -140,6 +140,50 @@ test("B2 private source adapter rejects deleteFiles and every capability beyond 
   assert.equal("hideFile" in vault, false);
 });
 
+test("B2 write-only artifact writer accepts only writeFiles and skips listing/read-back", async () => {
+  const provider = fakeProvider({ capabilities: ["writeFiles"], prefix: "devstudio/artifacts/", listedFiles: [] });
+  const vault = await createB2PrivateSourceVault({
+    ...config, requiredNamePrefix: "devstudio/artifacts/",
+    requiredCapabilities: ["writeFiles"], fetchImpl: provider.fetchImpl
+  });
+  const probe = await vault.probe();
+  assert.equal(probe.connected, true);
+  assert.equal(probe.authorizationOnly, true);
+  const result = await vault.putImmutable({
+    objectName: "devstudio/artifacts/project/job/run-123-attempt-1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.zip",
+    bytes: provider.archive, expectedSha256: await digest(provider.archive)
+  });
+  assert.equal(result.uploadReceiptVerified, true);
+  assert.equal(result.readbackVerified, false);
+  assert.equal(provider.calls.some(call => call.url.includes("b2_list_file_names")), false);
+  assert.equal(provider.calls.some(call => call.url.includes("b2_download_file_by_id")), false);
+});
+
+test("B2 artifact reader tolerates scoped non-destructive metadata/share capabilities", async () => {
+  const provider = fakeProvider({
+    capabilities: ["listFiles","readFiles","readBuckets","shareFiles","readBucketEncryption",
+      "readBucketNotifications","readBucketLogging","readBucketReplications"],
+    prefix: "devstudio/artifacts/"
+  });
+  const vault = await createB2PrivateSourceVault({
+    ...config, requiredNamePrefix: "devstudio/artifacts/",
+    requiredCapabilities: ["listFiles","readFiles"], fetchImpl: provider.fetchImpl
+  });
+  assert.deepEqual(vault.capabilities, ["listFiles","readFiles"]);
+});
+
+test("B2 artifact reader still rejects destructive and account-wide capabilities", async () => {
+  for (const capability of ["deleteFiles","listAllBucketNames","writeKeys","deleteKeys","writeBuckets","deleteBuckets","bypassGovernance"]) {
+    const provider = fakeProvider({
+      capabilities: ["listFiles","readFiles",capability], prefix: "devstudio/artifacts/"
+    });
+    await assert.rejects(() => createB2PrivateSourceVault({
+      ...config, requiredNamePrefix: "devstudio/artifacts/",
+      requiredCapabilities: ["listFiles","readFiles"], fetchImpl: provider.fetchImpl
+    }), /b2_source_key_unexpected_capability_present/);
+  }
+});
+
 test("B2 artifact reader accepts exact list/read scope and refuses every write attempt", async () => {
   const provider = fakeProvider({ capabilities: ["listFiles","readFiles"], prefix: "devstudio/artifacts/" });
   const vault = await createB2PrivateSourceVault({

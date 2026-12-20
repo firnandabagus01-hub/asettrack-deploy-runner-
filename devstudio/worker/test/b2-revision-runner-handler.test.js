@@ -579,15 +579,19 @@ test("Website staging artifact upload accepts combined B2 key without duplicate 
   };
   const artifactSha=await digest(artifact);
   const manifestSha="b".repeat(64);
-  const db=dbWith({first:async sql=>sql.includes("FROM b2_revision_build_tickets")?({
-    ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
-    revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
-    source_sha256:"a".repeat(64),manifest_sha256:manifestSha,repository_id:claims.repositoryId,
-    owner_id:claims.ownerId,workflow_sha:claims.workflowSha,workflow_ref:claims.ref,
-    environment:"staging",run_id:claims.runId,run_attempt:1,job_status:"running",
-    runner_run_id:claims.runId,verified_source_sha256:"a".repeat(64),
-    verified_manifest_sha256:manifestSha,expires_at:"2099-01-01T00:00:00.000Z"
-  }):null});
+  const db=dbWith({first:async (sql,args)=>{
+    if(sql.includes("FROM b2_revision_build_tickets")) return {
+      ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
+      revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
+      source_sha256:"a".repeat(64),manifest_sha256:manifestSha,repository_id:claims.repositoryId,
+      owner_id:claims.ownerId,workflow_sha:claims.workflowSha,workflow_ref:claims.ref,
+      environment:"staging",run_id:claims.runId,run_attempt:1,job_status:"running",
+      runner_run_id:claims.runId,verified_source_sha256:"a".repeat(64),
+      verified_manifest_sha256:manifestSha,expires_at:"2099-01-01T00:00:00.000Z"
+    };
+    if(sql.includes("FROM b2_build_artifacts")) return {artifact_id:args[0]};
+    return null;
+  }});
   // D1 may report a successful UPDATE without meta.changes; durable read-back is authoritative.
   const originalPrepare=db.prepare.bind(db);
   db.prepare=sql=>{
@@ -701,15 +705,19 @@ test("Website staging artifact upload measures streamed bytes when Content-Lengt
   };
   const artifactSha=await hash(artifact);
   const manifestSha="b".repeat(64);
-  const db=dbWith({first:async sql=>sql.includes("FROM b2_revision_build_tickets")?({
-    ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
-    revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
-    source_sha256:"a".repeat(64),manifest_sha256:manifestSha,repository_id:claims.repositoryId,
-    owner_id:claims.ownerId,workflow_sha:claims.workflowSha,workflow_ref:claims.ref,
-    environment:"staging",run_id:claims.runId,run_attempt:1,job_status:"running",
-    runner_run_id:claims.runId,verified_source_sha256:"a".repeat(64),
-    verified_manifest_sha256:manifestSha
-  }):null});
+  const db=dbWith({first:async (sql,args)=>{
+    if(sql.includes("FROM b2_revision_build_tickets")) return {
+      ticket_id:"55555555-5555-4555-8555-555555555555",project_id:"project-asettrack-website",
+      revision_id:"b2-revision-website",job_id:"job-website-01",target:"website",
+      source_sha256:"a".repeat(64),manifest_sha256:manifestSha,repository_id:claims.repositoryId,
+      owner_id:claims.ownerId,workflow_sha:claims.workflowSha,workflow_ref:claims.ref,
+      environment:"staging",run_id:claims.runId,run_attempt:1,job_status:"running",
+      runner_run_id:claims.runId,verified_source_sha256:"a".repeat(64),
+      verified_manifest_sha256:manifestSha
+    };
+    if(sql.includes("FROM b2_build_artifacts")) return {artifact_id:args[0]};
+    return null;
+  }});
   const request=new Request("https://devstudio.invalid/internal/b2-revision-runner/artifact-upload",{
     method:"POST",headers:{authorization:"Bearer "+OIDC_TOKEN,
       "x-b2-build-ticket":"t".repeat(43),"x-artifact-sha256":artifactSha,

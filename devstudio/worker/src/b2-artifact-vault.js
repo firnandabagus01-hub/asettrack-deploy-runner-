@@ -116,8 +116,10 @@ export async function createB2ArtifactVault({
   const readerStorage = readerAuth?.apiInfo?.storageApi;
   const readerAllowed = readerStorage?.allowed;
   const readerCaps = readerAllowed?.capabilities;
-  const readerOptionalCaps = new Set(["writeFiles","deleteFiles","listBuckets","readBuckets","readBucketLifecycleRules",
-    "readBucketEncryption","readBucketNotifications","readBucketLogging","readBucketReplications","shareFiles"]);
+  const readerOptionalCaps = new Set(["writeFiles","deleteFiles","writeBucketEncryption","writeBucketLogging",
+    "writeBucketLifecycleRules","writeBucketNotifications","writeBucketReplications","listBuckets","readBuckets",
+    "readBucketLifecycleRules","readBucketEncryption","readBucketNotifications","readBucketLogging",
+    "readBucketReplications","shareFiles"]);
   if (typeof readerAuth.authorizationToken !== "string" || !readerAuth.authorizationToken ||
       typeof readerStorage?.apiUrl !== "string" || typeof readerStorage?.downloadUrl !== "string" ||
       !Array.isArray(readerCaps) || !["listFiles","readFiles"].every(cap => readerCaps.includes(cap)) ||

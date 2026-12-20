@@ -16,6 +16,8 @@ const env = {
   B2_ARTIFACT_UPLOAD_ENABLED: "true",
   B2_ARTIFACT_APPLICATION_KEY_ID: "artifact-key-id",
   B2_ARTIFACT_APPLICATION_KEY: "artifact-key-secret",
+  B2_ARTIFACT_READ_APPLICATION_KEY_ID: "artifact-reader-key-id",
+  B2_ARTIFACT_READ_APPLICATION_KEY: "artifact-reader-key-secret",
   B2_ARTIFACT_EXPECTED_BUCKET_ID: "14e9650daea37a5dad2a021d",
   B2_ARTIFACT_EXPECTED_BUCKET_NAME: "palapa-devstudio-vault",
   SOURCE_REVISION_ACCESS_TICKETS_READY: "true",

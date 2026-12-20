@@ -110,9 +110,14 @@ export async function createB2PrivateSourceVault({
     throw new Error("b2_source_key_bucket_scope_mismatch");
 
   const capabilities = allowed.capabilities;
-  if (capabilities.length !== requiredCapabilities.length ||
-      requiredCapabilities.some(capability => !capabilities.includes(capability)) ||
-      capabilities.some(capability => !requiredCapabilities.includes(capability)))
+  // B2 may include listBuckets on bucket-scoped application keys even though
+  // this client never calls the bucket-list API. Permit that harmless metadata
+  // capability, but reject every other unrequested capability (especially any
+  // write/delete/key-management or account-wide listing permission).
+  const permittedOptionalCapabilities = new Set(["listBuckets"]);
+  if (requiredCapabilities.some(capability => !capabilities.includes(capability)) ||
+      capabilities.some(capability =>
+        !requiredCapabilities.includes(capability) && !permittedOptionalCapabilities.has(capability)))
     throw new Error("b2_source_key_capabilities_mismatch");
 
   if (allowed.namePrefix !== requiredNamePrefix)

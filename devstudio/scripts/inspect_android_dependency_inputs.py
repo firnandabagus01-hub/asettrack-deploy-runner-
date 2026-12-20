@@ -74,18 +74,18 @@ def inspect(path, external_gradle_distribution_sha256=None):
                 try: build_text.append((n,z.read(info).decode("utf-8")))
                 except UnicodeError: pass
         combined = "\n".join(t for _,t in build_text)
-        agp = sorted(set(re.findall(r"(?:com\\.android\\.application|com\\.android\\.library)[\\s\\S]{0,160}?version\\s*[= ]\\s*[\\\"']([^'\\\"\\s]+)",combined)))
-        kotlin = sorted(set(re.findall(r"(?:org\\.jetbrains\\.kotlin\\.android|org\\.jetbrains\\.kotlin\\.jvm|kotlin\\([\\s\\S]{0,40}?)[\\s\\S]{0,160}?version\\s*[= ]\\s*[\\\"']([^'\\\"\\s]+)",combined)))
+        agp = sorted(set(re.findall(r"(?:com\.android\.application|com\.android\.library)[\s\S]{0,160}?version\s*[= ]\s*[\"']([^'\"\s]+)",combined)))
+        kotlin = sorted(set(re.findall(r"(?:org\.jetbrains\.kotlin\.android|org\.jetbrains\.kotlin\.jvm|kotlin\([\s\S]{0,40}?)[\s\S]{0,160}?version\s*[= ]\s*[\"']([^'\"\s]+)",combined)))
         if not agp:
-            agp = sorted(set(re.findall(r"(?m)^\\s*agp\\s*=\\s*[\\\"']([^'\\\"\\s]+)",combined)))
+            agp = sorted(set(re.findall(r"(?m)^\s*agp\s*=\s*[\"']([^'\"\s]+)",combined)))
         if not kotlin:
-            kotlin = sorted(set(re.findall(r"(?m)^\\s*kotlin(?:-android)?\\s*=\\s*[\\\"']([^'\\\"\\s]+)",combined)))
+            kotlin = sorted(set(re.findall(r"(?m)^\s*kotlin(?:-android)?\s*=\s*[\"']([^'\"\s]+)",combined)))
         plugin_declarations=sorted(set(re.findall(
-            r"""(?:id\\s*\\(?\\s*|kotlin\\s*\\(\\s*)[\\\"']([^\\\"']+)[\\\"']\\s*\\)?\\s*version\\s*[= ]\\s*[\\\"']([^\\\"']+)[\\\"']""",combined)))
+            r"""(?:id\s*\(?\s*|kotlin\s*\(\s*)[\"']([^\"']+)[\"']\s*\)?\s*version\s*[= ]\s*[\"']([^\"']+)[\"']""",combined)))
         dependency_coordinates=sorted(set(re.findall(
-            r"""(?:classpath|implementation|api|compileOnly|runtimeOnly|testImplementation|androidTestImplementation|debugImplementation|kapt|ksp|annotationProcessor)\\s*\\(?\\s*[\\\"']([A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.+\\-]+)[\\\"']""",combined)))
+            r"""(?:classpath|implementation|api|compileOnly|runtimeOnly|testImplementation|androidTestImplementation|debugImplementation|kapt|ksp|annotationProcessor)\s*\(?\s*[\"']([A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.+-]+)[\"']""",combined)))
         repository_hosts=set()
-        for host in re.findall(r"""https://[^\\s\\\"')]+""",combined):
+        for host in re.findall(r"""https://[^\s\"')]+""",combined):
             parsed=urlparse(host)
             if parsed.hostname: repository_hosts.add(parsed.hostname.lower())
         for token in ("google()","mavenCentral()","gradlePluginPortal()"):

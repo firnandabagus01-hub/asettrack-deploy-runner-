@@ -281,6 +281,7 @@ export async function handleB2RevisionRunnerRequest({
         typeof body.previous_run_id !== "string" || !/^\d{8,20}$/.test(body.previous_run_id) ||
         body.target !== "website" || body.previous_run_id === auth.claims.runId)
       return reject("invalid_stale_build_reconciliation_request");
+    let reconcileStage = "lookup_stale_job";
     try {
       const stale = await env.DB.prepare(
         "SELECT j.job_id,j.project_id,j.revision_id,j.runner_run_id,r.source_sha256,r.manifest_sha256 " +
@@ -297,6 +298,7 @@ export async function handleB2RevisionRunnerRequest({
       ).bind(body.job_id,body.revision_id,body.previous_run_id,body.previous_run_id).first();
       if (!stale) return reject("stale_website_staging_job_not_reconcilable",409);
       const eventId = "b2-build-reconcile:"+body.job_id+":"+auth.claims.runId+":"+auth.claims.runAttempt;
+      reconcileStage = "atomic_requeue_and_audit";
       const results = await env.DB.batch([
         env.DB.prepare("UPDATE jobs SET status='queued',runner_run_id=NULL WHERE job_id=? " +
           "AND revision_id=? AND status='running' AND runner_run_id=?")
@@ -311,15 +313,15 @@ export async function handleB2RevisionRunnerRequest({
       ]);
       if (!Array.isArray(results) || results.length !== 2 || results.some(result=>result?.success===false))
         return reject("b2_build_job_reconciliation_rejected",409);
+      reconcileStage = "verify_requeued_job";
       const queued = await env.DB.prepare(
         "SELECT job_id FROM jobs WHERE job_id=? AND revision_id=? AND target='website' " +
         "AND status='queued' AND runner_run_id IS NULL"
       ).bind(body.job_id,body.revision_id).first();
       if (queued?.job_id !== body.job_id) return reject("b2_build_job_reconciliation_rejected",409);
       return json(200,{status:"reconciled",job_id:body.job_id,revision_id:body.revision_id,target:"website"});
-    } catch (error) {
-      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"b2_build_job_reconciliation_failed";
-      return reject(reason,503);
+    } catch {
+      return json(503,{error:"b2_build_job_reconciliation_failed",diagnostic_code:"d1_reconcile_"+reconcileStage});
     }
   }
 

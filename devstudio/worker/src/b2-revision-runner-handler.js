@@ -435,6 +435,8 @@ export async function handleB2RevisionRunnerRequest({
       const vault=await artifactVaultFactory({
         applicationKeyId:env.B2_ARTIFACT_APPLICATION_KEY_ID,
         applicationKey:env.B2_ARTIFACT_APPLICATION_KEY,
+        readerApplicationKeyId:env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
+        readerApplicationKey:env.B2_ARTIFACT_READ_APPLICATION_KEY,
         expectedBucketId:env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
         expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
       });

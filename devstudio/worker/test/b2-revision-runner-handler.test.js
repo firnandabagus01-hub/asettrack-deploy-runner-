@@ -378,11 +378,14 @@ test("Website build admission requires verified staging job and binds exact OIDC
   let expectedWorkflow = null;
   let batchSql = [];
   const db = dbWith({
-    first: async (sql, args) => sql.includes("FROM jobs j") ? ({
+    first: async (sql, args) => sql.includes("FROM jobs j INNER JOIN environments") ? ({
       job_id: "job-website-01", project_id: "project-asettrack-website",
       revision_id: "b2-revision-website", target: "website",
       source_sha256: "a".repeat(64), manifest_sha256: "b".repeat(64)
-    }) : null,
+    }) : sql.includes("FROM b2_revision_build_tickets")
+      ? { ticket_id: args[0] }
+      : sql.includes("FROM jobs WHERE job_id=?")
+        ? { job_id: args[0] } : null,
     batch: async statements => {
       batchSql = statements.map(statement => statement.sql);
       return statements.map(() => ({ success: true, meta: { changes: 1 } }));

@@ -262,11 +262,24 @@ jobs:
           oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
           unset oidc_response
           echo "::add-mask::${oidc_token}"
-          if ! curl --fail --silent --show-error --max-time 120 \
+          source_status="$(curl --silent --show-error --max-time 120 --write-out '%{http_code}' \
             -H "Authorization: Bearer $oidc_token" -H "X-B2-Revision-Ticket: $source_ticket" \
             -D "$work/source.headers" --output "$work/source.zip" \
-            "$WORKER_ORIGIN/internal/b2-revision-runner/build-source-bundle"; then
-            echo "::error::Immutable B2 Website source retrieval or verification failed."
+            "$WORKER_ORIGIN/internal/b2-revision-runner/build-source-bundle")"
+          if [[ "$source_status" != "200" ]]; then
+            echo "::error::Immutable B2 Website source retrieval failed (HTTP $source_status)."
+            python3 - "$work/source.zip" <<'PY'
+          import json,pathlib,re,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              code=value.get("error")
+              if isinstance(code,str) and re.fullmatch(r"[a-z0-9_]{1,120}",code):
+                  print("Worker source error code:",code)
+              else:
+                  print("Worker source error code: unavailable")
+          except Exception:
+              print("Worker source error code: non_json_response")
+          PY
             exit 1
           fi
           unset source_ticket oidc_token

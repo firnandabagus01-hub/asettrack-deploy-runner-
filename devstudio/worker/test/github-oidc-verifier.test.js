@@ -194,3 +194,20 @@ test("accepts legacy GitHub environment subject only when immutable repository I
   assert.equal(rejected.ok, false);
   assert.equal(rejected.reason, "github_oidc_claims_rejected");
 });
+
+test("accepts GitHub subject serialization variants only with immutable identity and environment claims pinned", async () => {
+  for (const sub of [
+    "repo:firnandabagus01-hub/asettrack-deploy-runner-:environment:staging",
+    "repo:firnandabagus01-hub@352497178/asettrack-deploy-runner-@1488826638:environment:staging"
+  ]) {
+    const f = await fixture({ sub });
+    const result = await verifyGitHubActionsOidcToken({ token:f.token, expected, nowSeconds:now, fetchImpl:f.fetchImpl });
+    assert.equal(result.ok, true);
+  }
+  const wrongEnvironment = await fixture({ sub:"repo:anything:environment:production" });
+  const denied = await verifyGitHubActionsOidcToken({ token:wrongEnvironment.token, expected, nowSeconds:now, fetchImpl:wrongEnvironment.fetchImpl });
+  assert.equal(denied.reason, "github_oidc_claim_subject_environment");
+  const wrongRepo = await fixture({ repository_id:"999" });
+  const repoDenied = await verifyGitHubActionsOidcToken({ token:wrongRepo.token, expected, nowSeconds:now, fetchImpl:wrongRepo.fetchImpl });
+  assert.equal(repoDenied.reason, "github_oidc_claim_repository_id");
+});

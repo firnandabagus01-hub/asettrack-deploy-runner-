@@ -858,8 +858,17 @@ function renderWorkspaceData(){
   }
   const generatorPanel=workspacePanel("generator","Generator template aman","Preview dokumen dibuat di browser dari template tetap. Tidak ada file source yang ditulis.");
   appendRows(generatorPanel,[{title:"Registry",detail:"3 template statis versi 1: README, rencana perubahan, acceptance checklist."},{title:"Validasi",detail:"Input dibatasi panjang; template dan nama file tidak dapat diubah pengguna."},{title:"Eksekusi",detail:"Preview saja; tanpa shell, upload, commit, atau overwrite."}],"");
-  const stagingPanel=workspacePanel("staging","Gerbang Staging","Status berikut adalah batas operasional, bukan klaim staging sudah berjalan.");
-  appendRows(stagingPanel,[{title:"Website",detail:"Manual/default-off; menunggu private artifact vault, OIDC, dan synthetic acceptance."},{title:"Android Group",detail:"Offline-only; menunggu dependency capsule dan digest-pinned sandbox image."},{title:"Production",detail:"Terkunci dan tidak dipanggil oleh staging."}],"");
+  const stagingPanel=workspacePanel("staging","Gerbang Staging","Status dihitung dari job dan receipt yang tercatat di D1. Staging tidak memublikasikan perubahan ke produksi.");
+  const scopedJobs=filterRows(allJobs);
+  const latestWebsiteJob=scopedJobs.filter(job=>job.target==="website").sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")))[0];
+  const websiteStageDetail=latestWebsiteJob
+    ? "Job "+latestWebsiteJob.job_id+" · "+latestWebsiteJob.status+" · "+latestWebsiteJob.environment+" · "+dateLabel(latestWebsiteJob.created_at)+(latestWebsiteJob.artifact_available===true?" · artifact B2 tersedia · SHA-256 "+latestWebsiteJob.artifact_sha256:" · artifact belum dinyatakan tersedia.")
+    : "Belum ada job Website Staging pada filter proyek ini. Runner B2 memeriksa antrean otomatis setiap 5 menit.";
+  const latestAndroidJob=scopedJobs.filter(job=>job.target==="android-group").sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")))[0];
+  const androidStageDetail=latestAndroidJob
+    ? "Job "+latestAndroidJob.job_id+" · "+latestAndroidJob.status+" · "+latestAndroidJob.environment
+    : "Source attestation Android bukan bukti APK terbangun. Android APK staging tetap terkunci sampai dependency capsule, SDK/JDK sandbox, dan runner khusus tervalidasi.";
+  appendRows(stagingPanel,[{title:"Website · B2 queue otomatis",detail:websiteStageDetail},{title:"Android Group · APK staging",detail:androidStageDetail},{title:"Production",detail:"Terkunci. Tidak ada deploy Website atau APK produksi dari jalur staging."}],"");
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
   const backup=workspacePanel("backup","Backup, restore points, dan permintaan pemulihan","Tidak ada operasi upload atau restore yang dijalankan dari dashboard. B2 adalah source utama dan tetap hanya-baca; permintaan pemulihan hanya melalui persetujuan sampai restore runner terintegrasi.");
   addProjectControls(backup);
@@ -868,10 +877,11 @@ function renderWorkspaceData(){
     title:item.project_name+" · "+item.restore_request_id+" · "+item.status,
     detail:"Revision: "+item.revision_id+" · Manifest: "+item.manifest_sha256+" · Pemohon: "+item.requested_by+" · Reviewer: "+(item.reviewed_by||"Belum ada")
   }));
+  const registeredB2Revisions=filterRows(allRevisions).filter(revision=>revision.source_validated===true);
   appendRows(backup,[
-    {title:"Primary source · B2 VERIFIED",detail:"Bundle sanitized tersimpan di palapa-devstudio-vault/devstudio/source/ · 7.731.112 byte · SHA-256 4c597b6ecdc73199da1be7988e1df672cb25b7094291e429fbe9f08c73219e12 · Gradle 9.3.1 checksum pinned · B2 read-back/HMAC/ZIP PASS. Registrasi revisi menunggu deployment konfigurasi Worker."},
-    {title:"Independent backup · Dropbox STALE",detail:"/DevStudio-Backups/CURRENT-source-bundle.enc · 3,5 MB · belum hash-match dengan bundle B2 tersanitasi terbaru."},
-    {title:"Restore verification · LOCAL PASS",detail:"Restore test lokal sebelumnya lulus: Android 125 file dan Website 178 file. Source B2 tetap menjadi sumber utama; local folders hanya backup."},
+    {title:"Primary source · B2 VERIFIED",detail:"Bundle sanitized tersimpan di palapa-devstudio-vault/devstudio/source/ · 7.731.112 byte · SHA-256 4c597b6ecdc73199da1be7988e1df672cb25b7094291e429fbe9f08c73219e12 · Gradle 9.3.1 checksum pinned · B2 read-back/HMAC/ZIP PASS · "+registeredB2Revisions.length+" revisi B2 tervalidasi pada metadata proyek yang dimuat."},
+    {title:"Independent backup · Dropbox last-known STALE",detail:"Salinan terakhir yang tercatat: /DevStudio-Backups/CURRENT-source-bundle.enc · sekitar 3,5 MB · belum ada bukti hash-match dengan bundle B2 tersanitasi terbaru; jangan jadikan salinan ini sumber utama."},
+    {title:"Restore verification · historical local PASS",detail:"Uji restore historis lulus: Android 125 file dan Website 178 file. Ini bukan klaim bahwa restore otomatis dari dashboard sudah aktif; local folders hanya backup."},
     ...restoreRows
   ],"Belum ada permintaan restore. Revisi terverifikasi akan tampil sebagai restore point.");
 

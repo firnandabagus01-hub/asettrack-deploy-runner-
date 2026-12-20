@@ -588,6 +588,19 @@ test("Website staging artifact upload accepts combined B2 key without duplicate 
     runner_run_id:claims.runId,verified_source_sha256:"a".repeat(64),
     verified_manifest_sha256:manifestSha,expires_at:"2099-01-01T00:00:00.000Z"
   }):null});
+  // D1 may report a successful UPDATE without meta.changes; durable read-back is authoritative.
+  const originalPrepare=db.prepare.bind(db);
+  db.prepare=sql=>{
+    const statement=originalPrepare(sql);
+    const originalBind=statement.bind;
+    statement.bind=(...args)=>{
+      const bound=originalBind(...args);
+      if(sql.startsWith("UPDATE b2_revision_build_tickets SET consumed_at="))
+        return {...bound,run:async()=>({success:true})};
+      return bound;
+    };
+    return statement;
+  };
   const combinedEnv={...env,DB:db};
   delete combinedEnv.B2_ARTIFACT_READ_APPLICATION_KEY_ID;
   delete combinedEnv.B2_ARTIFACT_READ_APPLICATION_KEY;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static security checks for the manual-only B2-native source verification workflow."""
+"""Static security checks for B2 source verification and attested Android dependency preflight."""
 from pathlib import Path
 import re
 
@@ -26,7 +26,8 @@ required = {
     "checkout credentials disabled": "persist-credentials: false",
     "Android latest-source candidate endpoint": "/internal/b2-revision-runner/android-source-candidate",
     "exact Android revision status lookup": '"revision_id":os.environ["REVISION_ID"]',
-    "already-verified source is skipped": 'already_verified=true',
+    "already-verified Android source gets a separate read-only preflight ticket": "android-dependency-preflight-ticket",
+    "verified state is emitted": "already_verified=$already_verified",
     "manual Android verification status is checked before ticket": "Exact Android revision status lookup failed",
 
     "static Android dependency preflight": "inspect_android_dependency_inputs.py",

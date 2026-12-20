@@ -269,7 +269,7 @@ jobs:
           }
           with open("palapa-source-validation.json", "w") as f:
             json.dump(data, f, sort_keys=True)
-            f.write("\\n")
+            f.write("\n")
           PY
 
       - name: Upload immutable source validation manifest

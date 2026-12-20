@@ -9,8 +9,13 @@ text = path.read_text(encoding="utf-8")
 assert re.search(r"(?m)^on:\s*$", text), "workflow trigger block missing"
 trigger = text.split("permissions:", 1)[0]
 assert re.search(r"(?m)^  workflow_dispatch:\s*$", trigger), "manual dispatch missing"
-for forbidden in ("push:", "pull_request:", "schedule:", "release:", "workflow_run:"):
+for forbidden in ("pull_request:", "schedule:", "release:", "workflow_run:"):
     assert forbidden not in trigger, f"automatic trigger forbidden: {forbidden}"
+assert "push:" in trigger, "scoped main push trigger missing"
+push_block=trigger.split("push:",1)[1].split("workflow_dispatch:",1)[0]
+assert "branches: [main]" in push_block, "push trigger must be limited to main"
+push_paths=[line.strip()[2:].strip().strip('"').strip("'") for line in push_block.splitlines() if line.strip().startswith("- ")]
+assert push_paths == [".github/workflows/devstudio-b2-source-verification.yml"], "push path scope must be exact"
 
 required = {
     "ephemeral hosted runner": "runs-on: ubuntu-24.04",
@@ -19,6 +24,9 @@ required = {
     "OIDC permission": "id-token: write",
     "pinned checkout": re.compile(r"uses: actions/checkout@[0-9a-f]{40}"),
     "checkout credentials disabled": "persist-credentials: false",
+    "Android latest-source candidate endpoint": "/internal/b2-revision-runner/android-source-candidate",
+    "static Android dependency preflight": "inspect_android_dependency_inputs.py",
+    "push candidate resolution": 'if [[ "$GITHUB_EVENT_NAME" == "push" ]]',
     "B2 ticket endpoint": "/internal/b2-revision-runner/tickets",
     "B2 source endpoint": "/internal/b2-revision-runner/source-bundle",
     "B2 report endpoint": "/internal/b2-revision-runner/verification-report",
@@ -49,7 +57,8 @@ assert text.index("/internal/b2-revision-runner/source-bundle") < text.index("ve
 assert text.index("verify_source_bundle.py") < text.index("/internal/b2-revision-runner/verification-report")
 assert text.index("/internal/b2-revision-runner/verification-report") < text.index('rm -rf "$work"')
 
-print("PASS: B2 source verification is manual-only, OIDC-bound, and staging-scoped")
+print("PASS: B2 source verification supports manual dispatch and narrowly scoped Android source preflight on main")
+print("PASS: Android source lookup and dependency inspection are OIDC-bound and static")
 print("PASS: immutable source is verified offline without executing project code")
 print("PASS: one-time ticket/report path and unconditional ephemeral cleanup are enforced")
 print("DEVSTUDIO_B2_SOURCE_VERIFICATION_WORKFLOW_ACCEPTANCE=PASS")

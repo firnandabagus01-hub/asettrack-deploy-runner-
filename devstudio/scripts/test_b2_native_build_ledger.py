@@ -122,6 +122,8 @@ db.execute(
     "INSERT INTO jobs(job_id,project_id,revision_id,environment_id,target,status,requested_by) "
     "VALUES('job-website-stale','project-website','revision-website','staging-website','website','queued','operator')"
 )
+# Seed an expired historical ticket directly; the normal admission guard correctly rejects new expired tickets.
+db.execute("DROP TRIGGER b2_revision_build_ticket_admission_guard")
 add_ticket(db, "ticket-stale", "build-download", run_id="100000000010", digest="f" * 64, job_id="job-website-stale", expires_at="2026-12-20T00:00:00.000Z", created_at=NOW)
 db.execute("UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id='ticket-stale'", ("2026-12-20T00:30:00.000Z",))
 db.execute("UPDATE jobs SET status='running',runner_run_id='100000000010' WHERE job_id='job-website-stale'")

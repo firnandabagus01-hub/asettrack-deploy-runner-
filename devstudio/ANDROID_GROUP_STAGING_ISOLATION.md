@@ -8,7 +8,7 @@ Status: **security design complete; executable Android staging remains blocked b
 - Reject debug/staging/alternate flavors, legacy application IDs, dynamic dependency versions, unpinned Gradle distributions, and missing dependency integrity metadata.
 - Produce an **unsigned staging APK only**. Signing and release publication are separate owner-approved processes.
 - Run only on public `ubuntu-24.04` GitHub-hosted runners. No self-hosted/private runner, paid runner, billing, or payment method.
-- Target source of truth is the private cloud vault after verified migration. Until then, preserve the PC source as a temporary migration/recovery copy. GitHub remains control-plane/automation only and must not become a public application-source store.
+- The private Backblaze B2 vault (`devstudio/source/`) is the accepted source of truth for this project. Local PC folders are independent backup/recovery copies only and must never be required for editing or building. GitHub remains control-plane/automation only and must not become a public application-source store.
 
 ## Required two-stage trust boundary
 

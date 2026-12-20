@@ -104,18 +104,19 @@ export async function createB2ArtifactVault({
   const apiBase = apiOrigin(storage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
   const downloadBase = apiOrigin(storage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
   const token = auth.authorizationToken;
-  if (typeof readerApplicationKeyId !== "string" || !readerApplicationKeyId ||
-      typeof readerApplicationKey !== "string" || !readerApplicationKey)
-    throw new Error("b2_artifact_reader_configuration_missing");
+  // Reuse one tightly prefix-scoped key when it already has write/list/read.
+  // A separate reader key remains supported for deployments that have one.
+  const effectiveReaderKeyId = readerApplicationKeyId || applicationKeyId;
+  const effectiveReaderKey = readerApplicationKey || applicationKey;
   const readerResponse = await fetchImpl(AUTH_URL, {
-    method: "GET", headers: { authorization: "Basic " + btoa(readerApplicationKeyId + ":" + readerApplicationKey), accept: "application/json" },
+    method: "GET", headers: { authorization: "Basic " + btoa(effectiveReaderKeyId + ":" + effectiveReaderKey), accept: "application/json" },
     signal: AbortSignal.timeout(timeoutMs)
   });
   const readerAuth = await readJson(readerResponse);
   const readerStorage = readerAuth?.apiInfo?.storageApi;
   const readerAllowed = readerStorage?.allowed;
   const readerCaps = readerAllowed?.capabilities;
-  const readerOptionalCaps = new Set(["listBuckets","readBuckets","readBucketLifecycleRules",
+  const readerOptionalCaps = new Set(["writeFiles","deleteFiles","listBuckets","readBuckets","readBucketLifecycleRules",
     "readBucketEncryption","readBucketNotifications","readBucketLogging","readBucketReplications","shareFiles"]);
   if (typeof readerAuth.authorizationToken !== "string" || !readerAuth.authorizationToken ||
       typeof readerStorage?.apiUrl !== "string" || typeof readerStorage?.downloadUrl !== "string" ||

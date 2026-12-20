@@ -95,7 +95,7 @@ test("rejects wrong audience, repository, owner, ref, workflow SHA, event, runne
     { runner_environment: "self-hosted" },
     { environment: "production" },
     { sub: "repo:attacker/other:environment:staging" },
-    { sub: "repo:firnandabagus01-hub/asettrack-deploy-runner-:environment:staging" }
+    { sub: "repo:attacker@352497178/asettrack-deploy-runner-@1488826638:environment:staging" }
   ];
   for (const claims of cases) {
     const f = await fixture(claims);
@@ -174,4 +174,23 @@ test("accepts scheduled polling only when the exact workflow explicitly allows s
   });
   assert.equal(denied.ok, false);
   assert.equal(denied.reason, "github_oidc_claims_rejected");
+});
+
+test("accepts legacy GitHub environment subject only when immutable repository ID claims match", async () => {
+  const legacy = await fixture({
+    sub: "repo:firnandabagus01-hub/asettrack-deploy-runner-:environment:staging"
+  });
+  const accepted = await verifyGitHubActionsOidcToken({
+    token: legacy.token, expected, nowSeconds: now, fetchImpl: legacy.fetchImpl
+  });
+  assert.equal(accepted.ok, true);
+  const forged = await fixture({
+    repository_id: "999",
+    sub: "repo:firnandabagus01-hub/asettrack-deploy-runner-:environment:staging"
+  });
+  const rejected = await verifyGitHubActionsOidcToken({
+    token: forged.token, expected, nowSeconds: now, fetchImpl: forged.fetchImpl
+  });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.reason, "github_oidc_claims_rejected");
 });

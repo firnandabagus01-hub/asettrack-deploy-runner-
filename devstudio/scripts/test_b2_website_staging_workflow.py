@@ -112,6 +112,13 @@ if "/internal/b2-revision-runner/artifact-receipt" not in receipt or "id-token: 
     raise SystemExit("FAIL: artifact receipt check must use the OIDC-protected Worker endpoint")
 if re.search(r"(?i)secrets\.",receipt):
     raise SystemExit("FAIL: artifact receipt check must not receive secrets")
+source_workflow=Path(".github/workflows/devstudio-b2-source-verification.yml").read_text(encoding="utf-8")
+if "push:" not in source_workflow or ".github/workflows/devstudio-b2-source-verification.yml" not in source_workflow:
+    raise SystemExit("FAIL: Android source preflight must be triggerable by a scoped main push")
+if "/internal/b2-revision-runner/android-source-candidate" not in source_workflow:
+    raise SystemExit("FAIL: Android source preflight must resolve the latest registered B2 revision")
+if "inspect_android_dependency_inputs.py" not in source_workflow:
+    raise SystemExit("FAIL: Android source preflight must include the static dependency inspector")
 worker=Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8")
 index_worker=Path("devstudio/worker/src/index.js").read_text(encoding="utf-8")
 if 'url.pathname === "/internal/b2-revision-runner/artifact-receipt"' not in index_worker:

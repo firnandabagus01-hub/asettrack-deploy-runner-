@@ -169,8 +169,8 @@ jobs:
       - name: Request one-time B2 revision ticket from DevStudio Worker
         shell: bash
         env:
-          REVISION_ID: ${{ inputs.revision_id }}
-          TARGET: ${{ inputs.target }}
+          REVISION_ID: ${{ steps.resolve_source.outputs.revision_id }}
+          TARGET: ${{ steps.resolve_source.outputs.target }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
@@ -211,8 +211,8 @@ jobs:
       - name: Download encrypted-B2-derived ZIP and verify source offline
         shell: bash
         env:
-          REVISION_ID: ${{ inputs.revision_id }}
-          TARGET: ${{ inputs.target }}
+          REVISION_ID: ${{ steps.resolve_source.outputs.revision_id }}
+          TARGET: ${{ steps.resolve_source.outputs.target }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"

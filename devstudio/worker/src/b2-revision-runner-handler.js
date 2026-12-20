@@ -212,7 +212,9 @@ export async function handleB2RevisionRunnerRequest({
   if (url.pathname === BUILD_ARTIFACT_PATH &&
       (env.B2_ARTIFACT_UPLOAD_ENABLED !== "true" ||
        typeof env.B2_ARTIFACT_APPLICATION_KEY_ID !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY_ID ||
-       typeof env.B2_ARTIFACT_APPLICATION_KEY !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY))
+       typeof env.B2_ARTIFACT_APPLICATION_KEY !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY ||
+       typeof env.B2_ARTIFACT_READ_APPLICATION_KEY_ID !== "string" || !env.B2_ARTIFACT_READ_APPLICATION_KEY_ID ||
+       typeof env.B2_ARTIFACT_READ_APPLICATION_KEY !== "string" || !env.B2_ARTIFACT_READ_APPLICATION_KEY))
     return unavailable();
 
   if (url.pathname === NEXT_JOB_PATH) {

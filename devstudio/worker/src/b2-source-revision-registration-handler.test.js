@@ -103,3 +103,32 @@ test("keeps registration closed unless its dedicated flag is enabled, independen
   assert.equal(response.status, 503);
   assert.equal(sourceRead, false);
 });
+
+
+test("rejects partial versioned B2 source identity before reading or registering", async () => {
+  const { env } = makeEnv();
+  env.B2_SOURCE_BUNDLE_OBJECT_NAME = "devstudio/source/CURRENT-source-bundle-v2.enc";
+  let sourceRead = false;
+  const response = await handleB2SourceRevisionRegistration({
+    request: request(), env, session,
+    inspectorFactory: async () => { sourceRead = true; throw new Error("must_not_read"); }
+  });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "source_revision_container_configuration_rejected");
+  assert.equal(sourceRead, false);
+});
+
+test("rejects unsafe or malformed versioned B2 source identity before reading", async () => {
+  const { env } = makeEnv();
+  env.B2_SOURCE_BUNDLE_OBJECT_NAME = "devstudio/source/../outside.enc";
+  env.B2_SOURCE_BUNDLE_SHA256 = "a".repeat(64);
+  env.B2_SOURCE_BUNDLE_BYTES = "1234";
+  let sourceRead = false;
+  const response = await handleB2SourceRevisionRegistration({
+    request: request(), env, session,
+    inspectorFactory: async () => { sourceRead = true; throw new Error("must_not_read"); }
+  });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "source_revision_container_configuration_rejected");
+  assert.equal(sourceRead, false);
+});

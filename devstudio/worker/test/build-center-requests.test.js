@@ -272,7 +272,7 @@ test("Build Center does not queue B2-native jobs until runner and artifact gates
     }};}}},
     async batch(){batchCalled=true;return [];}
   };
-  const response=await worker.fetch(request(body,{cookie:await cookie()}),enabled(DB));
+  const response=await worker.fetch(request(body,{cookie:await cookie()},"asettrack-website"),enabled(DB));
   assert.equal(response.status,503);
   assert.equal(batchCalled,false);
 });

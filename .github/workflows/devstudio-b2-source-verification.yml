@@ -205,6 +205,36 @@ jobs:
           expected_source="$(awk 'BEGIN{IGNORECASE=1} /^x-source-sha256:/{gsub("\\r",""); print $2}' "$work/source.headers" | tail -n1)"
           expected_manifest="$(awk 'BEGIN{IGNORECASE=1} /^x-manifest-sha256:/{gsub("\\r",""); print $2}' "$work/source.headers" | tail -n1)"
           [[ "$source_sha" == "$expected_source" && "$manifest_sha" == "$expected_manifest" ]] || { echo "::error::Downloaded B2 source digest mismatch."; exit 1; }
+          if [[ "${{ inputs.target }}" == "android-group" ]]; then
+            set +e
+            python3 devstudio/scripts/inspect_android_dependency_inputs.py --archive "$work/source.zip" > "$work/android-dependency-preflight.json"
+            preflight_status=$?
+            set -e
+            python3 - "$work/android-dependency-preflight.json" "$GITHUB_STEP_SUMMARY" "$preflight_status" <<'PY'
+          import json,pathlib,sys
+          report=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          summary=pathlib.Path(sys.argv[2])
+          status=int(sys.argv[3])
+          lines=["## Android offline dependency input preflight","",
+                 "Source archive SHA-256: "+str(report.get("source_archive_sha256","unavailable")),
+                 "Preflight status: "+str(report.get("status","rejected")),
+                 "Project code executed: **No**",""]
+          missing=report.get("missing_requirements",[])
+          if missing:
+              lines += ["Missing prerequisites:"]+["- "+str(item) for item in missing]
+          elif status == 0:
+              lines += ["Static inputs are present. Dependency capsule generation and independent sandbox verification are still required."]
+          else:
+              lines += ["Archive inspection rejected: "+str(report.get("reason","unknown"))]
+          with summary.open("a",encoding="utf-8") as f: f.write("\\n".join(lines)+"\\n")
+          print(json.dumps({"status":report.get("status"),"missing_requirements":missing,
+                            "executed_project_code":False},sort_keys=True))
+          PY
+            if [[ "$preflight_status" == "1" ]]; then
+              echo "::error::Android source dependency preflight rejected the archive structure."
+              exit 1
+            fi
+          fi
           # Report the exact Gradle wrapper URL and official checksum; never alter source.
           python3 - "$work/source.zip" "$work/gradle-distribution-url" <<'PY'
           import pathlib, re, sys, zipfile

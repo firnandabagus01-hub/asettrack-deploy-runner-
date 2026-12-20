@@ -12,7 +12,6 @@ const claims = {
 };
 const env = {
   B2_REVISION_RUNNER_ENABLED: "true",
-  B2_WEBSITE_STAGING_RUNNER_ENABLED: "true",
   B2_ARTIFACT_UPLOAD_ENABLED: "true",
   B2_ARTIFACT_APPLICATION_KEY_ID: "artifact-key-id",
   B2_ARTIFACT_APPLICATION_KEY: "artifact-key-secret",

@@ -15,6 +15,10 @@ on:
         description: Queued staging job ID from DevStudio Build Center (optional for queue polling)
         required: false
         type: string
+      reconcile_run_id:
+        description: Previous failed run ID to reconcile an orphaned admission (optional)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -132,6 +136,34 @@ jobs:
           chmod 0600 "$work/revision-id" "$work/job-id"
           echo "B2 revision and staging job identifiers accepted; immutable source remains in B2."
 
+      - name: Reconcile prior orphaned admission when explicitly requested
+        if: ${{ inputs.reconcile_run_id != '' }}
+        shell: bash
+        env:
+          REVISION_ID: ${{ needs.resolve.outputs.revision_id }}
+          JOB_ID: ${{ needs.resolve.outputs.job_id }}
+          PREVIOUS_RUN_ID: ${{ inputs.reconcile_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$PREVIOUS_RUN_ID" =~ ^[0-9]{8,20}$ ]] || { echo "::error::Invalid prior workflow run ID."; exit 2; }
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
+          oidc_response="$(curl --fail --silent --show-error --max-time 20 -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+          oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          unset oidc_response
+          body="$(JOB_ID="$JOB_ID" REVISION_ID="$REVISION_ID" PREVIOUS_RUN_ID="$PREVIOUS_RUN_ID" python3 -c 'import json,os; print(json.dumps({"job_id":os.environ["JOB_ID"],"revision_id":os.environ["REVISION_ID"],"previous_run_id":os.environ["PREVIOUS_RUN_ID"],"target":"website"},separators=(",",":")))')"
+          status="$(curl --silent --show-error --max-time 30 --output "$RUNNER_TEMP/reconcile-response.json" --write-out '%{http_code}' -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/reconcile-stale-build")"
+          unset body oidc_token
+          if [[ "$status" != "200" ]]; then
+            echo "::error::Stale job reconciliation rejected (HTTP $status)."
+            python3 - "$RUNNER_TEMP/reconcile-response.json" <<'PY'
+          import json,pathlib,sys
+          try: print("Worker error code:",str(json.loads(pathlib.Path(sys.argv[1]).read_text()).get("error") or "unspecified")[:120])
+          except Exception: print("Worker error code: non_json_response")
+          PY
+            exit 1
+          fi
+          echo "Exact orphaned admission reconciled; same staging job is queued for immediate retry."
+      
       - name: Atomically admit the verified B2 Website revision and obtain one-time source ticket
         shell: bash
         env:

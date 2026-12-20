@@ -727,7 +727,7 @@ test("scheduled B2 Website runner returns no content when no eligible job is que
 });
 
 
-test("scheduled B2 Website runner discovers only an expired unconsumed orphan admission", async () => {
+test("scheduled B2 Website runner discovers an orphan admission after its exact ticket expires", async () => {
   const jobId="f7e69d05-a365-4f27-a12e-d59d3150bba5";
   const revisionId="b2-4c597b6ecdc7-website";
   const previousRunId="50619817659";
@@ -753,7 +753,6 @@ test("scheduled B2 Website runner discovers only an expired unconsumed orphan ad
   assert.equal(sql.length,2);
   assert.match(sql[1],/t\.ticket_kind='build-download'/);
   assert.match(sql[1],/t\.run_id=j\.runner_run_id/);
-  assert.match(sql[1],/t\.expires_at <= strftime/);
   assert.match(sql[1],/t\.expires_at <= strftime/);
   assert.match(sql[1],/NOT EXISTS \(SELECT 1 FROM b2_build_artifacts/);
   assert.match(sql[1],/j\.status='running'/);

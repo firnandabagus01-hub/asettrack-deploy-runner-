@@ -1,6 +1,7 @@
 name: DevStudio B2-native Website Staging Build
 
 # A workflow-file update on main immediately polls the authenticated staging queue.
+# Failed runs are reconciled only through their matching D1 failure audit.
 run-name: DevStudio B2 website staging - ${{ inputs.job_id || 'queue-poll' }}
 
 on:

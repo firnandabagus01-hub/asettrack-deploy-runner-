@@ -12,6 +12,7 @@ import { handleProjectArtifactDownload } from "./project-artifact-download-handl
 import { readBoundedText } from "./bounded-request-body.js";
 import { handleD1ReadonlyAudit } from "./d1-readonly-audit.js";
 import { createB2PrivateSourceVault } from "./b2-private-source-vault.js";
+import { handleArtifactVaultProbe } from "./artifact-vault-probe-handler.js";
 import { handleSourceVaultInspection } from "./source-vault-inspection-handler.js";
 import { handleDvb2SourceBundleValidation } from "./dvb2-source-validation-handler.js";
 import { handleB2SourceTree } from "./b2-source-tree-handler.js";
@@ -77,6 +78,7 @@ function requiredCapability(pathname, method) {
   if (pathname === "/api/v1/admin/source-vault/register-revisions") return "revisions.manage";
   if (pathname === "/api/v1/admin/d1-readonly-audit") return "activity.read";
   if (pathname === "/api/v1/security/status") return "security.read";
+  if (pathname === "/api/v1/admin/artifact-vault/probe") return "security.read";
   if (pathname === "/api/v1/team/accounts" && method === "GET") return "team.read";
   if (pathname === "/api/v1/team/invites" && method === "POST") return "team.invite";
   if (pathname.startsWith("/api/v1/team/accounts/") && method === "PATCH") return "team.manage";
@@ -1054,6 +1056,10 @@ export default {
     }
     if (url.pathname === "/api/v1/admin/d1-readonly-audit")
       return handleD1ReadonlyAudit({ request, env, session });
+    if (url.pathname === "/api/v1/admin/artifact-vault/probe") {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+      return handleArtifactVaultProbe({ request, env, session });
+    }
     if (url.pathname === "/api/v1/security/status") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
       return getSecurityPosture(request, session, env);

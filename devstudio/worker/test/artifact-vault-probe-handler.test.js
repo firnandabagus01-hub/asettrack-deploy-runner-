@@ -34,7 +34,7 @@ test("probes writer and reader independently with exact artifact prefix and capa
     upload_activation: "locked", website_build: "not_started", android_build: "not_started"
   });
   assert.equal(calls.length, 2);
-  assert.deepEqual(calls[0].requiredCapabilities, ["listFiles", "readFiles", "writeFiles"]);
+  assert.deepEqual(calls[0].requiredCapabilities, ["writeFiles"]);
   assert.deepEqual(calls[1].requiredCapabilities, ["listFiles", "readFiles"]);
   assert.ok(calls.every(call => call.requiredNamePrefix === "devstudio/artifacts/"));
 });

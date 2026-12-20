@@ -864,7 +864,7 @@ test("build ticket admission trusts durable D1 read-back, not batch changes meta
 });
 
 
-test("Website staging reconciles only an orphaned unconsumed admission from the exact prior run", async () => {
+test("Website staging reconciles only an orphaned expired admission from the exact prior run", async () => {
   const jobId="f7e69d05-a365-4f27-a12e-d59d3150bba5";
   const revisionId="b2-4c597b6ecdc7-website";
   const previousRunId="50619817659";
@@ -889,7 +889,7 @@ test("Website staging reconciles only an orphaned unconsumed admission from the 
     env:{...env,DB:db},verifyOidc
   });
   assert.equal(response.status,200);
-  assert.equal(batchCount,3);
+  assert.equal(batchCount,2);
   assert.equal(readback,true);
   assert.deepEqual(await response.json(),{status:"reconciled",job_id:jobId,revision_id:revisionId,target:"website"});
 });
@@ -924,7 +924,7 @@ test("Website staging reconciliation can requeue a failed job only with its fail
   assert.ok(lookupSql.includes("j.status IN ('running','failed')"));
   assert.ok(lookupSql.includes("build.b2_revision_job.failed"));
   assert.ok(lookupSql.includes("NOT EXISTS (SELECT 1 FROM b2_build_artifacts"));
-  assert.equal(batchCount,3);
+  assert.equal(batchCount,2);
   assert.equal(readback,true);
   assert.deepEqual(await response.json(),{status:"reconciled",job_id:jobId,revision_id:revisionId,target:"website"});
 });

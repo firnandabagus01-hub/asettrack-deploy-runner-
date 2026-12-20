@@ -268,7 +268,7 @@ jobs:
           if ! python3 devstudio/scripts/verify_source_bundle.py \
             --archive "$work/source.zip" --manifest "$work/manifest.json" \
             --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" \
-            --workspace "$work/source" --report "$work/report.json" \\
+            --workspace "$work/source" --report "$work/report.json" \
             --gradle-distribution-sha256 "$gradle_checksum" > "$work/verifier-output.json"; then
             echo "::error::Offline source verifier rejected the B2 bundle."
             python3 - "$work/verifier-output.json" <<'PY'

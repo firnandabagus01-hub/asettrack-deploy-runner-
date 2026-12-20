@@ -25,7 +25,7 @@ const env = {
   API_RATE_LIMITER: { limit: async () => ({ success: true }) }
 };
 
-test("OIDC rejection logs only a safe reason code and keeps generic 401 response", async () => {
+test("OIDC rejection exposes only a safe diagnostic code and keeps 401 response", async () => {
   const logs = [];
   const originalWarn = console.warn;
   console.warn = (...args) => logs.push(args.join(" "));
@@ -44,7 +44,7 @@ test("OIDC rejection logs only a safe reason code and keeps generic 401 response
       verifyOidc: async () => ({ ok: false, reason: "github_oidc_claims_rejected" })
     });
     assert.equal(response.status, 401);
-    assert.deepEqual(await response.json(), { error: "unauthorized" });
+    assert.deepEqual(await response.json(), { error: "unauthorized", diagnostic_code: "github_oidc_claims_rejected" });
     assert.equal(logs.length, 1);
     assert.match(logs[0], /github_oidc_claims_rejected/);
     assert.equal(logs.join("\n").includes(token), false);

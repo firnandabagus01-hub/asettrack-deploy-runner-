@@ -108,7 +108,7 @@ def inspect(path, external_gradle_distribution_sha256=None):
                 })
             except (UnicodeError,tomllib.TOMLDecodeError):
                 version_catalog_aliases.append("INVALID:"+name)
-        library_alias_references=sorted(set(re.findall(r"libs\\.([A-Za-z0-9_.-]+)",combined)))
+        library_alias_references=sorted(set(re.findall(r"libs\.([A-Za-z0-9_.-]+)",combined)))
         missing=[]
         if not distribution_sha: missing.append("gradle_distribution_sha256")
         if not lock_paths: missing.append("dependency_lockfiles")

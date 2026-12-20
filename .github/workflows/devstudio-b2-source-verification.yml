@@ -397,8 +397,7 @@ jobs:
           else:
               lines += ["Archive inspection rejected: "+str(report.get("reason","unknown"))]
           with summary.open("a",encoding="utf-8") as f: f.write("\\n".join(lines)+"\\n")
-          print(json.dumps({"status":report.get("status"),"missing_requirements":missing,
-                            "executed_project_code":False},sort_keys=True))
+          print(json.dumps(report,sort_keys=True))
           PY
             if [[ "$preflight_status" == "1" ]]; then
               echo "::error::Android source dependency preflight rejected the archive structure."

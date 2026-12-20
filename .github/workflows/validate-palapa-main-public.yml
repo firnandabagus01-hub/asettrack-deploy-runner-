@@ -18,7 +18,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  resolve-source:
+    name: Pin one exact monorepo source commit for every validation job
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Resolve and record current canonical monorepo main
+        id: source
+        uses: actions/checkout@v5
+        with:
+          repository: firnandabagus01-hub/Palapa-Production-Work
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
+          token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+      - name: Export immutable source SHA
+        working-directory: source
+        run: |
+          set -euo pipefail
+          SHA="$(git rev-parse HEAD)"
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "All validation jobs are pinned to monorepo source $SHA"
+
   website-worker:
+    needs: [resolve-source]
     name: website-worker-emulator-and-browser-tests
     runs-on: ubuntu-24.04
     outputs:
@@ -29,7 +55,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: main
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
@@ -92,6 +118,7 @@ jobs:
 
   android-release:
     name: android-release-compile-unit-tests-and-lint
+    needs: [resolve-source]
     runs-on: ubuntu-24.04
     outputs:
       source_sha: ${{ steps.record-source.outputs.sha }}
@@ -104,7 +131,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: main
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
@@ -133,6 +160,7 @@ jobs:
 
   workflow-lint:
     name: Validate production and runner workflow syntax
+    needs: [resolve-source]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -142,7 +170,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: main
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source
@@ -181,7 +209,7 @@ jobs:
 
   verify-exact-source:
     name: Verify exact current monorepo source
-    needs: [website-worker, android-release, workflow-lint]
+    needs: [resolve-source, website-worker, android-release, workflow-lint]
     if: ${{ success() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -190,7 +218,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: firnandabagus01-hub/Palapa-Production-Work
-          ref: main
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
           token: ${{ secrets.PALAPA_MONOREPO_READ_TOKEN }}
           persist-credentials: false
           path: source

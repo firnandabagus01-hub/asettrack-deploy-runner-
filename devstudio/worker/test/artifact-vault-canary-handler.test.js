@@ -4,7 +4,7 @@ import { handleArtifactVaultCanary } from "../src/artifact-vault-canary-handler.
 
 const baseEnv = {
   DEVSTUDIO_OWNER_EMAIL: "owner@example.com",
-  B2_ARTIFACT_CANARY_ENABLED: "true",
+  B2_ARTIFACT_UPLOAD_ENABLED: "true",
   B2_ARTIFACT_APPLICATION_KEY_ID: "key-id",
   B2_ARTIFACT_APPLICATION_KEY: "key-secret",
   B2_ARTIFACT_EXPECTED_BUCKET_ID: "14e9650daea37a5dad2a021d",
@@ -50,7 +50,7 @@ test("canary denies non-owner, missing activation, and failed read-back", async 
     session: { uid: "other", email: "other@example.com", role: "admin" } });
   assert.equal(denied.status, 403);
   const disabled = await handleArtifactVaultCanary({ request: request(),
-    env: { ...baseEnv, B2_ARTIFACT_CANARY_ENABLED: "false" }, session: owner });
+    env: { ...baseEnv, B2_ARTIFACT_UPLOAD_ENABLED: "false" }, session: owner });
   assert.equal(disabled.status, 503);
   const mismatch = await handleArtifactVaultCanary({ request: request(), env: baseEnv, session: owner,
     vaultFactory: async () => ({ putImmutable: async input => ({

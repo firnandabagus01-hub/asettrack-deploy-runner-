@@ -17,7 +17,10 @@ function safeCapabilityNames(value) {
 
 function safeDiagnostic(error) {
   const code = typeof error?.message === "string" ? error.message : "";
-  if (code === "b2_private_source_vault_configuration_invalid") return "worker_configuration_rejected";
+  if (code === "b2_private_source_vault_configuration_invalid" ||
+      code === "b2_artifact_configuration_invalid") return "worker_configuration_rejected";
+  if (code === "b2_artifact_key_scope_or_capabilities_rejected" ||
+      code === "b2_artifact_reader_scope_or_capabilities_rejected") return "b2_key_scope_or_capabilities_rejected";
   if (code === "b2_source_key_bucket_scope_mismatch") return "b2_key_bucket_scope_mismatch";
   if (code === "b2_source_key_capabilities_mismatch") return "b2_key_capabilities_mismatch";
   if (code === "b2_source_key_required_capability_missing") return "required_capability_missing";

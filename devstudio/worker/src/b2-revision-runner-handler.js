@@ -551,7 +551,24 @@ export async function handleB2RevisionRunnerRequest({
         "WHERE v.project_id=s.project_id AND v.revision_id=s.revision_id) "+
         "ORDER BY r.created_at DESC,s.registered_at DESC LIMIT 1"
       ).bind().first();
-      if (!row) return reject("unverified_android_source_revision_not_found",404);
+      if (!row) {
+        const latest=await env.DB.prepare(
+          "SELECT s.revision_id,s.validation_level,"+
+          "CASE WHEN EXISTS (SELECT 1 FROM revision_verifications v "+
+          "WHERE v.project_id=s.project_id AND v.revision_id=s.revision_id) THEN 1 ELSE 0 END AS verified "+
+          "FROM source_vault_registrations s "+
+          "INNER JOIN revisions r ON r.project_id=s.project_id AND r.revision_id=s.revision_id "+
+          "INNER JOIN projects p ON p.project_id=s.project_id "+
+          "WHERE p.slug='asettrack-android' AND p.status='active' "+
+          "ORDER BY r.created_at DESC,s.registered_at DESC LIMIT 1"
+        ).bind().first();
+        if (!latest) return reject("android_source_registration_missing",404);
+        if (Number(latest.verified)===1)
+          return reject("android_source_revision_already_verified",409);
+        if (latest.validation_level!=="archive_safety_required_paths")
+          return reject("android_source_registration_not_eligible",409);
+        return reject("android_source_registration_integrity_mismatch",409);
+      }
       return json(200,{target:"android-group",revision_id:row.revision_id,
         source_sha256:row.source_sha256,manifest_sha256:row.manifest_sha256,
         archive_bytes:Number(row.archive_bytes),registered_at:row.registered_at});

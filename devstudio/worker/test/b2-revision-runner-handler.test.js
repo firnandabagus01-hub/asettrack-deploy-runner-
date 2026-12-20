@@ -98,7 +98,7 @@ test("Android source candidate resolves only the latest registered unverified re
     source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
     archive_bytes:987654,registered_at:"2026-12-20T15:00:00.000Z"
   });
-  assert.deepEqual(expectedEvents,["workflow_dispatch","push"]);
+  assert.deepEqual(expectedEvents,["workflow_dispatch","push","workflow_run"]);
 });
 
 test("Android source candidate reports whether registration is missing or already verified", async () => {

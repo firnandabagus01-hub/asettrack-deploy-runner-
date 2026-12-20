@@ -124,6 +124,7 @@ export async function createB2ArtifactVault({
     throw new Error("b2_artifact_reader_scope_or_capabilities_rejected");
   const readerApiBase = apiOrigin(readerStorage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
   const readerDownloadBase = apiOrigin(readerStorage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
+  const readerToken = readerAuth.authorizationToken;
 
   async function apiJson(endpoint, body, readOnly = false) {
     const response = await fetchImpl((readOnly ? readerApiBase : apiBase) + "/b2api/v4/" + endpoint, {

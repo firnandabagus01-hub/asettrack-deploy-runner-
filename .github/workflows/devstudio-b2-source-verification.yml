@@ -225,7 +225,7 @@ jobs:
           PY
           gradle_url="$(cat "$work/gradle-distribution-url")"
           checksum_url="${gradle_url}.sha256"
-          checksum_status="$(curl --silent --show-error --max-time 20 --output "$work/gradle-checksum.txt" --write-out '%{http_code}' "$checksum_url" || true)"
+          checksum_status="$(curl --location --max-redirs 5 --proto '=https' --proto-redir '=https' --silent --show-error --max-time 30 --output "$work/gradle-checksum.txt" --write-out '%{http_code}' "$checksum_url" || true)"
           if [[ "$checksum_status" == "200" ]] && grep -Eq '^[a-fA-F0-9]{64}$' "$work/gradle-checksum.txt"; then
             echo "Official Gradle distribution SHA-256:"
             cat "$work/gradle-checksum.txt"

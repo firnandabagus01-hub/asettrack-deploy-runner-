@@ -825,6 +825,38 @@ test("scheduled B2 Website runner polls only a verified queued staging job", asy
   assert.match(querySql,/revision_verifications/);
 });
 
+test("scheduled B2 Website runner returns an audited failed job for atomic reconciliation", async () => {
+  const jobId="f7e69d05-a365-4f27-a12e-d59d3150bba5";
+  const revisionId="b2-4c597b6ecdc7-website";
+  const previousRunId="50641860530";
+  const sql=[];
+  const db=dbWith({first:async query=>{
+    sql.push(query);
+    if(sql.length<3) return null;
+    return {job_id:jobId,revision_id:revisionId,target:"website",previous_run_id:previousRunId};
+  }});
+  const scheduleVerifier=async({token})=>({
+    ok:token===OIDC_TOKEN,value:{...claims,eventName:"schedule"}
+  });
+  const response=await handleB2RevisionRunnerRequest({
+    request:new Request("https://devstudio.invalid/internal/b2-revision-runner/next-job",{
+      method:"GET",headers:{authorization:"Bearer "+OIDC_TOKEN,"cf-connecting-ip":"192.0.2.10"}
+    }),
+    env:{...env,DB:db},verifyOidc:scheduleVerifier
+  });
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{
+    job_id:jobId,revision_id:revisionId,target:"website",previous_run_id:previousRunId
+  });
+  assert.equal(sql.length,3);
+  assert.match(sql[2],/j\.status='failed'/);
+  assert.match(sql[2],/build\.b2_revision_job\.failed/);
+  assert.match(sql[2],/json_extract\(a\.details_json,'\$\.run_id'\)=j\.runner_run_id/);
+  assert.match(sql[2],/NOT EXISTS \(SELECT 1 FROM b2_build_artifacts/);
+  assert.match(sql[2],/revision_verifications/);
+  assert.match(sql[2],/e\.approval_required=1/);
+});
+
 test("scheduled B2 Website runner returns no content when no eligible job is queued", async () => {
   const db=dbWith({first:async()=>null});
   const response=await handleB2RevisionRunnerRequest({

@@ -277,9 +277,31 @@ export async function handleB2RevisionRunnerRequest({
         "AND NOT EXISTS (SELECT 1 FROM b2_build_artifacts a WHERE a.job_id=j.job_id) "+
         "ORDER BY j.created_at ASC,j.job_id ASC LIMIT 1"
       ).bind().first();
-      if (!orphan) return new Response(null,{status:204,headers:{"cache-control":"no-store"}});
-      return json(200,{job_id:orphan.job_id,revision_id:orphan.revision_id,
+      if (orphan) return json(200,{job_id:orphan.job_id,revision_id:orphan.revision_id,
         target:orphan.target,previous_run_id:orphan.previous_run_id});
+      // A failed runner is recoverable only when its exact failure audit exists.
+      // The scheduled runner will pass this stored run ID through the same
+      // atomic reconciliation endpoint used for explicit recovery.
+      const failed = await env.DB.prepare(
+        "SELECT j.job_id,j.revision_id,j.target,j.runner_run_id AS previous_run_id FROM jobs j "+
+        "INNER JOIN projects p ON p.project_id=j.project_id "+
+        "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
+        "INNER JOIN revisions r ON r.project_id=j.project_id AND r.revision_id=j.revision_id "+
+        "INNER JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
+        "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "WHERE p.slug='asettrack-website' AND p.status='active' AND j.target='website' "+
+        "AND j.status='failed' AND j.runner_run_id IS NOT NULL AND e.name='staging' "+
+        "AND e.approval_required=1 AND s.validation_level='archive_safety_required_paths' "+
+        "AND EXISTS (SELECT 1 FROM audit_events a WHERE a.resource_type='job' "+
+        "AND a.resource_id=j.job_id AND a.action='build.b2_revision_job.failed' "+
+        "AND json_extract(a.details_json,'$.run_id')=j.runner_run_id) "+
+        "AND NOT EXISTS (SELECT 1 FROM b2_build_artifacts a WHERE a.job_id=j.job_id) "+
+        "ORDER BY j.created_at ASC,j.job_id ASC LIMIT 1"
+      ).bind().first();
+      if (!failed) return new Response(null,{status:204,headers:{"cache-control":"no-store"}});
+      return json(200,{job_id:failed.job_id,revision_id:failed.revision_id,
+        target:failed.target,previous_run_id:failed.previous_run_id});
     } catch { return unavailable(); }
   }
 

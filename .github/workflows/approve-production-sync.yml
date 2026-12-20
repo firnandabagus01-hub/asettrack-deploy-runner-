@@ -56,7 +56,9 @@ jobs:
           gh run download "$VALIDATION_RUN_ID" --repo firnandabagus01-hub/asettrack-deploy-runner- --name palapa-source-validation --dir "$RUNNER_TEMP/palapa-source-validation"
           MANIFEST="$RUNNER_TEMP/palapa-source-validation/palapa-source-validation.json"
           test -s "$MANIFEST"
-          jq -e --arg sha "$SOURCE_SHA" --arg run "$VALIDATION_RUN_ID" \
+          RUNNER_SHA="$(printf '%s' "$RUN" | jq -r .head_sha)"
+          [[ "$RUNNER_SHA" =~ ^[0-9a-f]{40}$ ]]
+          jq -e --arg sha "$SOURCE_SHA" --arg run "$VALIDATION_RUN_ID" --arg runner_sha "$RUNNER_SHA" \
             '.schema == "palapa-source-validation/v1"
              and .verified == true
              and .source_sha == $sha
@@ -64,6 +66,8 @@ jobs:
              and .android_sha == $sha
              and .workflow_sha == $sha
              and .validation_run_id == $run
+             and .runner_repository == "firnandabagus01-hub/asettrack-deploy-runner-"
+             and .runner_commit == $runner_sha
              and .validation_workflow == "Validate Palapa main on public runner"
              and .validation_branch == "main"' "$MANIFEST" >/dev/null
 

@@ -125,12 +125,12 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
           mark_already_verified() {
-            printf 'already_verified=true\\n' >> "$GITHUB_OUTPUT"
+            printf 'already_verified=true\n' >> "$GITHUB_OUTPUT"
           }
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             oidc_token="$(cat "$work/oidc-token")"
-            status="$(curl --silent --show-error --max-time 30 --output "$work/candidate.json" --write-out '%{http_code}' \\
-              -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \\
+            status="$(curl --silent --show-error --max-time 30 --output "$work/candidate.json" --write-out '%{http_code}' \
+              -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
               --data '{"target":"android-group"}' "$WORKER_ORIGIN/internal/b2-revision-runner/android-source-candidate")"
             unset oidc_token
             if [[ "$status" == "409" ]] && python3 - "$work/candidate.json" <<'PY'
@@ -176,9 +176,9 @@ jobs:
             target="$INPUT_TARGET"
             if [[ "$target" == "android-group" ]]; then
               oidc_token="$(cat "$work/oidc-token")"
-              status="$(curl --silent --show-error --max-time 30 --output "$work/exact-status.json" --write-out '%{http_code}' \\
-                -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \\
-                --data "$(REVISION_ID="$revision_id" python3 -c 'import json,os; print(json.dumps({"target":"android-group","revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')" \\
+              status="$(curl --silent --show-error --max-time 30 --output "$work/exact-status.json" --write-out '%{http_code}' \
+                -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
+                --data "$(REVISION_ID="$revision_id" python3 -c 'import json,os; print(json.dumps({"target":"android-group","revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')" \
                 "$WORKER_ORIGIN/internal/b2-revision-runner/android-source-candidate")"
               unset oidc_token
               if [[ "$status" != "200" ]]; then
@@ -205,8 +205,8 @@ jobs:
           fi
           [[ "$revision_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::Resolved revision ID invalid."; exit 2; }
           [[ "$target" == "website" || "$target" == "android-group" ]] || { echo "::error::Resolved target invalid."; exit 2; }
-          printf '%s\\n' "$revision_id" > "$work/revision-id"
-          printf '%s\\n' "$target" > "$work/target"
+          printf '%s\n' "$revision_id" > "$work/revision-id"
+          printf '%s\n' "$target" > "$work/target"
           {
             echo "revision_id=$revision_id"
             echo "target=$target"

@@ -88,7 +88,7 @@ def pin_gradle_distribution_checksum(data):
  match=re.search(r"(?m)^distributionUrl=(.+)$",text)
  if not match:die("Gradle distributionUrl missing from Android source.")
  url=match.group(1).replace("\\:",":").strip()
- if not re.fullmatch(r"https://services\\.gradle\\.org/distributions/gradle-[0-9]+(?:\\.[0-9]+){1,2}-(?:bin|all)\\.zip",url):
+ if not re.fullmatch(r"https://services\.gradle\.org/distributions/gradle-[0-9]+(?:\.[0-9]+){1,2}-(?:bin|all)\.zip",url):
   die("Gradle distribution URL is not an approved official HTTPS URL.")
  request=urllib.request.Request(url+".sha256",headers={"User-Agent":"PALAPA-DevStudio-source-integrity/1.0"})
  try:
@@ -103,7 +103,7 @@ def pin_gradle_distribution_checksum(data):
  lines=[line for line in lines if not line.startswith("distributionSha256Sum=")]
  index=next(i for i,line in enumerate(lines) if line.startswith("distributionUrl="))
  lines.insert(index+1,"distributionSha256Sum="+checksum)
- updated=("\\n".join(lines)+"\\n").encode("utf-8")
+ updated=("\n".join(lines)+"\n").encode("utf-8")
  out=io.BytesIO()
  with zipfile.ZipFile(io.BytesIO(data)) as zin,zipfile.ZipFile(out,"w",allowZip64=True) as zout:
   for item in zin.infolist():

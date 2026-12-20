@@ -2,6 +2,12 @@ name: DevStudio B2 Android Source Repair
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm_source_repair:
+        description: 'Confirm creation of a new immutable B2 source object; original source remains untouched'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,7 +18,6 @@ concurrency:
 
 jobs:
   create-immutable-repaired-source:
-    if: vars.DEVSTUDIO_B2_SOURCE_REPAIR_ENABLED == 'true'
     runs-on: ubuntu-24.04
     environment: staging
     timeout-minutes: 20
@@ -21,6 +26,18 @@ jobs:
       B2_SOURCE_TRANSFER_APPLICATION_KEY: ${{ secrets.B2_SOURCE_TRANSFER_APPLICATION_KEY }}
       B2_SOURCE_BUNDLE_PASSPHRASE: ${{ secrets.B2_SOURCE_BUNDLE_PASSPHRASE }}
     steps:
+      - name: Require explicit per-run repair confirmation
+        shell: bash
+        env:
+          CONFIRM_SOURCE_REPAIR: ${{ inputs.confirm_source_repair }}
+        run: |
+          set -euo pipefail
+          if [[ "$CONFIRM_SOURCE_REPAIR" != "true" ]]; then
+            echo "::error::Repair not authorized. Re-run manually and set confirm_source_repair=true."
+            exit 2
+          fi
+          echo "Explicit repair confirmation received."
+
       - name: Checkout automation only
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

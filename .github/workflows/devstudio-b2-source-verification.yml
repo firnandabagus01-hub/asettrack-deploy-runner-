@@ -206,6 +206,83 @@ jobs:
           expected_source="$(awk 'BEGIN{IGNORECASE=1} /^x-source-sha256:/{gsub("\\r",""); print $2}' "$work/source.headers" | tail -n1)"
           expected_manifest="$(awk 'BEGIN{IGNORECASE=1} /^x-manifest-sha256:/{gsub("\\r",""); print $2}' "$work/source.headers" | tail -n1)"
           [[ "$source_sha" == "$expected_source" && "$manifest_sha" == "$expected_manifest" ]] || { echo "::error::Downloaded B2 source digest mismatch."; exit 1; }
+          # Report the exact Gradle wrapper URL and official checksum; never alter source.
+          python3 - "$work/source.zip" "$work/gradle-distribution-url" <<'PY'
+          import pathlib, re, sys, zipfile
+          archive=zipfile.ZipFile(sys.argv[1])
+          paths=("ANDROID/04_PRODUCTION_WORK/gradle/wrapper/gradle-wrapper.properties","gradle/wrapper/gradle-wrapper.properties")
+          names=set(archive.namelist())
+          path=next((item for item in paths if item in names),None)
+          if path is None: raise SystemExit("Gradle wrapper properties path not found.")
+          text=archive.read(path).decode("utf-8",errors="strict")
+          match=re.search(r"(?m)^distributionUrl=(.+)$",text)
+          if not match: raise SystemExit("Gradle distributionUrl missing.")
+          url=match.group(1).replace("\\:",":").strip()
+          pattern=r"https://services\.gradle\.org/distributions/gradle-[0-9]+(?:\.[0-9]+){1,2}-(?:bin|all)\.zip"
+          if not re.fullmatch(pattern,url): raise SystemExit("Gradle URL is not an approved official URL.")
+          pathlib.Path(sys.argv[2]).write_text(url+"\n",encoding="utf-8")
+          print("Registered Android source Gradle distribution URL:",url)
+          PY
+          gradle_url="$(cat "$work/gradle-distribution-url")"
+          checksum_url="${gradle_url}.sha256"
+          checksum_status="$(curl --silent --show-error --max-time 20 --output "$work/gradle-checksum.txt" --write-out '%{http_code}' "$checksum_url" || true)"
+          if [[ "$checksum_status" == "200" ]] && grep -Eq '^[a-fA-F0-9]{64}            --archive "$work/source.zip" --manifest "$work/manifest.json" \
+            --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" \
+            --workspace "$work/source" --report "$work/report.json" > "$work/verifier-output.json"; then
+            echo "::error::Offline source verifier rejected the B2 bundle."
+            python3 - "$work/verifier-output.json" <<'PY'
+          import json, pathlib, sys
+          try:
+              report=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              reason=report.get("reason", "verification_failed")
+          except Exception:
+              reason="verifier_diagnostic_unavailable"
+          print("Offline verifier rejection code:", str(reason)[:120])
+          PY
+            exit 1
+          fi
+          echo "Offline source verifier passed; project code was not executed."
+
+      - name: Submit the offline verification report and create immutable attestation
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
+          ticket_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ticket_id"])' "$work/tickets.json")"
+          report_sha="$(sha256sum "$work/report.json" | cut -d' ' -f1)"
+          report_b64="$(python3 - "$work/report.json" <<'PY'
+          import base64, pathlib, sys
+          print(base64.urlsafe_b64encode(pathlib.Path(sys.argv[1]).read_bytes()).rstrip(b"=").decode("ascii"))
+          PY
+          )"
+          report_body="$(TICKET_ID="$ticket_id" REPORT_SHA="$report_sha" REPORT_B64="$report_b64" python3 -c \
+            'import json,os; print(json.dumps({"ticket_id":os.environ["TICKET_ID"],"report_sha256":os.environ["REPORT_SHA"],"report_base64url":os.environ["REPORT_B64"]},separators=(",",":")))')"
+          unset report_b64 report_sha
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}"
+          oidc_response="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url")"
+          oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          unset oidc_response
+          echo "::add-mask::${oidc_token}"
+          curl --fail --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" \
+            --data "$report_body" "$WORKER_ORIGIN/internal/b2-revision-runner/verification-report"
+          unset oidc_token report_body ticket_id
+
+      - name: Delete all ephemeral source, tickets, and reports
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
+          rm -rf "$work"
+          echo "Ephemeral source and ticket workspace removed."
+ "$work/gradle-checksum.txt"; then
+            echo "Official Gradle distribution SHA-256:"
+            cat "$work/gradle-checksum.txt"
+          else
+            echo "Official Gradle checksum endpoint unavailable (HTTP $checksum_status); source remains unchanged."
+          fi
           install -d -m 0700 "$work/source"
           if ! python3 devstudio/scripts/verify_source_bundle.py \
             --archive "$work/source.zip" --manifest "$work/manifest.json" \

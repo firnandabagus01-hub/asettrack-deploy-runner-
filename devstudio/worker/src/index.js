@@ -623,9 +623,12 @@ async function createProjectJob(request, session, env, config, slug) {
         return json({ error: "b2_website_staging_project_required" }, 409);
       // Never queue a B2-native job unless the matching runner and private
       // artifact read-back path are explicitly enabled on the Worker.
-      if (env.B2_WEBSITE_STAGING_RUNNER_ENABLED!=="true" ||
+      if (env.B2_REVISION_RUNNER_ENABLED!=="true" ||
+          env.SOURCE_REVISION_ACCESS_TICKETS_READY!=="true" ||
+          env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED!=="true" ||
           env.B2_ARTIFACT_UPLOAD_ENABLED!=="true" ||
           !env.B2_ARTIFACT_APPLICATION_KEY_ID || !env.B2_ARTIFACT_APPLICATION_KEY ||
+          !env.B2_ARTIFACT_READ_APPLICATION_KEY_ID || !env.B2_ARTIFACT_READ_APPLICATION_KEY ||
           !env.B2_ARTIFACT_EXPECTED_BUCKET_ID || !env.B2_ARTIFACT_EXPECTED_BUCKET_NAME)
         return unavailable();
       const jobId=crypto.randomUUID();
@@ -783,8 +786,10 @@ async function getSecurityPosture(request, session, env) {
     const artifactDownloadConfigured = env.DEVSTUDIO_BUILD_CENTER_ENABLED === "true" &&
       artifactBucketConfigured && artifactReaderConfigured &&
       typeof env.API_RATE_LIMITER?.limit === "function";
-    const websiteRunnerConfigured = env.B2_WEBSITE_STAGING_RUNNER_ENABLED === "true" &&
-      artifactUploadConfigured;
+    const websiteRunnerConfigured = env.B2_REVISION_RUNNER_ENABLED === "true" &&
+      env.SOURCE_REVISION_ACCESS_TICKETS_READY === "true" &&
+      env.SOURCE_VAULT_DECRYPT_CHECK_ENABLED === "true" &&
+      artifactUploadConfigured && artifactReaderConfigured;
     // Never expose environment values, secret presence details, account IDs, object keys,
     // or provider diagnostics.
     return json({ checks: [

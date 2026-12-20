@@ -50,6 +50,8 @@ test("probe distinguishes safe B2 scope failures without leaking provider values
   const cases = [
     ["b2_source_key_bucket_scope_mismatch", "b2_key_bucket_scope_mismatch"],
     ["b2_source_key_capabilities_mismatch", "b2_key_capabilities_mismatch"],
+    ["b2_source_key_required_capability_missing", "required_capability_missing"],
+    ["b2_source_key_unexpected_capability_present", "unexpected_capability_present"],
     ["b2_source_key_prefix_mismatch", "b2_key_prefix_mismatch"],
     ["b2_source_key_scope_response_invalid", "b2_key_scope_response_invalid"]
   ];

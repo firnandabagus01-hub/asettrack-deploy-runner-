@@ -327,7 +327,8 @@ export async function handleB2RevisionRunnerRequest({
           else if (diagnostic.job_status === "failed" && Number(diagnostic.failure_audit) !== 1) diagnosticCode = "failure_audit_run_mismatch";
           else diagnosticCode = "reconciliation_guard_mismatch";
         }
-        return json(409,{error:"stale_website_staging_job_not_reconcilable",diagnostic_code:diagnosticCode});
+        const expectedRunId = diagnostic && /^[0-9]{8,20}$/.test(String(diagnostic.runner_run_id || "")) ? String(diagnostic.runner_run_id) : null;
+        return json(409,{error:"stale_website_staging_job_not_reconcilable",diagnostic_code:diagnosticCode,...(diagnosticCode === "runner_run_id_mismatch" && expectedRunId ? {expected_previous_run_id:expectedRunId} : {})});
       }
       const eventId = "b2-build-reconcile:"+body.job_id+":"+auth.claims.runId+":"+auth.claims.runAttempt;
       const now = new Date().toISOString();

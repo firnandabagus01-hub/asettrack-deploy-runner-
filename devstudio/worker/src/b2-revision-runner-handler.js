@@ -300,7 +300,38 @@ export async function handleB2RevisionRunnerRequest({
         "AND json_extract(a.details_json,'$.run_id')=?))) " +
         "AND NOT EXISTS (SELECT 1 FROM b2_build_artifacts a WHERE a.job_id=j.job_id)"
       ).bind(body.job_id,body.revision_id,body.previous_run_id,body.previous_run_id,body.previous_run_id).first();
-      if (!stale) return reject("stale_website_staging_job_not_reconcilable",409);
+      if (!stale) {
+        const state = await env.DB.prepare(
+          "SELECT j.status AS job_status,j.runner_run_id,p.slug,p.status AS project_status," +
+          "e.name AS environment_name,e.approval_required," +
+          "CASE WHEN EXISTS (SELECT 1 FROM audit_events a WHERE a.resource_type='job' " +
+          "AND a.resource_id=j.job_id AND a.action='build.b2_revision_job.failed' " +
+          "AND json_extract(a.details_json,'$.run_id')=?) THEN 1 ELSE 0 END AS failure_audit_matches," +
+          "CASE WHEN EXISTS (SELECT 1 FROM b2_build_artifacts a WHERE a.job_id=j.job_id) THEN 1 ELSE 0 END AS artifact_exists," +
+          "CASE WHEN EXISTS (SELECT 1 FROM b2_revision_build_tickets t WHERE t.job_id=j.job_id " +
+          "AND t.revision_id=j.revision_id AND t.ticket_kind='build-download' AND t.run_id=? " +
+          "AND t.expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')) THEN 1 ELSE 0 END AS expired_ticket_exists " +
+          "FROM jobs j LEFT JOIN projects p ON p.project_id=j.project_id " +
+          "LEFT JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id " +
+          "WHERE j.job_id=? AND j.revision_id=? AND j.target='website' LIMIT 1"
+        ).bind(body.previous_run_id,body.previous_run_id,body.job_id,body.revision_id).first();
+        let diagnosticCode = "job_identity_not_found";
+        if (state) {
+          if (!["running","failed"].includes(state.job_status)) diagnosticCode = "job_status_not_reconcilable";
+          else if (state.runner_run_id !== body.previous_run_id) diagnosticCode = "previous_run_id_mismatch";
+          else if (state.slug !== "asettrack-website") diagnosticCode = "project_slug_mismatch";
+          else if (state.project_status !== "active") diagnosticCode = "project_inactive";
+          else if (state.environment_name !== "staging" || Number(state.approval_required) !== 1)
+            diagnosticCode = "staging_environment_mismatch";
+          else if (Number(state.artifact_exists) === 1) diagnosticCode = "artifact_already_exists";
+          else if (state.job_status === "failed" && Number(state.failure_audit_matches) !== 1)
+            diagnosticCode = "failure_audit_missing";
+          else if (state.job_status === "running" && Number(state.expired_ticket_exists) !== 1)
+            diagnosticCode = "expired_build_ticket_missing";
+          else diagnosticCode = "reconciliation_predicate_mismatch";
+        }
+        return json(409,{error:"stale_website_staging_job_not_reconcilable",diagnostic_code:diagnosticCode});
+      }
       const eventId = "b2-build-reconcile:"+body.job_id+":"+auth.claims.runId+":"+auth.claims.runAttempt;
       const now = new Date().toISOString();
       reconcileStage = "atomic_requeue_and_audit";

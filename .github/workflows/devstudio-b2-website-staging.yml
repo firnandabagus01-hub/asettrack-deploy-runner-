@@ -69,7 +69,27 @@ jobs:
               echo "No verified B2 Website staging job is queued."
               exit 0
             fi
-            [[ "$status" == "200" ]] || { echo "::error::B2 staging queue poll failed (HTTP $status)."; exit 1; }
+            if [[ "$status" != "200" ]]; then
+              echo "::error::B2 staging queue poll failed (HTTP $status)."
+              python3 - "$RUNNER_TEMP/next-b2-job.json" <<'PY'
+          import json,pathlib,re,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              error=value.get("error")
+              diagnostic=value.get("diagnostic_code")
+              if isinstance(error,str) and re.fullmatch(r"[a-z0-9_]{1,120}",error):
+                  print("Worker error code:",error)
+              else:
+                  print("Worker error code: unavailable")
+              if isinstance(diagnostic,str) and re.fullmatch(r"[a-z0-9_]{1,120}",diagnostic):
+                  print("Worker OIDC diagnostic code:",diagnostic)
+              else:
+                  print("Worker OIDC diagnostic code: unavailable")
+          except Exception:
+              print("Worker response diagnostic: non_json_response")
+          PY
+              exit 1
+            fi
             values="$(python3 - "$RUNNER_TEMP/next-b2-job.json" <<'PY'
           import json,pathlib,re,sys
           value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))

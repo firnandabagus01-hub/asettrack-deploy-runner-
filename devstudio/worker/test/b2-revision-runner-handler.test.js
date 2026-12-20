@@ -468,6 +468,7 @@ test("Website build source delivery verifies B2 container, manifest, archive, an
   const manifestSha=await hash(manifestBytes);
   const container=new Uint8Array([9,8,7]);
   let consumedSql="";
+  let consumedAt=null;
   const db=dbWith({
     first:async sql=>sql.includes("FROM b2_revision_build_tickets")?({
       ticket_id:"44444444-4444-4444-8444-444444444444",project_id:"project-asettrack-website",
@@ -487,7 +488,13 @@ test("Website build source delivery verifies B2 container, manifest, archive, an
     const statement=originalPrepare(sql);
     const originalBind=statement.bind;
     statement.bind=(...args)=>{
-      if(sql.includes("UPDATE b2_revision_build_tickets SET consumed_at")) consumedSql=sql;
+      if(sql.includes("UPDATE b2_revision_build_tickets SET consumed_at")) {
+        consumedSql=sql;
+        return { ...originalBind(...args), run: async () => { consumedAt=args[0]; return { success:true }; } };
+      }
+      if(sql.includes("SELECT ticket_id FROM b2_revision_build_tickets")) {
+        return { ...originalBind(...args), first: async () => args[2]===consumedAt ? { ticket_id:args[0] } : null };
+      }
       return originalBind(...args);
     };
     return statement;

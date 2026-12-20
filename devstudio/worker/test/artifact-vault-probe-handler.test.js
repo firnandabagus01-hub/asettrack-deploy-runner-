@@ -29,12 +29,13 @@ test("probes writer and reader independently with exact artifact prefix and capa
     bucket: "configured", prefix: "devstudio/artifacts/",
     writer: "connected", writer_diagnostic: "none",
     writer_missing_capabilities: [], writer_unexpected_capabilities: [],
+    writer_probe_mode: "authorization_only_until_readback_canary",
     reader: "connected", reader_diagnostic: "none",
     reader_missing_capabilities: [], reader_unexpected_capabilities: [],
     upload_activation: "locked", website_build: "not_started", android_build: "not_started"
   });
   assert.equal(calls.length, 2);
-  assert.deepEqual(calls[0].requiredCapabilities, ["listFiles", "readFiles", "writeFiles"]);
+  assert.deepEqual(calls[0].requiredCapabilities, ["writeFiles"]);
   assert.deepEqual(calls[1].requiredCapabilities, ["listFiles", "readFiles"]);
   assert.ok(calls.every(call => call.requiredNamePrefix === "devstudio/artifacts/"));
 });

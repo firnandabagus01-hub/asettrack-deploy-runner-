@@ -79,7 +79,7 @@ export async function handleArtifactVaultProbe({ request, env, session,
     };
     const [writer, reader] = await Promise.all([
       probeOne(env.B2_ARTIFACT_APPLICATION_KEY_ID, env.B2_ARTIFACT_APPLICATION_KEY,
-        ["listFiles", "readFiles", "writeFiles"]),
+        ["writeFiles"]),
       probeOne(env.B2_ARTIFACT_READ_APPLICATION_KEY_ID, env.B2_ARTIFACT_READ_APPLICATION_KEY,
         ["listFiles", "readFiles"])
     ]);
@@ -90,6 +90,7 @@ export async function handleArtifactVaultProbe({ request, env, session,
       writer_diagnostic: writer.diagnostic,
       writer_missing_capabilities: writer.missingCapabilities,
       writer_unexpected_capabilities: writer.unexpectedCapabilities,
+      writer_probe_mode: "authorization_only_until_readback_canary",
       reader: reader.status,
       reader_diagnostic: reader.diagnostic,
       reader_missing_capabilities: reader.missingCapabilities,

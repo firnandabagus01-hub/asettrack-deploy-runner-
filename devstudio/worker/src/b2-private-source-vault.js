@@ -97,17 +97,26 @@ export async function createB2PrivateSourceVault({
   const auth = await boundedJson(authResponse);
   const storage = auth?.apiInfo?.storageApi;
   const allowed = storage?.allowed;
-  const capabilities = allowed?.capabilities;
   if (typeof auth.authorizationToken !== "string" || !auth.authorizationToken ||
       typeof storage?.apiUrl !== "string" || typeof storage?.downloadUrl !== "string" ||
-      !Array.isArray(capabilities) || capabilities.length !== requiredCapabilities.length ||
-      requiredCapabilities.some(capability => !capabilities.includes(capability)) ||
-      capabilities.some(capability => !requiredCapabilities.includes(capability)) ||
-      !Array.isArray(allowed.buckets) || allowed.buckets.length !== 1 ||
+      !allowed || typeof allowed !== "object" || !Array.isArray(allowed.buckets) ||
+      !Array.isArray(allowed.capabilities) || typeof allowed.namePrefix !== "string")
+    throw new Error("b2_source_key_scope_response_invalid");
+
+  // Keep the rejection reason precise without ever exposing provider values.
+  if (allowed.buckets.length !== 1 ||
       allowed.buckets[0]?.id !== expectedBucketId ||
-      allowed.buckets[0]?.name !== expectedBucketName ||
-      allowed.namePrefix !== requiredNamePrefix)
-    throw new Error("b2_source_key_scope_rejected");
+      allowed.buckets[0]?.name !== expectedBucketName)
+    throw new Error("b2_source_key_bucket_scope_mismatch");
+
+  const capabilities = allowed.capabilities;
+  if (capabilities.length !== requiredCapabilities.length ||
+      requiredCapabilities.some(capability => !capabilities.includes(capability)) ||
+      capabilities.some(capability => !requiredCapabilities.includes(capability)))
+    throw new Error("b2_source_key_capabilities_mismatch");
+
+  if (allowed.namePrefix !== requiredNamePrefix)
+    throw new Error("b2_source_key_prefix_mismatch");
 
   const apiBase = validHttpsApi(storage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
   const downloadBase = validHttpsApi(storage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);

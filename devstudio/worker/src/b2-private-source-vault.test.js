@@ -88,9 +88,9 @@ test("rejects delete capability even when all required file capabilities are pre
     applicationKeyId: "key-id",
     applicationKey: "key-secret",
     expectedBucketId: bucketId,
-    expectedBucketName: "private-vault",
+    expectedBucketName: bucketName,
     fetchImpl: async () => authResponse(["listFiles", "readFiles", "writeFiles", "deleteFiles"])
-  }), /b2_source_key_scope_rejected/);
+  }), /b2_source_key_capabilities_mismatch/);
 });
 
 test("rejects capabilities beyond the known existing key scope", async () => {
@@ -102,7 +102,7 @@ test("rejects capabilities beyond the known existing key scope", async () => {
       expectedBucketName: bucketName,
       fetchImpl: async () => authResponse(["listFiles", "readFiles", "writeFiles", "deleteFiles", "listBuckets"])
     }),
-    /b2_source_key_scope_rejected/
+    /b2_source_key_capabilities_mismatch/
   );
 });
 

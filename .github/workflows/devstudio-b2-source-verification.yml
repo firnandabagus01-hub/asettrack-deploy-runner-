@@ -8,6 +8,10 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/devstudio-b2-source-verification.yml"
+  workflow_run:
+    workflows: ["Deploy PALAPA DevStudio Worker"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       revision_id:
@@ -33,6 +37,7 @@ concurrency:
 jobs:
   verify-b2-source:
     name: Verify registered encrypted B2 source without executing project code
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     environment: staging
     timeout-minutes: 15
@@ -52,7 +57,7 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
             TARGET="android-group"
             REVISION_ID="AUTO"
           fi

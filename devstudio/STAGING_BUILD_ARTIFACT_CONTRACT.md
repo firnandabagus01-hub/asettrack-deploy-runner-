@@ -41,24 +41,22 @@ The upload request carries no caller-controlled identity envelope. It sends the 
 - Android: produce only the Group release target with application ID `com.palapa.toserba.group`; no debug, staging, or alternate package. Build signing is a separate owner-controlled step and must not expose signing material to source build scripts. Android's offline dependency and sandbox design is specified in `ANDROID_GROUP_STAGING_ISOLATION.md`. No Android workflow is allowed until the exact-revision dependency capsule and independently verified sandbox image exist. If signing cannot be safely separated, return an unsigned staging APK and do not publish it as an installable release.
 - The verifier's existing 9-column import-template and package-ID checks remain mandatory. Build success does not replace source verification.
 
-## Artifact retrieval and Build Center presentation — not yet implemented
+## Artifact retrieval and Build Center presentation
 
-The current Worker upload path writes a successful staging artifact to the private B2 prefix, verifies its read-back SHA-256, and records the object key and digest in the job row. The current project-jobs API deliberately returns only job ID, revision, target, status, environment, and timestamps; it does not return an artifact download URL or object key. The current Build Center therefore cannot yet view or download a completed artifact.
+The Worker route `GET /api/v1/projects/:slug/jobs/:jobId/artifact` and Build Center download UI are implemented. The endpoint authorizes active project membership, permits only operator/admin roles, derives the object key and SHA-256 from D1, reads from the private artifact prefix using a dedicated read-only B2 key, verifies the bounded read-back bytes, and appends a permanent `build.artifact_downloaded` audit event before returning the file. The Build Center displays the verified checksum and downloads only after the Worker response checksum matches the job metadata.
 
-Before this is considered complete, implement a separate owner/member-authorized artifact retrieval path with all of the following:
-- A dedicated read-only B2 artifact inspection key scoped only to `devstudio/artifacts/`; do not reuse the source-vault key or the artifact writer key for user downloads.
-- Worker authorization by active project membership and exact project/job association, with a separate explicit role policy for artifact retrieval.
-- D1 lookup of the stored object key and expected SHA-256; never accept a caller-supplied B2 object name.
-- Bounded read-back from the private artifact vault, exact size and SHA-256 verification, no-store response headers, safe content disposition, rate limits, and audit event for the retrieval.
-- Build Center UI that displays artifact availability and checksum and offers a download only after the Worker confirms the artifact is present and verified.
-- Tests for cross-project access denial, missing artifact, expired/invalid job, read-back mismatch, oversized artifact, rate limiting, and successful verified download.
+Implementation is fail-closed and is not considered operationally ready until:
+- The dedicated read-only B2 key is provisioned with exactly `listFiles` and `readFiles`, one expected bucket, and the exact `devstudio/artifacts/` prefix. It must not reuse the source-vault key or artifact writer key.
+- The Worker has the separate read-only key ID/secret configured as `B2_ARTIFACT_READ_APPLICATION_KEY_ID` and `B2_ARTIFACT_READ_APPLICATION_KEY`; no key values are placed in GitHub or chat.
+- Synthetic tests prove cross-project denial, role denial, missing/unfinished job rejection, object-key mismatch, read-back mismatch, oversized response rejection, rate limiting, audit-write failure, and successful verified download.
+- A deployed Worker is tested with a synthetic artifact in the private vault before any owner-facing build activation.
 
-This retrieval gap is distinct from artifact upload. A job marked `succeeded` proves the upload-side read-back and D1 transition; it does not yet mean the owner can download the artifact from the website.
+A job marked `succeeded` proves the upload-side read-back and D1 transition. A user download additionally requires the separate read-only credential, authorization, integrity check, and audit write.
 
 ## Blocking prerequisites before implementation can be safely activated
 
 1. Confirm the exact current D1 migration ledger and reconcile candidate migrations `0004`, `0005`, and `0011`–`0013`; never apply them based only on repository files.
-2. Provision and verify a private artifact-vault bucket/key on the free tier, with no billing/payment prompt, and exact `devstudio/artifacts/` prefix scope. Do not ask the owner to paste secrets into chat.
+2. Provision and verify the private artifact-vault writer key and a separate read-only inspection key on the free tier, with no billing/payment prompt. The writer key must have exact list/read/write capabilities; the download key must have exact list/read capabilities. Both must be scoped to the exact `devstudio/artifacts/` prefix. Do not ask the owner to paste secrets into chat.
 3. Select and pin independently verified build sandbox images by immutable digest for both Website and Android Group. Do not invent image digests or use floating tags.
 4. Implement and test the artifact-upload Worker route, ticket admission/consumption, failure callback, immutable object naming, idempotent read-back, D1 atomic job completion, and audit events. The route and synthetic tests are merged; staging admission now atomically moves a queued job to running and binds it to the exact OIDC run.
 5. Website staging workflow is implemented in `.github/workflows/devstudio-staging.yml`. Android Group's offline dependency capsule, image verification, and workflow remain blocked by the fail-closed readiness gate in `ANDROID_GROUP_STAGING_ISOLATION.md`.

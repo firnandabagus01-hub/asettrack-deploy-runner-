@@ -125,19 +125,32 @@ test("B2 private source adapter requires bucket and prefix scoped read/write key
     /b2_source_key_prefix_mismatch/);
 });
 
-test("B2 private source adapter rejects deleteFiles and every capability beyond exact read/write scope", async () => {
-  const deleteCapability = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","deleteFiles"] });
-  await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: deleteCapability.fetchImpl }),
+test("B2 adapter accepts auxiliary scoped permissions but rejects destructive/admin capabilities", async () => {
+  const auxiliary = fakeProvider({ capabilities: [
+    "listFiles","readFiles","writeFiles","listBuckets","readBuckets","shareFiles",
+    "readBucketEncryption","readBucketNotifications","readBucketLogging","readBucketReplications"
+  ] });
+  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: auxiliary.fetchImpl });
+  assert.equal(vault.capabilities.includes("deleteFiles"), false);
+  const destructive = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","deleteFiles"] });
+  await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: destructive.fetchImpl }),
     /b2_source_key_unexpected_capability_present/);
-  const accountWideCapability = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","listAllBucketNames"] });
-  await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: accountWideCapability.fetchImpl }),
+  const accountWide = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","listAllBucketNames"] });
+  await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: accountWide.fetchImpl }),
     /b2_source_key_unexpected_capability_present/);
-  const scopedWithListBuckets = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","listBuckets"] });
-  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: scopedWithListBuckets.fetchImpl });
-  assert.deepEqual(vault.capabilities, ["listFiles", "readFiles", "writeFiles"]);
   assert.equal("delete" in vault, false);
   assert.equal("deleteFile" in vault, false);
   assert.equal("hideFile" in vault, false);
+});
+
+test("B2 write-only key authenticates without requiring list/read capabilities", async () => {
+  const provider = fakeProvider({ capabilities: ["writeFiles"], listedFiles: [] });
+  const vault = await createB2PrivateSourceVault({
+    ...config, requiredCapabilities: ["writeFiles"], fetchImpl: provider.fetchImpl
+  });
+  assert.deepEqual(vault.capabilities, ["writeFiles"]);
+  assert.equal((await vault.probe()).connected, true);
+  assert.equal(provider.calls.some(call => call.url.includes("b2_list_file_names")), false);
 });
 
 test("B2 artifact reader accepts exact list/read scope and refuses every write attempt", async () => {

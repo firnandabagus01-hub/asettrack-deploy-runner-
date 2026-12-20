@@ -80,7 +80,7 @@ export async function createB2PrivateSourceVault({
       typeof requiredNamePrefix !== "string" ||
       !["devstudio/source/", "devstudio/artifacts/"].includes(requiredNamePrefix) ||
       !Array.isArray(requiredCapabilities) ||
-      !([["listFiles","readFiles"],["listFiles","readFiles","writeFiles"]].some(allowed =>
+      !([["writeFiles"],["listFiles","readFiles"],["listFiles","readFiles","writeFiles"]].some(allowed =>
         allowed.length === requiredCapabilities.length && allowed.every((capability,index) => capability === requiredCapabilities[index]))) ||
       typeof fetchImpl !== "function" || !Number.isSafeInteger(timeoutMs) ||
       timeoutMs < 1000 || timeoutMs > 30000)
@@ -112,8 +112,14 @@ export async function createB2PrivateSourceVault({
   const capabilities = allowed.capabilities;
   const capabilitySet = new Set(capabilities);
   const missingCapabilities = requiredCapabilities.filter(capability => !capabilitySet.has(capability));
-  // A bucket-scoped key may include listBuckets. The Worker never calls that API.
-  const permittedOptionalCapabilities = new Set(["listBuckets"]);
+  // Accept auxiliary permissions already present on a bucket+prefix-scoped key.
+  // The Worker never invokes bucket administration, sharing, retention, logging,
+  // replication, notification, or deletion APIs. Destructive/admin capabilities
+  // remain rejected; provider-side bucket and prefix restrictions remain mandatory.
+  const permittedOptionalCapabilities = new Set([
+    "listBuckets", "readBuckets", "readBucketLifecycleRules", "readBucketEncryption", "readBucketNotifications",
+    "readBucketLogging", "readBucketReplications", "shareFiles"
+  ]);
   const unexpectedCapabilities = capabilities.filter(capability =>
     !requiredCapabilities.includes(capability) && !permittedOptionalCapabilities.has(capability));
   if (missingCapabilities.length) {
@@ -149,10 +155,14 @@ export async function createB2PrivateSourceVault({
     // A bounded, read-only live connectivity probe. It never returns object names
     // and cannot list outside the fixed bucket/prefix or mutate provider state.
     async probe() {
-      const listing = await apiJson("b2_list_file_names", {
-        bucketId: expectedBucketId, prefix: requiredNamePrefix, maxFileCount: 1
-      });
-      if (!Array.isArray(listing.files)) throw new Error("b2_source_probe_response_invalid");
+      // A write-only credential cannot list files. Authentication plus exact bucket
+      // and prefix scope validates it without requiring list/read permissions.
+      if (capabilitySet.has("listFiles")) {
+        const listing = await apiJson("b2_list_file_names", {
+          bucketId: expectedBucketId, prefix: requiredNamePrefix, maxFileCount: 1
+        });
+        if (!Array.isArray(listing.files)) throw new Error("b2_source_probe_response_invalid");
+      }
       return Object.freeze({ connected: true, prefixScoped: true });
     },
     async getImmutable({ objectName, expectedSha256, maximumBytes = MAX_ARCHIVE_BYTES }) {

@@ -79,7 +79,7 @@ export async function handleArtifactVaultProbe({ request, env, session,
     };
     const [writer, reader] = await Promise.all([
       probeOne(env.B2_ARTIFACT_APPLICATION_KEY_ID, env.B2_ARTIFACT_APPLICATION_KEY,
-        ["listFiles", "readFiles", "writeFiles"]),
+        ["writeFiles"]),
       probeOne(env.B2_ARTIFACT_READ_APPLICATION_KEY_ID, env.B2_ARTIFACT_READ_APPLICATION_KEY,
         ["listFiles", "readFiles"])
     ]);

@@ -16,7 +16,7 @@ assert text.count('if [[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" 
 push_block=trigger.split("push:",1)[1].split("workflow_dispatch:",1)[0]
 assert "branches: [main]" in push_block, "push trigger must be limited to main"
 push_paths=[line.strip()[2:].strip().strip('"').strip("'") for line in push_block.splitlines() if line.strip().startswith("- ")]
-assert push_paths == [".github/workflows/devstudio-b2-source-verification.yml"], "push path scope must be exact"
+assert push_paths == [".github/workflows/devstudio-b2-source-verification.yml","devstudio/scripts/inspect_android_dependency_inputs.py"], "push path scope must include only the workflow and static Android inspector"
 
 required = {
     "ephemeral hosted runner": "runs-on: ubuntu-24.04",

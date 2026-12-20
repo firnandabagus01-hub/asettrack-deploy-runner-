@@ -1006,6 +1006,7 @@ export default {
         url.pathname === "/internal/b2-revision-runner/job-failure" ||
         url.pathname === "/internal/b2-revision-runner/build-source-bundle" ||
         url.pathname === "/internal/b2-revision-runner/build-tickets" ||
+        url.pathname === "/internal/b2-revision-runner/android-source-candidate" ||
         url.pathname === "/internal/b2-revision-runner/tickets" ||
         url.pathname === "/internal/b2-revision-runner/source-bundle" ||
         url.pathname === "/internal/b2-revision-runner/verification-report")

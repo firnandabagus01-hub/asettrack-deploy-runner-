@@ -748,7 +748,15 @@ export async function handleB2RevisionRunnerRequest({
         "UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id=? " +
         "AND ticket_sha256=? AND consumed_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
       ).bind(consumedAt,row.ticket_id,ticketHash).run();
-      if (consumed?.success===false || Number(consumed?.meta?.changes)!==1)
+      if (consumed?.success===false)
+        return reject("b2_build_ticket_already_consumed",409);
+      // D1 meta.changes is not a reliable cross-runtime proof of an UPDATE.
+      // Confirm the exact one-time ticket transition from durable state before releasing bytes.
+      const consumedTicket = await env.DB.prepare(
+        "SELECT ticket_id FROM b2_revision_build_tickets " +
+        "WHERE ticket_id=? AND ticket_sha256=? AND consumed_at=?"
+      ).bind(row.ticket_id,ticketHash,consumedAt).first();
+      if (consumedTicket?.ticket_id !== row.ticket_id)
         return reject("b2_build_ticket_already_consumed",409);
       const headers = new Headers({
         "content-type":"application/zip","content-length":String(archive.byteLength),

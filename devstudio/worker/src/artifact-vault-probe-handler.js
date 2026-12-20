@@ -13,6 +13,10 @@ function response(status, payload) {
 function safeDiagnostic(error) {
   const code = typeof error?.message === "string" ? error.message : "";
   if (code === "b2_private_source_vault_configuration_invalid") return "worker_configuration_rejected";
+  if (code === "b2_source_key_bucket_scope_mismatch") return "b2_key_bucket_scope_mismatch";
+  if (code === "b2_source_key_capabilities_mismatch") return "b2_key_capabilities_mismatch";
+  if (code === "b2_source_key_prefix_mismatch") return "b2_key_prefix_mismatch";
+  if (code === "b2_source_key_scope_response_invalid") return "b2_key_scope_response_invalid";
   if (code === "b2_source_key_scope_rejected") return "b2_key_scope_mismatch";
   if (code === "b2_source_provider_request_failed") return "b2_provider_http_error";
   if (code === "b2_source_provider_invalid_json") return "b2_provider_response_invalid";

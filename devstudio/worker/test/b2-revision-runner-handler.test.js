@@ -120,6 +120,30 @@ test("Android source candidate reports whether registration is missing or alread
   assert.deepEqual(await response.json(),{error:"android_source_revision_already_verified"});
 });
 
+test("Android source candidate reports exact revision verification status without issuing a ticket", async () => {
+  const db=dbWith({first:async (sql,args)=>{
+    assert.match(sql,/s\.revision_id=\?/);
+    assert.equal(args[0],"b2-4c597b6ecdc7-android-group");
+    assert.match(sql,/revision_verifications/);
+    return {revision_id:args[0],source_sha256:"a".repeat(64),
+      manifest_sha256:"b".repeat(64),archive_bytes:12345,
+      registered_at:"2026-12-20T15:00:00.000Z",verified:1};
+  }});
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-source-candidate",{
+      body:{target:"android-group",revision_id:"b2-4c597b6ecdc7-android-group"}
+    }),
+    env:{...env,DB:db},verifyOidc
+  });
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{
+    target:"android-group",revision_id:"b2-4c597b6ecdc7-android-group",
+    source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
+    archive_bytes:12345,registered_at:"2026-12-20T15:00:00.000Z",
+    verification_status:"verified"
+  });
+});
+
 test("ticket endpoint rejects malformed target/revision requests", async () => {
   const response = await handleB2RevisionRunnerRequest({
     request: request("/internal/b2-revision-runner/tickets", { body: { revision_id: "../source", target: "production" } }),

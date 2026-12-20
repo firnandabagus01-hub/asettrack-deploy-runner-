@@ -158,7 +158,7 @@ test("B2 artifact reader accepts exact list/read scope and refuses every write a
   await assert.rejects(() => vault.putImmutable({
     objectName: "devstudio/artifacts/project/job/file.zip",
     bytes: provider.archive,
-    expectedSha256: await digest(provider.archive)
+    expectedSha256: "a".repeat(64)
   }), /b2_source_write_capability_required/);
   assert.equal(provider.calls.some(call => call.url.includes("b2_get_upload_url")), false);
 });

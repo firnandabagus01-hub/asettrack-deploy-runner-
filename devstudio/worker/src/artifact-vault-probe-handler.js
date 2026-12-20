@@ -9,10 +9,22 @@ function response(status, payload) {
   }});
 }
 
+// Expose only a closed set of diagnostic categories; never serialize provider errors.
+function safeDiagnostic(error) {
+  const code = typeof error?.message === "string" ? error.message : "";
+  if (code === "b2_private_source_vault_configuration_invalid") return "worker_configuration_rejected";
+  if (code === "b2_source_key_scope_rejected") return "b2_key_scope_mismatch";
+  if (code === "b2_source_provider_request_failed") return "b2_provider_http_error";
+  if (code === "b2_source_provider_invalid_json") return "b2_provider_response_invalid";
+  if (code === "b2_source_api_url_invalid" || code === "b2_source_api_url_rejected") return "b2_provider_endpoint_rejected";
+  if (code === "b2_source_probe_response_invalid") return "b2_prefix_listing_invalid";
+  return "probe_failed";
+}
+
 /**
  * Owner-admin, read-only live credential probe. Authenticates each dedicated
  * artifact key and lists at most one name under the exact artifact prefix.
- * Never returns provider diagnostics, credentials, bucket IDs, or object names.
+ * Diagnostic fields are allowlisted categories only; no provider details leak.
  */
 export async function handleArtifactVaultProbe({ request, env, session,
   vaultFactory = createB2PrivateSourceVault }) {
@@ -39,13 +51,18 @@ export async function handleArtifactVaultProbe({ request, env, session,
     };
     const probeOne = async (applicationKeyId, applicationKey, capabilities) => {
       if (typeof applicationKeyId !== "string" || !applicationKeyId ||
-          typeof applicationKey !== "string" || !applicationKey) return "not_configured";
+          typeof applicationKey !== "string" || !applicationKey)
+        return { status: "not_configured", diagnostic: "worker_secret_missing" };
       try {
         const vault = await vaultFactory({ ...common, applicationKeyId, applicationKey,
           requiredCapabilities: capabilities });
         const result = await vault.probe();
-        return result?.connected === true && result?.prefixScoped === true ? "connected" : "unavailable";
-      } catch { return "unavailable"; }
+        return result?.connected === true && result?.prefixScoped === true
+          ? { status: "connected", diagnostic: "none" }
+          : { status: "unavailable", diagnostic: "probe_result_invalid" };
+      } catch (error) {
+        return { status: "unavailable", diagnostic: safeDiagnostic(error) };
+      }
     };
     const [writer, reader] = await Promise.all([
       probeOne(env.B2_ARTIFACT_APPLICATION_KEY_ID, env.B2_ARTIFACT_APPLICATION_KEY,
@@ -56,8 +73,10 @@ export async function handleArtifactVaultProbe({ request, env, session,
     return response(200, {
       bucket: "configured",
       prefix: "devstudio/artifacts/",
-      writer,
-      reader,
+      writer: writer.status,
+      writer_diagnostic: writer.diagnostic,
+      reader: reader.status,
+      reader_diagnostic: reader.diagnostic,
       upload_activation: "locked",
       website_build: "not_started",
       android_build: "not_started"

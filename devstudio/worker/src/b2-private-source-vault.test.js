@@ -109,27 +109,28 @@ test("rejects a prefix other than the existing devstudio/source scope", async ()
   assert.equal(fetchCalled, false);
 });
 
-test("rejects delete capability even when all required file capabilities are present", async () => {
+test("distinguishes missing required capabilities from unexpected permissions", async () => {
+  await assert.rejects(() => createB2PrivateSourceVault({
+    applicationKeyId: "key-id",
+    applicationKey: "key-secret",
+    expectedBucketId: bucketId,
+    expectedBucketName: bucketName,
+    fetchImpl: async () => authResponse(["listFiles", "readFiles"])
+  }), /b2_source_key_required_capability_missing/);
   await assert.rejects(() => createB2PrivateSourceVault({
     applicationKeyId: "key-id",
     applicationKey: "key-secret",
     expectedBucketId: bucketId,
     expectedBucketName: bucketName,
     fetchImpl: async () => authResponse(["listFiles", "readFiles", "writeFiles", "deleteFiles"])
-  }), /b2_source_key_capabilities_mismatch/);
-});
-
-test("rejects capabilities beyond the known existing key scope", async () => {
-  await assert.rejects(
-    createB2PrivateSourceVault({
-      applicationKeyId: "test-key-id",
-      applicationKey: "test-key",
-      expectedBucketId: bucketId,
-      expectedBucketName: bucketName,
-      fetchImpl: async () => authResponse(["listFiles", "readFiles", "writeFiles", "deleteFiles", "listBuckets", "listAllBucketNames"])
-    }),
-    /b2_source_key_capabilities_mismatch/
-  );
+  }), /b2_source_key_unexpected_capability_present/);
+  await assert.rejects(() => createB2PrivateSourceVault({
+    applicationKeyId: "test-key-id",
+    applicationKey: "test-key",
+    expectedBucketId: bucketId,
+    expectedBucketName: bucketName,
+    fetchImpl: async () => authResponse(["listFiles", "readFiles", "writeFiles", "listAllBucketNames"])
+  }), /b2_source_key_unexpected_capability_present/);
 });
 
 

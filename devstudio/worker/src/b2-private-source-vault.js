@@ -116,10 +116,16 @@ export async function createB2PrivateSourceVault({
   const permittedOptionalCapabilities = new Set(["listBuckets"]);
   const unexpectedCapabilities = capabilities.filter(capability =>
     !requiredCapabilities.includes(capability) && !permittedOptionalCapabilities.has(capability));
-  if (missingCapabilities.length)
-    throw new Error("b2_source_key_required_capability_missing");
-  if (unexpectedCapabilities.length)
-    throw new Error("b2_source_key_unexpected_capability_present");
+  if (missingCapabilities.length) {
+    const error = new Error("b2_source_key_required_capability_missing");
+    error.missingCapabilities = missingCapabilities;
+    throw error;
+  }
+  if (unexpectedCapabilities.length) {
+    const error = new Error("b2_source_key_unexpected_capability_present");
+    error.unexpectedCapabilities = unexpectedCapabilities;
+    throw error;
+  }
 
   if (allowed.namePrefix !== requiredNamePrefix)
     throw new Error("b2_source_key_prefix_mismatch");

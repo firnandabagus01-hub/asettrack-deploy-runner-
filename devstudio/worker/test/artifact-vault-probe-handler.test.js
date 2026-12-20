@@ -28,7 +28,9 @@ test("probes writer and reader independently with exact artifact prefix and capa
   assert.deepEqual(await result.json(), {
     bucket: "configured", prefix: "devstudio/artifacts/",
     writer: "connected", writer_diagnostic: "none",
+    writer_missing_capabilities: [], writer_unexpected_capabilities: [],
     reader: "connected", reader_diagnostic: "none",
+    reader_missing_capabilities: [], reader_unexpected_capabilities: [],
     upload_activation: "locked", website_build: "not_started", android_build: "not_started"
   });
   assert.equal(calls.length, 2);
@@ -63,6 +65,28 @@ test("probe distinguishes safe B2 scope failures without leaking provider values
     const body = await result.json();
     assert.equal(body.writer_diagnostic, diagnostic);
     assert.equal(body.reader_diagnostic, diagnostic);
+    assert.deepEqual(body.writer_missing_capabilities, []);
+    assert.deepEqual(body.reader_unexpected_capabilities, []);
     assert.equal(JSON.stringify(body).includes("sensitive-provider-data"), false);
   }
+});
+
+
+test("probe reports only bounded capability names for precise repair", async () => {
+  const result = await handleArtifactVaultProbe({ request: request(), env, session,
+    vaultFactory: async options => {
+      const error = options.requiredCapabilities.includes("writeFiles")
+        ? new Error("b2_source_key_required_capability_missing")
+        : new Error("b2_source_key_unexpected_capability_present");
+      if (options.requiredCapabilities.includes("writeFiles")) error.missingCapabilities = ["writeFiles"];
+      else error.unexpectedCapabilities = ["deleteFiles", "unexpected/provider-secret"];
+      throw error;
+    }
+  });
+  const body = await result.json();
+  assert.deepEqual(body.writer_missing_capabilities, ["writeFiles"]);
+  assert.deepEqual(body.reader_unexpected_capabilities, ["deleteFiles"]);
+  assert.deepEqual(body.writer_unexpected_capabilities, []);
+  assert.deepEqual(body.reader_missing_capabilities, []);
+  assert.equal(JSON.stringify(body).includes("provider-secret"), false);
 });

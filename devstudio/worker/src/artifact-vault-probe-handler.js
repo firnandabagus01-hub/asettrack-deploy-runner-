@@ -9,7 +9,12 @@ function response(status, payload) {
   }});
 }
 
-// Expose only a closed set of diagnostic categories; never serialize provider errors.
+// Expose only bounded capability identifiers; never serialize provider errors or secrets.
+function safeCapabilityNames(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(item => typeof item === "string" && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(item)).slice(0, 32);
+}
+
 function safeDiagnostic(error) {
   const code = typeof error?.message === "string" ? error.message : "";
   if (code === "b2_private_source_vault_configuration_invalid") return "worker_configuration_rejected";
@@ -58,16 +63,18 @@ export async function handleArtifactVaultProbe({ request, env, session,
     const probeOne = async (applicationKeyId, applicationKey, capabilities) => {
       if (typeof applicationKeyId !== "string" || !applicationKeyId ||
           typeof applicationKey !== "string" || !applicationKey)
-        return { status: "not_configured", diagnostic: "worker_secret_missing" };
+        return { status: "not_configured", diagnostic: "worker_secret_missing", missingCapabilities: [], unexpectedCapabilities: [] };
       try {
         const vault = await vaultFactory({ ...common, applicationKeyId, applicationKey,
           requiredCapabilities: capabilities });
         const result = await vault.probe();
         return result?.connected === true && result?.prefixScoped === true
-          ? { status: "connected", diagnostic: "none" }
-          : { status: "unavailable", diagnostic: "probe_result_invalid" };
+          ? { status: "connected", diagnostic: "none", missingCapabilities: [], unexpectedCapabilities: [] }
+          : { status: "unavailable", diagnostic: "probe_result_invalid", missingCapabilities: [], unexpectedCapabilities: [] };
       } catch (error) {
-        return { status: "unavailable", diagnostic: safeDiagnostic(error) };
+        return { status: "unavailable", diagnostic: safeDiagnostic(error),
+          missingCapabilities: safeCapabilityNames(error?.missingCapabilities),
+          unexpectedCapabilities: safeCapabilityNames(error?.unexpectedCapabilities) };
       }
     };
     const [writer, reader] = await Promise.all([
@@ -81,8 +88,12 @@ export async function handleArtifactVaultProbe({ request, env, session,
       prefix: "devstudio/artifacts/",
       writer: writer.status,
       writer_diagnostic: writer.diagnostic,
+      writer_missing_capabilities: writer.missingCapabilities,
+      writer_unexpected_capabilities: writer.unexpectedCapabilities,
       reader: reader.status,
       reader_diagnostic: reader.diagnostic,
+      reader_missing_capabilities: reader.missingCapabilities,
+      reader_unexpected_capabilities: reader.unexpectedCapabilities,
       upload_activation: "locked",
       website_build: "not_started",
       android_build: "not_started"

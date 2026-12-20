@@ -339,7 +339,7 @@ test("Android verification report accepts and audits the independently sourced G
   assert.equal((await response.json()).status, "verified");
   const auditInsert = batchStatements[1];
   assert.match(auditInsert.sql, /INSERT INTO audit_events/);
-  assert.match(auditInsert.params[6], new RegExp(checksum));
+  assert.match(auditInsert.args[6], new RegExp(checksum));
   assert.match(auditInsert.params[6], /official_external_checksum/);
 });
 

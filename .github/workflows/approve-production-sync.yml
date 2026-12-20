@@ -69,7 +69,7 @@ jobs:
 
           gh api --method POST repos/firnandabagus01-hub/Palapa-Production-Work/dispatches \
             -f event_type=public_monorepo_validation_passed \
-            -f client_payload[productionApproved]=true \
+            -F client_payload[productionApproved]=true \
             -f client_payload[sourceCommit]="$SOURCE_SHA" \
             -f client_payload[validationRunId]="$VALIDATION_RUN_ID" \
             -f client_payload[validationRunUrl]="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$VALIDATION_RUN_ID"

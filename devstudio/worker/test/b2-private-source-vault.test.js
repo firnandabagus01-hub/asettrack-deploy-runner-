@@ -129,11 +129,11 @@ test("B2 private source adapter rejects deleteFiles and every capability beyond 
   const deleteCapability = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","deleteFiles"] });
   await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: deleteCapability.fetchImpl }),
     /b2_source_key_.*_mismatch/);
-  const unknownCapability = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","listBuckets"] });
-  await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: unknownCapability.fetchImpl }),
+  const accountWideCapability = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","listAllBucketNames"] });
+  await assert.rejects(() => createB2PrivateSourceVault({ ...config, fetchImpl: accountWideCapability.fetchImpl }),
     /b2_source_key_.*_mismatch/);
-  const exactScope = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles"] });
-  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: exactScope.fetchImpl });
+  const scopedWithListBuckets = fakeProvider({ capabilities: ["listFiles","readFiles","writeFiles","listBuckets"] });
+  const vault = await createB2PrivateSourceVault({ ...config, fetchImpl: scopedWithListBuckets.fetchImpl });
   assert.deepEqual(vault.capabilities, ["listFiles", "readFiles", "writeFiles"]);
   assert.equal("delete" in vault, false);
   assert.equal("deleteFile" in vault, false);

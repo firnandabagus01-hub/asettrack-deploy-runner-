@@ -7,6 +7,7 @@ import { inspectSourceZip } from "./source-zip-safety.js";
 import { sha256Hex } from "./source-intake-contract.js";
 
 const TICKET_PATH = "/internal/b2-revision-runner/tickets";
+const ANDROID_SOURCE_CANDIDATE_PATH = "/internal/b2-revision-runner/android-source-candidate";
 const BUNDLE_PATH = "/internal/b2-revision-runner/source-bundle";
 const REPORT_PATH = "/internal/b2-revision-runner/verification-report";
 const BUILD_TICKET_PATH = "/internal/b2-revision-runner/build-tickets";
@@ -88,7 +89,8 @@ function expectedOidc(env, workflowFile = "devstudio-b2-source-verification.yml"
     ref: "refs/heads/main",
     workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/" + workflowFile + "@refs/heads/main",
     eventNames: workflowFile === "devstudio-b2-website-staging.yml" ? ["workflow_dispatch","schedule","push"] :
-      (workflowFile === "devstudio-b2-artifact-receipt-check.yml" ? ["push","workflow_dispatch"] : ["workflow_dispatch"]),
+      (workflowFile === "devstudio-b2-source-verification.yml" ? ["workflow_dispatch","push"] :
+      (workflowFile === "devstudio-b2-artifact-receipt-check.yml" ? ["push","workflow_dispatch"] : ["workflow_dispatch"])),
     workflowSha: null,
     environment: "staging"
   };
@@ -523,6 +525,37 @@ export async function handleB2RevisionRunnerRequest({
       const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"b2_build_ticket_admission_failed";
       return reject(reason,503);
     }
+  }
+
+  if (url.pathname === ANDROID_SOURCE_CANDIDATE_PATH) {
+    if (request.method!=="POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-source-verification.yml"));
+    if (auth.response) return auth.response;
+    const body=await readBoundedJson(request,1024);
+    if (!body || typeof body!=="object" || Array.isArray(body) ||
+        Object.keys(body).join(",")!=="target" || body.target!=="android-group")
+      return reject("invalid_android_source_candidate_request");
+    try {
+      const row=await env.DB.prepare(
+        "SELECT s.revision_id,s.archive_sha256 AS source_sha256,s.manifest_sha256,"+
+        "s.archive_bytes,s.registered_at "+
+        "FROM source_vault_registrations s "+
+        "INNER JOIN revisions r ON r.project_id=s.project_id AND r.revision_id=s.revision_id "+
+        "INNER JOIN projects p ON p.project_id=s.project_id "+
+        "WHERE p.slug='asettrack-android' AND p.status='active' "+
+        "AND s.validation_level='archive_safety_required_paths' "+
+        "AND r.source_object_key=s.container_object_key AND r.source_sha256=s.archive_sha256 "+
+        "AND r.manifest_object_key=s.manifest_object_key AND r.manifest_sha256=s.manifest_sha256 "+
+        "AND NOT EXISTS (SELECT 1 FROM revision_verifications v "+
+        "WHERE v.project_id=s.project_id AND v.revision_id=s.revision_id) "+
+        "ORDER BY r.created_at DESC,s.registered_at DESC LIMIT 1"
+      ).bind().first();
+      if (!row) return reject("unverified_android_source_revision_not_found",404);
+      return json(200,{target:"android-group",revision_id:row.revision_id,
+        source_sha256:row.source_sha256,manifest_sha256:row.manifest_sha256,
+        archive_bytes:Number(row.archive_bytes),registered_at:row.registered_at});
+    } catch { return unavailable(); }
   }
 
   if (url.pathname === TICKET_PATH) {

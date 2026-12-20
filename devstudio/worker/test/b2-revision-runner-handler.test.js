@@ -873,7 +873,7 @@ test("Website staging reconciles only an orphaned unconsumed admission from the 
     first:async sql=>{
       if(sql.includes("FROM jobs j INNER JOIN revisions")) return {
         job_id:jobId,project_id:"project-asettrack-website",revision_id:revisionId,
-        runner_run_id:previousRunId,source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64)
+        runner_run_id:previousRunId,job_status:"running",source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64)
       };
       if(sql.includes("SELECT job_id FROM jobs WHERE job_id=?")) {
         readback=true; return {job_id:jobId};
@@ -889,7 +889,42 @@ test("Website staging reconciles only an orphaned unconsumed admission from the 
     env:{...env,DB:db},verifyOidc
   });
   assert.equal(response.status,200);
-  assert.equal(batchCount,2);
+  assert.equal(batchCount,3);
+  assert.equal(readback,true);
+  assert.deepEqual(await response.json(),{status:"reconciled",job_id:jobId,revision_id:revisionId,target:"website"});
+});
+
+test("Website staging reconciliation can requeue a failed job only with its failure audit and no artifact", async () => {
+  const jobId="f7e69d05-a365-4f27-a12e-d59d3150bba5";
+  const revisionId="b2-4c597b6ecdc7-website";
+  const previousRunId="50619817659";
+  let batchCount=0, readback=false, lookupSql="";
+  const db=dbWith({
+    first:async sql=>{
+      if(sql.includes("FROM jobs j INNER JOIN revisions")) {
+        lookupSql=sql;
+        return {job_id:jobId,project_id:"project-asettrack-website",revision_id:revisionId,
+          runner_run_id:previousRunId,job_status:"failed",
+          source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64)};
+      }
+      if(sql.includes("SELECT job_id FROM jobs WHERE job_id=?")) {
+        readback=true; return {job_id:jobId};
+      }
+      return null;
+    },
+    batch:async statements=>{batchCount=statements.length;return statements.map(()=>({success:true}));}
+  });
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/reconcile-stale-build",{
+      body:{job_id:jobId,revision_id:revisionId,previous_run_id:previousRunId,target:"website"}
+    }),
+    env:{...env,DB:db},verifyOidc
+  });
+  assert.equal(response.status,200);
+  assert.match(lookupSql,/j.status IN \\('running','failed'\\)/);
+  assert.match(lookupSql,/build\\.b2_revision_job\\.failed/);
+  assert.match(lookupSql,/NOT EXISTS \\(SELECT 1 FROM b2_build_artifacts/);
+  assert.equal(batchCount,3);
   assert.equal(readback,true);
   assert.deepEqual(await response.json(),{status:"reconciled",job_id:jobId,revision_id:revisionId,target:"website"});
 });

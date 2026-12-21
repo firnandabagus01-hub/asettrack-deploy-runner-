@@ -1,4 +1,4 @@
-name: Verify DevStudio B2 Website artifact receipt
+name: Verify DevStudio B2 artifact receipt
 
 # Main-branch updates to this file trigger an authenticated read-only receipt check.
 # The Worker entrypoint routes this endpoint to the receipt verifier.
@@ -30,6 +30,14 @@ on:
         required: true
         default: "1"
         type: string
+      target:
+        description: "Staging artifact target"
+        required: true
+        default: "website"
+        type: choice
+        options:
+          - website
+          - android-group
 
 permissions:
   id-token: write
@@ -48,6 +56,7 @@ jobs:
       RECEIPT_REVISION_ID: ${{ inputs.revision_id || 'b2-4c597b6ecdc7-website' }}
       ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id || '50643351746' }}
       ARTIFACT_RUN_ATTEMPT: ${{ inputs.artifact_run_attempt || '1' }}
+      RECEIPT_TARGET: ${{ inputs.target || 'website' }}
     steps:
       - name: Obtain short-lived GitHub OIDC token
         shell: bash
@@ -94,12 +103,15 @@ jobs:
               raise SystemExit("GitHub OIDC token is not a three-part JWT")
           print("OIDC JWT segment lengths:",*(len(part) for part in parts))
           PY
+          [[ "$RECEIPT_TARGET" == "website" || "$RECEIPT_TARGET" == "android-group" ]] || { echo "::error::Invalid artifact receipt target."; exit 2; }
+          receipt_path="artifact-receipt"
+          if [[ "$RECEIPT_TARGET" == "android-group" ]]; then receipt_path="android-artifact-receipt"; fi
           status="$(curl --silent --show-error --max-time 30 \
             -o "$work/receipt.json" -w '%{http_code}' \
             -H "Authorization: Bearer $token" \
             -H "Content-Type: application/json" \
             --data-binary "@$work/request.json" \
-            "$WORKER_ORIGIN/internal/b2-revision-runner/artifact-receipt")"
+            "$WORKER_ORIGIN/internal/b2-revision-runner/$receipt_path")"
           if [ "$status" != "200" ]; then
             python3 - "$work/receipt.json" "$status" <<'PY'
           import json,pathlib,sys

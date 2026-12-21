@@ -51,8 +51,9 @@ export async function handleProjectArtifactDownload({
     // Membership is included in the lookup so unknown and unauthorized projects
     // are indistinguishable. No caller-supplied B2 key or digest is accepted.
     const row = await env.DB.prepare(
-      "SELECT p.project_id,j.job_id,j.target,j.status,j.artifact_object_key,j.artifact_sha256,"+
-      "e.name AS environment_name,u.upload_id,u.b2_file_id,u.object_key AS upload_object_key,"+
+      "SELECT p.project_id,j.job_id,j.revision_id,j.runner_run_id,j.target,j.status,j.artifact_object_key,j.artifact_sha256,"+
+      "e.name AS environment_name,u.upload_id,u.project_id AS upload_project_id,u.revision_id AS upload_revision_id,"+
+      "u.target AS upload_target,u.run_id AS upload_run_id,u.b2_file_id,u.object_key AS upload_object_key,"+
       "u.expected_sha256 AS upload_sha256,u.expected_bytes,u.status AS upload_status,"+
       "u.readback_verified_at FROM projects p "+
       "INNER JOIN project_memberships m ON m.project_id=p.project_id "+
@@ -88,6 +89,8 @@ export async function handleProjectArtifactDownload({
     let responseBody, contentLength;
     if (row.target === "android-group") {
       if (row.upload_status!=="verified" || !row.upload_id ||
+          row.upload_project_id!==row.project_id || row.upload_revision_id!==row.revision_id ||
+          row.upload_target!=="android-group" || row.upload_run_id!==row.runner_run_id ||
           !row.readback_verified_at || row.upload_sha256!==row.artifact_sha256 ||
           row.upload_object_key!==row.artifact_object_key ||
           !/^[A-Za-z0-9_-]{8,256}$/.test(row.b2_file_id || "") ||

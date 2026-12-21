@@ -1364,6 +1364,66 @@ test("Android result ticket is isolated to Android OIDC and exact verified stagi
   assert.equal(insertedArgs[14],Number(claims.runAttempt));
 });
 
+test("Android multipart session binds the consumed ticket to the exact staging run", async () => {
+  const ticket="t".repeat(43);
+  const uploadId="upload-android-123";
+  let startedArgs;
+  let batchSql=[];
+  const db=dbWith({
+    first:async(sql,args)=>{
+      if(sql.includes("FROM b2_revision_build_tickets t INNER JOIN jobs j")) {
+        assert.match(sql,/t\.ticket_kind='artifact-upload'/);
+        return {
+          ticket_id:"ticket-android-123",project_id:"project-asettrack-android",
+          revision_id:"b2-android-revision",job_id:"android-job-12345678",
+          target:"android-group",source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
+          repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+          workflow_ref:claims.ref,environment:"staging",run_id:claims.runId,run_attempt:1,
+          job_status:"running",runner_run_id:claims.runId,
+          revision_source_sha256:"a".repeat(64),revision_manifest_sha256:"b".repeat(64),
+          verified_source_sha256:"a".repeat(64),verified_manifest_sha256:"b".repeat(64)
+        };
+      }
+      if(sql.includes("SELECT upload_id FROM android_b2_artifact_uploads"))
+        return {upload_id:uploadId};
+      return null;
+    },
+    batch:async statements=>{
+      batchSql=statements.map(s=>s.sql);
+      return statements.map(()=>({success:true,meta:{changes:1}}));
+    }
+  });
+  const req=new Request("https://devstudio.invalid/internal/b2-revision-runner/android-artifact-sessions",{
+    method:"POST",
+    headers:{authorization:"Bearer "+OIDC_TOKEN,"content-type":"application/json",
+      "cf-connecting-ip":"192.0.2.10","x-b2-build-ticket":ticket},
+    body:JSON.stringify({
+      job_id:"android-job-12345678",revision_id:"b2-android-revision",
+      content_type:"application/vnd.android.package-archive",file_name:"release.apk",
+      expected_sha256:"c".repeat(64),expected_bytes:1024*1024,part_count:1
+    })
+  });
+  const response=await handleB2RevisionRunnerRequest({
+    request:req,env:{...env,DB:db},verifyOidc,
+    artifactVaultFactory:async()=>({
+      startLargeFile:async args=>{
+        startedArgs=args;
+        return {fileId:"4_z-android-large-file",objectName:args.objectName};
+      }
+    })
+  });
+  assert.equal(response.status,201);
+  const payload=await response.json();
+  assert.equal(payload.status,"uploading");
+  assert.equal(payload.part_count,1);
+  assert.equal(startedArgs.contentType,"application/vnd.android.package-archive");
+  assert.equal(startedArgs.expectedBytes,1024*1024);
+  assert.match(startedArgs.objectName,/\.apk$/);
+  assert.equal(batchSql.length,2);
+  assert.match(batchSql[0],/UPDATE b2_revision_build_tickets SET consumed_at/);
+  assert.match(batchSql[1],/INSERT INTO android_b2_artifact_uploads/);
+});
+
 test("Android result ticket rejects non-artifact ticket kinds", async () => {
   let verifierCalled=false;
   const verifier=async()=>{verifierCalled=true;return {ok:true,value:claims};};

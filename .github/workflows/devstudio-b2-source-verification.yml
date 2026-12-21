@@ -471,8 +471,22 @@ jobs:
           resolver_dir,plan_path,preflight_path,source_sha,revision_id,output,summary=sys.argv[1:]
           plan=json.loads(pathlib.Path(plan_path).read_text(encoding="utf-8"))
           preflight=json.loads(pathlib.Path(preflight_path).read_text(encoding="utf-8"))
-          if preflight.get("ok") is not True or preflight.get("source_archive_sha256")!=source_sha:
-              raise SystemExit("capsule_preflight_source_binding_mismatch")
+          # The initial static inspector intentionally reports the two generated
+          # dependency inputs as missing before the trusted resolver runs. Keep
+          # source identity and structural safety checks strict, but do not
+          # require resolver outputs to exist before generating them.
+          if preflight.get("source_archive_sha256") != source_sha:
+              raise SystemExit("capsule_preflight_source_digest_mismatch")
+          if preflight.get("executed_project_code") is not False:
+              raise SystemExit("capsule_preflight_project_execution_not_false")
+          missing = preflight.get("missing_requirements", [])
+          allowed_missing = {"dependency_lockfiles", "gradle_verification_metadata"}
+          if not isinstance(missing, list) or set(missing) not in (set(), allowed_missing):
+              raise SystemExit("capsule_preflight_unexpected_missing_requirements")
+          if preflight.get("unknown_aliases") or preflight.get("unresolved_dependencies"):
+              raise SystemExit("capsule_preflight_unresolved_dependencies")
+          if preflight.get("status") not in ("static_plan_extracted", "blocked_missing_dependency_inputs"):
+              raise SystemExit("capsule_preflight_status_rejected")
           mapping={"google":"https://dl.google.com/dl/android/maven2/",
                    "gradlePluginPortal":"https://plugins.gradle.org/m2/",
                    "mavenCentral":"https://repo.maven.apache.org/maven2/",

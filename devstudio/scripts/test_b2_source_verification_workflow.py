@@ -64,6 +64,11 @@ assert text.index('ticket_path="tickets"') < text.index("/internal/b2-revision-r
 assert text.index('ticket_path="android-dependency-preflight-ticket"') < text.index("/internal/b2-revision-runner/source-bundle")
 assert text.index("/internal/b2-revision-runner/source-bundle") < text.index("verify_source_bundle.py")
 assert text.index("extract_android_dependency_plan.py") < text.index("verify_source_bundle.py")
+assert "preflight.get(\"source_archive_sha256\") != source_sha" in text, "source SHA binding must remain strict"
+assert "allowed_missing = {\"dependency_lockfiles\", \"gradle_verification_metadata\"}" in text, "only resolver-generated inputs may be missing before trusted resolution"
+assert "preflight.get(\"executed_project_code\") is not False" in text, "source project code execution must remain forbidden"
+assert "preflight.get(\"unknown_aliases\") or preflight.get(\"unresolved_dependencies\")" in text, "unresolved dependency plans must fail closed"
+assert "preflight.get(\"ok\") is not True or preflight.get(\"source_archive_sha256\")!=source_sha" not in text, "do not conflate expected pre-resolver missing inputs with source digest mismatch"
 assert text.index("verify_source_bundle.py") < text.index("/internal/b2-revision-runner/verification-report")
 assert text.index("/internal/b2-revision-runner/verification-report") < text.index('rm -rf "$work"')
 

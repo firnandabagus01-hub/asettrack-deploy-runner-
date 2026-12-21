@@ -1,6 +1,6 @@
 # PALAPA DevStudio — Build Center Policy
 
-Status: policy only. No project source has been migrated and no AsetTrack build is enabled by this document.
+Status: policy plus draft implementation in PR #531. No Worker deployment, live D1 migration, Android source transfer, or APK build has been activated by this document. Production remains locked.
 
 ## Approved build targets
 - `website`: AsetTrack Website.
@@ -59,6 +59,19 @@ No scheduled workflow may deploy to production merely because a new commit or ta
 - Do not trigger builds on every push or every pull request by default.
 - Keep artifacts short-lived; long-term private storage is handled by B2/Dropbox after quota verification.
 - If a provider requests billing activation or a payment method, stop and keep Build Center disabled.
+## Android Staging implementation gate
+
+The draft Android Group runner is separate from Website Staging. Build Center may create an `android-group` job only when all of the following match the same immutable Android revision:
+
+- B2 source registration and immutable revision attestation match the exact source and manifest SHA-256.
+- The Android dependency capsule is stored under the private B2 artifact prefix and has a verified D1 ledger receipt after independent B2 part read-back and full-object SHA-256 verification.
+- The source-free synthetic sandbox validation workflow has persisted an immutable Worker/D1 attestation for the exact `linux/amd64` Android SDK 36 / JDK 21 / Build Tools 36.0.0 image digest documented in `ANDROID_STAGING_SANDBOX_IMAGE.md`.
+- The Android queue and build-ticket routes independently enforce both the capsule and image attestation. A missing prerequisite returns a conflict and creates no job.
+- The build runner downloads source and capsule through run-bound OIDC, verifies both digests, executes only Group release lint/unit/assemble tasks inside the digest-pinned `--network=none` container, and admits the APK only after independent B2 read-back.
+- A separate one-time failure ticket records failed/cancelled Android staging jobs. No signing keys or production deployment credentials enter the runner.
+
+These controls are present only in draft PR #531. Android remains unavailable in the live Build Center until the PR is approved, merged, deployed with migrations 0027–0029, the capsule and image attestations are live, and a synthetic offline Group build passes.
+
 ## Verified revision admission gate
 
 A revision is not buildable merely because a metadata row exists. Before a job can be inserted, the same project/revision must have an immutable `revision_verifications` attestation whose source and manifest SHA-256 values exactly match the immutable `revisions` row. The attestation also records the verifier version and SHA-256 of its verification report. Missing, mismatched, or mutable attestations must fail closed.

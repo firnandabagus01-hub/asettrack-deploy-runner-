@@ -87,6 +87,7 @@ image_required = (
     "--network=none", "--read-only", "--cap-drop=ALL",
     "--security-opt no-new-privileges:true", "--user=1000:1000",
     "ANDROID_HOME/platforms/android-36", "build-tools/36.0.0",
+    "build-tools/36.0.0/apksigner", "build-tools/36.0.0/aapt",
     "/internal/b2-revision-runner/android-sandbox-image-attestations",
 )
 for needle in image_required:

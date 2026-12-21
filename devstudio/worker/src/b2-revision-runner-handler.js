@@ -269,24 +269,28 @@ export async function handleB2RevisionRunnerRequest({
         claims.repositoryId!=="1488826638" || claims.ownerId!=="352497178")
       return reject("android_sandbox_image_attestation_identity_mismatch",403);
     try {
+      const project=await env.DB.prepare(
+        "SELECT project_id FROM projects WHERE slug='asettrack-android' AND status='active'"
+      ).first();
+      if (!project?.project_id) return reject("active_android_project_not_found",404);
       const attestationId=crypto.randomUUID();
       const verifiedAt=new Date().toISOString();
       await env.DB.prepare(
         "INSERT INTO android_sandbox_image_attestations "+
-        "(attestation_id,image_ref,image_digest,platform,jdk_major,android_platform,build_tools_version,"+
+        "(attestation_id,project_id,image_ref,image_digest,platform,jdk_major,android_platform,build_tools_version,"+
         "repository_id,owner_id,workflow_sha,workflow_ref,environment,run_id,run_attempt,status,verified_at) "+
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,'staging',?,?,'verified',?) "+
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'staging',?,?,'verified',?) "+
         "ON CONFLICT(image_digest,run_id,run_attempt) DO NOTHING"
-      ).bind(attestationId,body.image_ref,body.image_digest,body.platform,body.jdk_major,
-        body.android_platform,body.build_tools_version,claims.repositoryId,claims.ownerId,
-        claims.workflowSha,claims.ref,claims.runId,Number(claims.runAttempt),verifiedAt).run();
+      ).bind(attestationId,project.project_id,body.image_ref,body.image_digest,body.platform,
+        body.jdk_major,body.android_platform,body.build_tools_version,claims.repositoryId,
+        claims.ownerId,claims.workflowSha,claims.ref,claims.runId,Number(claims.runAttempt),verifiedAt).run();
       const persisted=await env.DB.prepare(
-        "SELECT attestation_id,image_digest,status,verified_at FROM android_sandbox_image_attestations "+
-        "WHERE image_digest=? AND run_id=? AND run_attempt=? AND repository_id=? AND owner_id=? "+
-        "AND workflow_sha=? AND workflow_ref='refs/heads/main' AND environment='staging' "+
+        "SELECT attestation_id,project_id,image_digest,status,verified_at FROM android_sandbox_image_attestations "+
+        "WHERE project_id=? AND image_digest=? AND run_id=? AND run_attempt=? "+
+        "AND repository_id=? AND owner_id=? AND workflow_sha=? AND workflow_ref='refs/heads/main' AND environment='staging' "+
         "AND platform='linux/amd64' AND jdk_major=21 AND android_platform=36 AND build_tools_version='36.0.0'"
-      ).bind(body.image_digest,claims.runId,Number(claims.runAttempt),claims.repositoryId,
-        claims.ownerId,claims.workflowSha).first();
+      ).bind(project.project_id,body.image_digest,claims.runId,Number(claims.runAttempt),
+        claims.repositoryId,claims.ownerId,claims.workflowSha).first();
       if (!persisted || persisted.image_digest!==body.image_digest || persisted.status!=="verified")
         return reject("android_sandbox_image_attestation_persistence_failed",503);
       return json(201,{status:"verified",attestation_id:persisted.attestation_id,

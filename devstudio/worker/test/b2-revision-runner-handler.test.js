@@ -1682,7 +1682,8 @@ test("Android capsule read-back streams the exact finishing B2 object to its OID
       }
     })
   });
-  assert.equal(response.status,200);
+  const readbackError=response.status===200 ? null : await response.clone().json();
+  assert.equal(response.status,200,JSON.stringify(readbackError));
   assert.equal(response.headers.get("x-capsule-id"),capsule.capsule_id);
   assert.equal(response.headers.get("x-capsule-sha256"),capsule.capsule_sha256);
   assert.equal(response.headers.get("content-length"),"5");

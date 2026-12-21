@@ -99,8 +99,14 @@ def inspect_archive(path):
                 ref=match.group(1); alias=plugin_access.get(ref)
                 if not alias: unknown.append({"file":file,"reference":ref,"kind":"plugin"}); continue
                 spec=plugins[alias]
+                plugin_version=version_value(spec,versions)
+                if not spec.get("id") or not plugin_version:
+                    unknown.append({"file":file,"reference":ref,"kind":"unresolved_plugin"})
+                    continue
+                if any(x in str(plugin_version) for x in ("+","latest.","[","]","(",")",",")):
+                    raise ValueError("dependency_plan_dynamic_version_rejected")
                 plugin_refs.append({"file":file,"alias":alias,"id":spec.get("id"),
-                    "version":version_value(spec,versions),"version_spec":spec.get("version")})
+                    "version":plugin_version,"version_spec":spec.get("version")})
         # Reject unresolved dynamic/range selectors and duplicate declarations only by exact tuple.
         for d in declarations:
             v=d.get("version")
@@ -117,7 +123,7 @@ def inspect_archive(path):
         for d in declarations:
             if not d.get("version") and d.get("group") in platform_groups: d["version_managed_by_bom"]=True
         unresolved=[d for d in declarations if not d.get("group") or not d.get("name") or not d.get("version") and not d.get("platform") and not d.get("version_managed_by_bom")]
-        return {"ok":not unresolved,"status":"static_plan_extracted" if not unresolved else "static_plan_has_unresolved_versions",
+        return {"ok":not unresolved and not unknown,"status":"static_plan_extracted" if not unresolved and not unknown else "static_plan_has_unresolved_versions",
             "source_archive_sha256":hashlib.sha256(raw).hexdigest(),"version_catalog_path":catalog_path,
             "gradle_files":sorted(gradle),"dependency_declarations":declarations,
             "plugin_aliases":plugin_refs,"direct_plugins":sorted(direct_plugins,key=lambda x:(x["file"],x["id"])),"unknown_aliases":unknown,

@@ -63,7 +63,8 @@ for forbidden in (
 assert text.index('ticket_path="tickets"') < text.index("/internal/b2-revision-runner/source-bundle")
 assert text.index('ticket_path="android-dependency-preflight-ticket"') < text.index("/internal/b2-revision-runner/source-bundle")
 assert text.index("/internal/b2-revision-runner/source-bundle") < text.index("verify_source_bundle.py")
-assert text.index("extract_android_dependency_plan.py") < text.index("verify_source_bundle.py")\nassert text.index("verify_source_bundle.py") < text.index("/internal/b2-revision-runner/verification-report")
+assert text.index("extract_android_dependency_plan.py") < text.index("verify_source_bundle.py")
+assert text.index("verify_source_bundle.py") < text.index("/internal/b2-revision-runner/verification-report")
 assert text.index("/internal/b2-revision-runner/verification-report") < text.index('rm -rf "$work"')
 
 print("PASS: B2 source verification supports manual dispatch and narrowly scoped Android source preflight on main")

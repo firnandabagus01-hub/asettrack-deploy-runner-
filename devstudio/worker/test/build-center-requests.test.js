@@ -276,7 +276,7 @@ test("Build Center queues Android Group only with the exact verified B2 capsule 
   const response=await worker.fetch(
     request({...body,target:"android-group"},{cookie:await cookie()},"asettrack-android"),e
   );
-  assert.equal(response.status,202);
+  assert.equal(response.status,202,JSON.stringify(await response.clone().json()));
   const value=await response.json();
   assert.equal(value.job.target,"android-group");
   assert.equal(value.workflow,"devstudio-b2-android-staging.yml");

@@ -480,6 +480,21 @@ async function listProjectRevisions(request, session, env, slug) {
               CASE WHEN v.verification_id IS NULL THEN 0 ELSE 1 END AS verified,
               v.verified_at,
               CASE WHEN s.registration_id IS NULL AND d.delta_id IS NULL THEN 0 ELSE 1 END AS source_validated,
+              CASE WHEN EXISTS (
+                SELECT 1 FROM android_dependency_capsules c
+                WHERE c.project_id=r.project_id AND c.revision_id=r.revision_id
+                  AND c.status='verified' AND c.readback_verified_at IS NOT NULL
+                  AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256
+              ) THEN 1 ELSE 0 END AS android_capsule_verified,
+              CASE WHEN EXISTS (
+                SELECT 1 FROM android_sandbox_image_attestations i
+                WHERE i.project_id=p.project_id AND i.status='verified'
+                  AND i.image_digest='sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea'
+                  AND i.repository_id='1488826638' AND i.owner_id='352497178'
+                  AND i.workflow_ref='refs/heads/main' AND i.environment='staging'
+                  AND i.platform='linux/amd64' AND i.jdk_major=21
+                  AND i.android_platform=36 AND i.build_tools_version='36.0.0'
+              ) THEN 1 ELSE 0 END AS android_sandbox_image_verified,
               CASE WHEN d.delta_id IS NOT NULL THEN 'approved_patch_delta' ELSE s.validation_level END AS validation_level,
               COALESCE(d.created_at,s.registered_at) AS registered_at
        FROM projects p
@@ -506,6 +521,8 @@ async function listProjectRevisions(request, session, env, slug) {
       verified: row.verified === 1,
       verified_at: row.verified_at || null,
       source_validated: row.source_validated === 1,
+      android_capsule_verified: row.android_capsule_verified === 1,
+      android_sandbox_image_verified: row.android_sandbox_image_verified === 1,
       source_validation_level: row.validation_level || null,
       source_registered_at: row.registered_at || null,
       created_at: row.created_at

@@ -1,6 +1,6 @@
 # Android Staging sandbox image pin
 
-Status: **source-free synthetic image validation passes in PR CI; Worker/D1 attestation pending**. The exact digest, architecture, JDK, Android platform, and Build Tools checks have passed on recent PR commits. The OIDC attestation job is skipped for pull-request events and cannot persist the live D1 attestation until the PR is approved, merged, and the Worker is deployed. This pin does not authorize source transfer, a live Android build, signing, or production release.
+Status: **source-free synthetic image validation passes in PR CI; Worker/D1 attestation pending**. The exact digest, architecture, JDK, Android platform, and Build Tools checks have passed on recent PR commits. The OIDC attestation job is skipped for pull-request and push events; after the PR is approved, merged, and the Worker is deployed, dispatch this workflow manually from main to persist the live D1 attestation. This pin does not authorize source transfer, a live Android build, signing, or production release.
 
 ## Exact image
 

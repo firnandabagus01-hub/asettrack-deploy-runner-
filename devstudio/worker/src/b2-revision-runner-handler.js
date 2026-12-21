@@ -234,7 +234,7 @@ export async function handleB2RevisionRunnerRequest({
   if (!request || !env || !configured(env)) return unavailable();
   const url = new URL(request.url);
   if (url.search || url.hash) return reject("not_found", 404);
-  const buildPaths = [BUILD_TICKET_PATH,NEXT_JOB_PATH,RESULT_TICKET_PATH,ANDROID_RESULT_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,ARTIFACT_RECEIPT_PATH,BUILD_FAILURE_PATH,"/internal/b2-revision-runner/android-artifact-sessions","/internal/b2-revision-runner/android-artifact-parts","/internal/b2-revision-runner/android-artifact-finalize"];
+  const buildPaths = [BUILD_TICKET_PATH,NEXT_JOB_PATH,ANDROID_NEXT_JOB_PATH,ANDROID_BUILD_TICKET_PATH,ANDROID_BUILD_BUNDLE_PATH,RESULT_TICKET_PATH,ANDROID_RESULT_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,ARTIFACT_RECEIPT_PATH,BUILD_FAILURE_PATH,"/internal/b2-revision-runner/android-artifact-sessions","/internal/b2-revision-runner/android-artifact-parts","/internal/b2-revision-runner/android-artifact-finalize"];
   if (buildPaths.includes(url.pathname) &&
       (env.B2_ARTIFACT_UPLOAD_ENABLED !== "true" ||
        typeof env.B2_ARTIFACT_APPLICATION_KEY_ID !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY_ID ||

@@ -158,6 +158,9 @@ def main():
                 archive.extractall(root)
             gradle_home=next(root.glob("gradle-*/bin/gradle"),None)
             if gradle_home is None: raise ValueError("gradle_distribution_layout_invalid")
+            # ZIP extraction may not preserve executable bits on hosted runners.
+            # Enable only the checksum-verified Gradle launcher.
+            os.chmod(gradle_home,0o755)
             project=root/"resolver"
             project.mkdir()
             (project/"settings.gradle").write_text("rootProject.name = 'devstudio-trusted-dependency-resolver'\n",encoding="utf-8")

@@ -42,7 +42,7 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     environment: staging
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       WORKER_ORIGIN: https://palapa-devstudio.firnanda-bagus01.workers.dev
       OIDC_AUDIENCE: palapa-devstudio-staging
@@ -425,6 +425,45 @@ jobs:
               lines.append("Plan is diagnostic only; do not generate lockfiles until every declaration is understood.")
           with pathlib.Path(sys.argv[2]).open("a",encoding="utf-8") as f: f.write("\n".join(lines)+"\n")
           print(json.dumps(report,sort_keys=True))
+          PY
+          fi
+          if [[ "$TARGET" == "android-group" && "$plan_status" == "0" ]]; then
+            resolver_output="$work/android-dependency-inputs"
+            if ! python3 devstudio/scripts/resolve_android_dependency_plan.py \
+              --plan "$work/android-dependency-plan.json" \
+              --gradle-url "$gradle_url" \
+              --gradle-sha256 "$gradle_checksum" \
+              --output "$resolver_output" > "$work/android-dependency-resolver.json"; then
+              echo "::error::Trusted Android dependency resolution failed; source Gradle scripts were not executed."
+              python3 - "$work/android-dependency-resolver.json" <<'PY'
+          import json,pathlib,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              reason=value.get("reason","trusted_resolver_failed")
+          except Exception:
+              reason="trusted_resolver_diagnostic_unavailable"
+          print("Trusted resolver diagnostic:",str(reason)[:120])
+          PY
+              exit 1
+            fi
+            python3 - "$resolver_output" "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json,pathlib,sys
+          root=pathlib.Path(sys.argv[1])
+          manifest=json.loads((root/"resolver-manifest.json").read_text(encoding="utf-8"))
+          lines=["## Trusted Android dependency lock generation","",
+                 "Source archive SHA-256: "+manifest["source_archive_sha256"],
+                 "Dependency plan SHA-256: "+manifest["dependency_plan_sha256"],
+                 "Gradle distribution SHA-256: "+manifest["gradle_distribution_sha256"],
+                 "Lockfile SHA-256: "+manifest["lockfile_sha256"],
+                 "Verification metadata SHA-256: "+manifest["verification_metadata_sha256"],
+                 "Resolved configurations: "+", ".join(manifest["configurations"]),
+                 "Plugin markers: "+str(len(manifest["plugin_markers"])),
+                 "Source Gradle scripts executed: **No**",
+                 "Trusted synthetic build used: **Yes**",
+                 "Generated files remain ephemeral pending B2 capsule admission and Code Studio approval."]
+          with pathlib.Path(sys.argv[2]).open("a",encoding="utf-8") as summary:
+              summary.write("\n".join(lines)+"\n")
+          print(json.dumps(manifest,sort_keys=True))
           PY
           fi
           install -d -m 0700 "$work/source"

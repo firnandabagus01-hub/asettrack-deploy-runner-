@@ -115,7 +115,7 @@ test("B2 artifact vault uploads Android large files through ordered native multi
     }
     if(target.includes("b2_get_upload_part_url"))
       return Response.json({uploadUrl:"https://pod-123.backblazeb2.com",authorizationToken:"part-upload-token"});
-    if(target==="https://pod-123.backblazeb2.com")
+    if(target.startsWith("https://pod-123.backblazeb2.com/"))
       return Response.json({fileId:"4_z-large-file-123",partNumber:1,contentLength:bytes.byteLength,contentSha1:sha1});
     if(target.includes("b2_finish_large_file")) {
       const body=JSON.parse(options.body);

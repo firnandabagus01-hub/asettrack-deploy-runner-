@@ -206,4 +206,13 @@ android_order=[
 ]
 if [android_workflow.index(item) for item in android_order] != sorted(android_workflow.index(item) for item in android_order):
     raise SystemExit("FAIL: Android staging phases are not ordered source -> capsule -> offline build -> B2 APK receipt")
+if android_source_workflow.index("Submit the offline verification report") > android_source_workflow.index("Admit verified Android dependency capsule"):
+    raise SystemExit("FAIL: Android dependency capsule must be admitted only after immutable source attestation")
+image_workflow=Path(".github/workflows/devstudio-android-sandbox-image-validation.yml").read_text(encoding="utf-8")
+image_ref="ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea"
+for item in (image_ref,"--network=none","--read-only","--cap-drop=ALL","--security-opt no-new-privileges:true","--user=1000:1000","ANDROID_HOME/platforms/android-36","build-tools/36.0.0"):
+    if item not in image_workflow:
+        raise SystemExit("FAIL: Android sandbox image synthetic validation missing "+item)
+if "actions/checkout" in image_workflow or re.search(r"(?i)secrets\\.",image_workflow):
+    raise SystemExit("FAIL: Android image validation must remain source-free and secret-free")
 print("PASS: Android staging is OIDC-bound, B2-source/capsule-bound, offline, digest-pinned, and isolated from production")

@@ -101,6 +101,8 @@ test("B2 artifact vault uploads Android large files through ordered native multi
     return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
   };
   const sha1=await partSha(bytes);
+  const wholeDigest=await crypto.subtle.digest("SHA-256",bytes);
+  const wholeSha256=Array.from(new Uint8Array(wholeDigest),b=>b.toString(16).padStart(2,"0")).join("");
   const objectName="devstudio/artifacts/project-android/job-android-123/100000000099-attempt-1-"+ "a".repeat(64)+".apk";
   const calls=[];
   const fetchImpl=async(url,options={})=>{
@@ -142,10 +144,13 @@ test("B2 artifact vault uploads Android large files through ordered native multi
   const finished=await vault.finishLargeFile({fileId:started.fileId,parts:[part],expectedBytes:bytes.byteLength,expectedPartCount:1});
   assert.equal(finished.finished,true);
   assert.equal(finished.readbackVerified,false);
-  const readback=await vault.readbackLargeFileParts({fileId:started.fileId,parts:[part],expectedBytes:bytes.byteLength});
+  const readback=await vault.readbackLargeFileParts({fileId:started.fileId,parts:[part],expectedBytes:bytes.byteLength,expectedSha256:wholeSha256});
   assert.equal(readback.readbackVerified,true);
   assert.equal(readback.verifiedBytes,bytes.byteLength);
-  assert.equal(readback.verification,"independent-b2-range-readback-per-part-sha1");
+  assert.equal(readback.sha256,wholeSha256);
+  assert.equal(readback.verification,"independent-b2-range-readback-full-sha256-and-part-sha1");
+  await assert.rejects(()=>vault.readbackLargeFileParts({fileId:started.fileId,parts:[part],
+    expectedBytes:bytes.byteLength,expectedSha256:"0".repeat(64)}),/b2_artifact_large_file_readback_sha256_mismatch/);
   assert.equal(calls.filter(call=>call.url.includes("b2_start_large_file")).length,1);
   assert.equal(calls.filter(call=>call.url.includes("b2_get_upload_part_url")).length,1);
   assert.equal(calls.filter(call=>call.url.includes("b2_finish_large_file")).length,1);

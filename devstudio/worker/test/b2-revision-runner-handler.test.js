@@ -1412,8 +1412,8 @@ test("Android multipart session binds the consumed ticket to the exact staging r
       }
     })
   });
-  assert.equal(response.status,201);
   const payload=await response.json();
+  assert.equal(response.status,201,`Android multipart session rejected: ${JSON.stringify(payload)}`);
   assert.equal(payload.status,"uploading");
   assert.equal(payload.part_count,1);
   assert.equal(startedArgs.contentType,"application/vnd.android.package-archive");

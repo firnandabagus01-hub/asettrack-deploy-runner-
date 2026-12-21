@@ -1290,10 +1290,17 @@ export async function handleB2RevisionRunnerRequest({
         content_length:bytes.byteLength,sha1:expectedSha1,idempotent:false});
     } catch(error) {
       try {
-        await env.DB.prepare(
-          "UPDATE android_dependency_capsule_part_reservations SET status='failed',completed_at=? "+
-          "WHERE capsule_id=? AND part_number=? AND reservation_id=? AND status='uploading'"
-        ).bind(new Date().toISOString(),capsuleId,partNumber,reservationId).run();
+        const failedAt=new Date().toISOString();
+        await env.DB.batch([
+          env.DB.prepare(
+            "UPDATE android_dependency_capsule_part_reservations SET status='failed',completed_at=? "+
+            "WHERE capsule_id=? AND part_number=? AND reservation_id=? AND status='uploading'"
+          ).bind(failedAt,capsuleId,partNumber,reservationId),
+          env.DB.prepare(
+            "UPDATE android_dependency_capsules SET status='failed' "+
+            "WHERE capsule_id=? AND status='uploading'"
+          ).bind(capsuleId)
+        ]);
       } catch {}
       const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_capsule_part_upload_failed";
       console.error("[DevStudio Android capsule part]",JSON.stringify({errorCode:reason}));

@@ -1711,7 +1711,7 @@ test("Android sandbox image attestation accepts only the immutable published dig
       image_digest:args[0],status:"verified",verified_at:"2026-12-21T16:00:00.000Z"};
   }});
   const response=await handleB2RevisionRunnerRequest({
-    request("/internal/b2-revision-runner/android-sandbox-image-attestations",{
+    request:request("/internal/b2-revision-runner/android-sandbox-image-attestations",{
       body:{image_ref:"ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",
         image_digest:"sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",
         platform:"linux/amd64",jdk_major:21,android_platform:36,build_tools_version:"36.0.0"}

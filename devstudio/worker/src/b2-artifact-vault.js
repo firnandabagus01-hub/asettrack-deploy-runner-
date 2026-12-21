@@ -364,6 +364,27 @@ export async function createB2ArtifactVault({
         throw new Error("b2_artifact_large_file_readback_sha256_mismatch");
       return Object.freeze({ fileId, readbackVerified: true, verifiedBytes: offset,
         sha256: actualSha256, verification: "independent-b2-range-readback-full-sha256-and-part-sha1" });
+    },
+    // Stream a previously read-back-verified large immutable capsule to its
+    // OIDC-bound consumer; the caller rechecks the advertised SHA-256 locally.
+    async downloadLargeFile({ fileId, maximumBytes = 1280 * 1024 * 1024 }) {
+      if (typeof fileId !== "string" || !/^[A-Za-z0-9_-]{8,256}$/.test(fileId) ||
+          !Number.isSafeInteger(maximumBytes) || maximumBytes < 1 || maximumBytes > 1280 * 1024 * 1024)
+        throw new Error("b2_artifact_large_file_download_rejected");
+      const url = new URL(readerDownloadBase + "/b2api/v4/b2_download_file_by_id");
+      url.searchParams.set("fileId", fileId);
+      const response = await fetchImpl(url.toString(), {
+        method: "GET", headers: { authorization: readerToken },
+        signal: AbortSignal.timeout(15 * 60 * 1000)
+      });
+      if (!response.ok || !response.body)
+        throw new Error("b2_artifact_large_file_download_failed");
+      const rawLength = response.headers.get("content-length");
+      if (!rawLength || !/^\\d+$/.test(rawLength) || Number(rawLength) < 1 ||
+          Number(rawLength) > maximumBytes)
+        throw new Error("b2_artifact_large_file_download_size_rejected");
+      return Object.freeze({ body: response.body, contentLength: Number(rawLength),
+        contentType: response.headers.get("content-type") || "application/zip" });
     }
   });
 }

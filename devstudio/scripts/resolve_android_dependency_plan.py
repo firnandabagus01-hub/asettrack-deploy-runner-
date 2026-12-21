@@ -128,10 +128,10 @@ def gradle_build(plan,plugins):
       # Gradle does not invoke compatibility rules when a producer omits an
       # attribute. Model platform-neutral/Android variants explicitly while
       # preserving published JVM/AWT/desktop variants for strict Android selection.
-      // Guava 32.1.3-android is published as a POM with Android API/runtime
-      // variants but no Kotlin platform attribute. A global component rule can
-      // leave those POM-derived variants unchanged, so normalize this exact
-      // module explicitly before applying the general neutral-variant rule.
+      # Guava 32.1.3-android is published as a POM with Android API/runtime
+      # variants but no Kotlin platform attribute. A global component rule can
+      # leave those POM-derived variants unchanged, so normalize this exact
+      # module explicitly before applying the general neutral-variant rule.
       'components { withModule("com.google.guava:guava") { details -> details.allVariants { variant ->',
       '  def variantName = variant.name.toLowerCase()',
       '  if (variantName.startsWith("android")) {',

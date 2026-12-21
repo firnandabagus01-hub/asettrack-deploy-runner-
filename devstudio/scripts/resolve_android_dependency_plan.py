@@ -75,7 +75,7 @@ def validate_plan(plan):
 def gradle_build(plan,plugins):
     configs=plan["configuration_names"]
     lines=[
-      "repositories { google(); mavenCentral(); gradlePluginPortal() }",
+      "repositories { google(); mavenCentral(); maven { url = uri("https://plugins.gradle.org/m2") } }",
       "dependencyLocking { lockAllConfigurations() }",
       "configurations {"
     ]

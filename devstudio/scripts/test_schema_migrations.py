@@ -534,6 +534,97 @@ def main():
         "UPDATE audit_events SET action='tampered' WHERE event_id='event-1'",
         label="audit mutation",
     )
+    # Android large artifacts use a separate B2 multipart ledger; Website's
+    # 50 MiB artifact row and admission contract remain unchanged.
+    db.execute(
+        "INSERT INTO environments(environment_id,project_id,name) VALUES(?,?,?)",
+        ("android-stage", "p3", "staging"),
+    )
+    db.execute(
+        """INSERT INTO jobs
+           (job_id,project_id,revision_id,environment_id,target,status,requested_by)
+           VALUES(?,?,?,?,?,'queued',?)""",
+        ("android-multipart-job", "p3", "b2-android", "android-stage", "android-group", "operator"),
+    )
+    db.execute(
+        "UPDATE jobs SET status='running',runner_run_id=? WHERE job_id=?",
+        ("100000000099", "android-multipart-job"),
+    )
+    db.execute(
+        """INSERT INTO b2_revision_build_tickets
+           (ticket_id,ticket_sha256,ticket_kind,project_id,revision_id,job_id,target,
+            source_sha256,manifest_sha256,repository_id,owner_id,workflow_sha,
+            workflow_ref,environment,run_id,run_attempt,expires_at)
+           VALUES(?,?,'artifact-upload',?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,
+            '2099-12-31T23:59:59.000Z')""",
+        ("android-artifact-ticket", "1" * 64, "p3", "b2-android",
+         "android-multipart-job", "android-group", "a" * 64, "b" * 64,
+         "1488826638", "352497178", "e" * 40, "100000000099"),
+    )
+    db.execute(
+        "UPDATE b2_revision_build_tickets SET consumed_at='2026-12-21T00:00:00.000Z' WHERE ticket_id=?",
+        ("android-artifact-ticket",),
+    )
+    db.execute(
+        """INSERT INTO android_b2_artifact_uploads
+           (upload_id,job_id,project_id,revision_id,ticket_id,b2_file_id,object_key,
+            file_name,content_type,expected_sha256,expected_bytes,part_count,
+            run_id,run_attempt,status)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,'uploading')""",
+        ("android-upload-1", "android-multipart-job", "p3", "b2-android",
+         "android-artifact-ticket", "4_z-upload-file-id",
+         "devstudio/artifacts/android-group/android-multipart-job/build.apk",
+         "build.apk", "application/vnd.android.package-archive", "c" * 64,
+         10 * 1024 * 1024, 2, "100000000099"),
+    )
+    db.execute(
+        """INSERT INTO android_b2_artifact_upload_parts
+           (upload_id,part_number,content_length,sha1,b2_file_id)
+           VALUES(?,1,?,?,?)""",
+        ("android-upload-1", 5 * 1024 * 1024, "d" * 40, "4_z-upload-file-id"),
+    )
+    rejected(
+        db,
+        """UPDATE android_b2_artifact_uploads SET status='finishing'
+           WHERE upload_id='android-upload-1'""",
+        label="multipart finish with missing part",
+    )
+    db.execute(
+        """INSERT INTO android_b2_artifact_upload_parts
+           (upload_id,part_number,content_length,sha1,b2_file_id)
+           VALUES(?,2,?,?,?)""",
+        ("android-upload-1", 5 * 1024 * 1024, "e" * 40, "4_z-upload-file-id"),
+    )
+    db.execute(
+        "UPDATE android_b2_artifact_uploads SET status='finishing' WHERE upload_id='android-upload-1'"
+    )
+    rejected(
+        db,
+        """UPDATE android_b2_artifact_uploads
+           SET status='verified',readback_verified_at='2026-12-21T00:01:00.000Z'
+           WHERE upload_id='android-upload-1'""",
+        label="multipart verification without a B2 read-back receipt transition",
+    )
+    db.execute(
+        """UPDATE android_b2_artifact_uploads
+           SET status='verified',readback_verified_at='2026-12-21T00:02:00.000Z'
+           WHERE upload_id='android-upload-1'"""
+    )
+    rejected(
+        db,
+        "UPDATE android_b2_artifact_uploads SET expected_bytes=? WHERE upload_id='android-upload-1'",
+        (1,),
+        "Android multipart upload identity mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM android_b2_artifact_upload_parts WHERE upload_id='android-upload-1'",
+        label="Android multipart part receipt deletion",
+    )
+    assert db.execute(
+        "SELECT COUNT(*) FROM android_b2_artifact_uploads WHERE status='verified'"
+    ).fetchone()[0] == 1
+
     db.close()
     print("PASS: migration applies to SQLite-compatible D1 schema")
     print("PASS: immutable verified-revision attestation and exact source/manifest hash binding")

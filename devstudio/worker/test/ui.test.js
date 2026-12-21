@@ -19,3 +19,10 @@ test("Staging and Backup UI use live job state and accurately distinguish histor
 test("Static workspace pages no longer contradict verified Website staging and B2 source state",()=>{assert.ok(dashboard.includes("Website staging berhasil"));assert.ok(dashboard.includes("7.731.112 byte"));assert.ok(dashboard.includes("B2 QUEUE · AUTO POLL"));assert.ok(dashboard.includes("Attestation tersedia"));assert.ok(!dashboard.includes("Build Center sedang dipersiapkan"));assert.ok(!dashboard.includes("Semua eksekusi staging masih terkunci"));assert.ok(!dashboard.includes("7.731.064 byte"));});
 test("workspace API failures visibly lock every live workspace module",()=>{for(const page of ["dashboard","android","website","build","code","generator","staging","backup","activity","release"]){assert.ok(app.includes('"'+page+'"'))}assert.match(app,/function renderWorkspaceFailure\(error\)/);assert.match(app,/panel\.dataset\.state="locked"/)});
 test("Generator exposes bounded, deterministic preview-only approved templates",()=>{assert.match(dashboard,/id="generator-form"/);assert.match(dashboard,/id="generator-template"/);assert.match(dashboard,/id="generator-output"[^>]*readonly/);assert.match(app,/function buildGeneratorPreview\(template, project, scope\)/);assert.match(app,/README\.md/);assert.match(app,/CHANGE_PLAN\.md/);assert.match(app,/ACCEPTANCE_CHECKLIST\.md/);assert.match(app,/Nama proyek tidak valid/);assert.match(app,/Template tidak terdaftar/);assert.match(app,/tidak disimpan/);assert.doesNotMatch(app,/child_process|eval\(|new Function/)});
+
+test("Build Center downloads verified Android APKs as direct B2 streams rather than buffering large APK blobs",()=>{
+  assert.ok(app.includes('if(job.target==="android-group")'));
+  assert.ok(app.includes("Unduh APK · streaming B2"));
+  assert.ok(app.includes('link.href=artifactUrl'));
+  assert.ok(app.includes('link.download="palapa-android-group-"+job.job_id+".apk"'));
+});

@@ -234,6 +234,94 @@ export async function createB2ArtifactVault({
         objectName, fileId: receipt.fileId, storedBytes: bytes.byteLength,
         contentType, sha256: expectedSha256, readbackVerified: true, immutable: true
       });
+,
+    // Android artifacts exceed the single-request 50 MiB Worker limit. These
+    // methods implement B2's native large-file protocol; finish is not a
+    // verification receipt until a separate read-back check succeeds.
+    async startLargeFile({ objectName, contentType, expectedBytes }) {
+      if (typeof objectName !== "string" || !objectName.startsWith(PREFIX) ||
+          objectName.length > 512 || objectName.includes("\\\\") ||
+          objectName.split("/").some(part => !part || part === "." || part === "..") ||
+          !["application/zip","application/vnd.android.package-archive"].includes(contentType) ||
+          !Number.isSafeInteger(expectedBytes) || expectedBytes < 1 || expectedBytes > 1280 * 1024 * 1024)
+        throw new Error("b2_artifact_large_file_request_rejected");
+      const existing = await apiJson("b2_list_file_names", {
+        bucketId: expectedBucketId, prefix: objectName, maxFileCount: 1
+      }, true);
+      if (Array.isArray(existing.files) && existing.files.some(file => file?.fileName === objectName))
+        throw new Error("b2_artifact_object_already_exists");
+      const result = await apiJson("b2_start_large_file", {
+        bucketId: expectedBucketId, fileName: objectName, contentType,
+        fileInfo: { "src-expected-bytes": String(expectedBytes) }
+      });
+      if (typeof result.fileId !== "string" || !result.fileId ||
+          result.fileName !== objectName || result.bucketId !== expectedBucketId)
+        throw new Error("b2_artifact_large_file_start_receipt_mismatch");
+      return Object.freeze({ fileId: result.fileId, objectName, expectedBytes, contentType });
+    },
+    async uploadLargeFilePart({ fileId, partNumber, bytes, expectedSha1 }) {
+      if (typeof fileId !== "string" || !/^[A-Za-z0-9_-]{8,256}$/.test(fileId) ||
+          !Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > 10000 ||
+          !(bytes instanceof Uint8Array) || bytes.byteLength < 1 ||
+          bytes.byteLength > 100 * 1024 * 1024 ||
+          !/^[a-f0-9]{40}$/.test(expectedSha1 || ""))
+        throw new Error("b2_artifact_large_file_part_rejected");
+      const actual = await crypto.subtle.digest("SHA-1", bytes);
+      const actualSha1 = Array.from(new Uint8Array(actual), b => b.toString(16).padStart(2, "0")).join("");
+      if (actualSha1 !== expectedSha1) throw new Error("b2_artifact_large_file_part_sha1_mismatch");
+      const upload = await apiJson("b2_get_upload_part_url", { fileId });
+      if (typeof upload.uploadUrl !== "string" || typeof upload.authorizationToken !== "string")
+        throw new Error("b2_artifact_large_file_part_url_invalid");
+      const uploadUrl = new URL(upload.uploadUrl);
+      if (uploadUrl.protocol !== "https:" ||
+          !/^pod-[0-9]+(?:-[0-9]+-[0-9]+)?\.backblaze(?:b2)?\.com$/i.test(uploadUrl.hostname) ||
+          uploadUrl.username || uploadUrl.password || uploadUrl.search || uploadUrl.hash)
+        throw new Error("b2_artifact_large_file_part_url_rejected");
+      const response = await fetchImpl(uploadUrl.toString(), {
+        method: "POST",
+        headers: {
+          authorization: upload.authorizationToken,
+          "x-bz-part-number": String(partNumber),
+          "content-length": String(bytes.byteLength),
+          "x-bz-content-sha1": expectedSha1
+        },
+        body: bytes,
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      const receipt = await readJson(response);
+      if (receipt.fileId !== fileId || receipt.partNumber !== partNumber ||
+          receipt.contentLength !== bytes.byteLength || receipt.contentSha1 !== expectedSha1)
+        throw new Error("b2_artifact_large_file_part_receipt_mismatch");
+      return Object.freeze({ fileId, partNumber, contentLength: bytes.byteLength, contentSha1: expectedSha1 });
+    },
+    async finishLargeFile({ fileId, parts, expectedBytes, expectedPartCount }) {
+      if (typeof fileId !== "string" || !/^[A-Za-z0-9_-]{8,256}$/.test(fileId) ||
+          !Array.isArray(parts) || parts.length < 1 || parts.length > 10000 ||
+          !Number.isSafeInteger(expectedBytes) || expectedBytes < 1 || expectedBytes > 1280 * 1024 * 1024 ||
+          expectedPartCount !== parts.length)
+        throw new Error("b2_artifact_large_file_finish_rejected");
+      let total = 0;
+      const hashes = [];
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (!part || part.partNumber !== i + 1 ||
+            !Number.isSafeInteger(part.contentLength) || part.contentLength < 1 ||
+            !/^[a-f0-9]{40}$/.test(part.contentSha1 || ""))
+          throw new Error("b2_artifact_large_file_parts_incomplete");
+        total += part.contentLength;
+        hashes.push(part.contentSha1);
+      }
+      if (total !== expectedBytes) throw new Error("b2_artifact_large_file_size_mismatch");
+      const receipt = await apiJson("b2_finish_large_file", { fileId, partSha1Array: hashes });
+      if (receipt.fileId !== fileId || !Number.isSafeInteger(receipt.contentLength) ||
+          receipt.contentLength !== expectedBytes || typeof receipt.fileName !== "string" ||
+          !receipt.fileName.startsWith(PREFIX))
+        throw new Error("b2_artifact_large_file_finish_receipt_mismatch");
+      return Object.freeze({
+        fileId, objectName: receipt.fileName, storedBytes: receipt.contentLength,
+        contentType: receipt.contentType, finished: true, readbackVerified: false
+      });
+    }
     }
   });
 }

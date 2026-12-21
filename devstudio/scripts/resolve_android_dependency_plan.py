@@ -119,19 +119,26 @@ def gradle_build(plan,plugins):
       # has no source AGP plugin, so reproduce only this narrow attribute rule.
       'class AndroidJvmKotlinPlatformCompatibilityRule implements org.gradle.api.attributes.AttributeCompatibilityRule<String> {',
       '  void execute(org.gradle.api.attributes.CompatibilityCheckDetails<String> details) {',
-      '    if (details.consumerValue == "androidJvm" && (details.producerValue == "jvm" || details.producerValue == null)) details.compatible()',
+      '    if (details.consumerValue == "androidJvm" && details.producerValue == "jvm") details.compatible()',
+      '  }',
+      '}',
+      'class AndroidJvmKotlinPlatformDisambiguationRule implements org.gradle.api.attributes.AttributeDisambiguationRule<String> {',
+      '  void execute(org.gradle.api.attributes.MultipleCandidatesDetails<String> details) {',
+      '    if (details.consumerValue == "androidJvm" && details.candidateValues.contains("androidJvm")) details.closestMatch("androidJvm")',
       '  }',
       '}',
       'repositories { google(); maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }; mavenCentral(); maven { url = uri("https://plugins.gradle.org/m2") } }',
       'def kotlinPlatformAttribute = org.gradle.api.attributes.Attribute.of("org.jetbrains.kotlin.platform.type", String)',
       'dependencies.attributesSchema.attribute(kotlinPlatformAttribute).compatibilityRules.add(AndroidJvmKotlinPlatformCompatibilityRule)',
-      # Gradle does not invoke compatibility rules when a producer omits an
-      # attribute. Model platform-neutral/Android variants explicitly while
-      # preserving published JVM/AWT/desktop variants for strict Android selection.
+      'dependencies.attributesSchema.attribute(kotlinPlatformAttribute).disambiguationRules.add(AndroidJvmKotlinPlatformDisambiguationRule)',
+      # Normalize missing metadata by the published variant name. Android
+      # variants become androidJvm; JRE/AWT/Desktop variants become jvm. The
+      # disambiguation rule prefers Android when both are available.
       'components { all { details -> details.allVariants { variant ->',
       '  def variantName = variant.name.toLowerCase()',
-      '  if (!variant.attributes.contains(kotlinPlatformAttribute) && !variantName.contains("jre") && !variantName.contains("awt") && !variantName.contains("desktop")) {',
-      '    variant.attributes.attribute(kotlinPlatformAttribute, "androidJvm")',
+      '  if (!variant.attributes.contains(kotlinPlatformAttribute)) {',
+      '    if (variantName.contains("android")) variant.attributes.attribute(kotlinPlatformAttribute, "androidJvm")',
+      '    else if (variantName.contains("jre") || variantName.contains("awt") || variantName.contains("desktop")) variant.attributes.attribute(kotlinPlatformAttribute, "jvm")',
       '  }',
       '} } }',
       "dependencyLocking { lockAllConfigurations() }",

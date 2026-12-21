@@ -71,7 +71,7 @@ def build(resolver_dir, source_sha, revision_id, agp, kotlin, repositories, outp
             raise ValueError("capsule_cache_symlink_rejected")
         if not p.is_file():
             continue
-        rel=p.relative_to(root/"gradle-home").as_posix()
+        rel="gradle-home/"+p.relative_to(root/"gradle-home").as_posix()
         safe_relative(rel)
         size=p.stat().st_size
         if size<1:

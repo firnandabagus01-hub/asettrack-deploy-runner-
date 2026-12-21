@@ -42,7 +42,7 @@ BEGIN
     'android-sandbox-image-verified:'||NEW.attestation_id,
     'github-actions:'||NEW.repository_id||':'||NEW.run_id||':'||NEW.run_attempt,
     'build.android_sandbox_image.verified',
-    'android_sandbox_image_attestation',NEW.attestation_id,NULL,
+    'android_sandbox_image_attestation',NEW.attestation_id,'project-asettrack-android',
     json_object('image_ref',NEW.image_ref,'image_digest',NEW.image_digest,
       'platform',NEW.platform,'jdk_major',NEW.jdk_major,
       'android_platform',NEW.android_platform,'build_tools_version',NEW.build_tools_version,

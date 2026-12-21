@@ -715,6 +715,10 @@ jobs:
             part_bytes="$(stat -c '%s' "$part_file")"
             [[ "$part_bytes" == "$chunk_size" ]] || { echo "::error::Android capsule part length mismatch."; exit 1; }
             part_sha1="$(sha1sum "$part_file" | cut -d' ' -f1)"
+            if (( part > 1 )); then
+              # Stay below the Worker AUTH_RATE_LIMITER (10 requests / 60 seconds).
+              sleep 10
+            fi
             token="$(get_oidc)"
           echo "::add-mask::$token"
             status="$(curl --silent --show-error --max-time 180 --output "$work/capsule-part-response.json" --write-out '%{http_code}' \

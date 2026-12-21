@@ -1347,13 +1347,14 @@ export async function handleB2RevisionRunnerRequest({
           reservation.expected_bytes!==bytes.byteLength || reservation.expected_sha1!==expectedSha1)
         return reject("android_capsule_part_reservation_conflict",409);
       if (reservation.status!=="uploading") return reject("android_capsule_part_reservation_closed",409);
+      // This route only uploads a part. Reader authorization is retained for
+      // session listing and final independent read-back, not repeated per part.
       const vault=await artifactVaultFactory({
         applicationKeyId:env.B2_ARTIFACT_APPLICATION_KEY_ID,
         applicationKey:env.B2_ARTIFACT_APPLICATION_KEY,
-        readerApplicationKeyId:env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
-        readerApplicationKey:env.B2_ARTIFACT_READ_APPLICATION_KEY,
         expectedBucketId:env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
-        expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
+        expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME,
+        readerAccess:false
       });
       const receipt=await vault.uploadLargeFilePart({
         fileId:capsule.b2_file_id,partNumber,bytes,expectedSha1,sha1Verified:true

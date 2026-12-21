@@ -1705,10 +1705,12 @@ const imageVerifyOidc=async({token,expected})=>({
 });
 test("Android sandbox image attestation accepts only the immutable published digest and exact toolchain", async () => {
   const db=dbWith({first:async(sql,args)=>{
+    if(sql.includes("SELECT project_id FROM projects")) return {project_id:"project-asettrack-android"};
     assert.match(sql,/android_sandbox_image_attestations/);
-    assert.equal(args[0],"sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea");
+    assert.equal(args[1],"sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea");
     return {attestation_id:"55555555-5555-4555-8555-555555555555",
-      image_digest:args[0],status:"verified",verified_at:"2026-12-21T16:00:00.000Z"};
+      project_id:"project-asettrack-android",image_digest:args[1],
+      status:"verified",verified_at:"2026-12-21T16:00:00.000Z"};
   }});
   const response=await handleB2RevisionRunnerRequest({
     request:request("/internal/b2-revision-runner/android-sandbox-image-attestations",{

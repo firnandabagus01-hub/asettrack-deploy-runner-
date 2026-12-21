@@ -291,7 +291,8 @@ export async function handleB2RevisionRunnerRequest({
     const claims=auth.claims;
     try {
       const row=await env.DB.prepare(
-        "SELECT j.job_id,j.project_id,j.revision_id,j.target,r.source_sha256,r.manifest_sha256 "+
+        "SELECT j.job_id,j.project_id,j.revision_id,j.target,r.source_sha256,r.manifest_sha256,"+
+        "c.capsule_sha256,c.expected_bytes AS capsule_bytes,c.object_key AS capsule_object_key "+
         "FROM jobs j INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
         "INNER JOIN revisions r ON r.project_id=j.project_id AND r.revision_id=j.revision_id "+
         "INNER JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id "+
@@ -303,7 +304,8 @@ export async function handleB2RevisionRunnerRequest({
         "WHERE j.job_id=? AND j.revision_id=? AND j.target='android-group' AND j.status='queued' "+
         "AND j.runner_run_id IS NULL AND e.name='staging' AND e.approval_required=1 "+
         "AND s.validation_level='archive_safety_required_paths' "+
-        "AND p.slug='asettrack-android' AND p.status='active'"
+        "AND p.slug='asettrack-android' AND p.status='active' "+
+        "ORDER BY c.readback_verified_at DESC,c.capsule_id DESC LIMIT 1"
       ).bind(body.job_id,body.revision_id).first();
       if (!row) return reject("verified_android_staging_job_not_found",404);
       const ticket=base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -367,7 +369,9 @@ export async function handleB2RevisionRunnerRequest({
       return json(201,{ticket,ticket_id:ticketId,failure_ticket:failureTicket,
         failure_ticket_id:failureTicketId,ticket_kind:"build-download",
         target:"android-group",job_id:row.job_id,revision_id:row.revision_id,
-        source_sha256:row.source_sha256,manifest_sha256:row.manifest_sha256,expires_at:expiresAt});
+        source_sha256:row.source_sha256,manifest_sha256:row.manifest_sha256,
+        capsule_sha256:row.capsule_sha256,capsule_bytes:row.capsule_bytes,
+        capsule_object_key:row.capsule_object_key,expires_at:expiresAt});
     } catch(error) {
       const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_build_ticket_issue_failed";
       return reject(reason,503);

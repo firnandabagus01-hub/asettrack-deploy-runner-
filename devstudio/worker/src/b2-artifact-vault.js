@@ -380,7 +380,7 @@ export async function createB2ArtifactVault({
       if (!response.ok || !response.body)
         throw new Error("b2_artifact_large_file_download_failed");
       const rawLength = response.headers.get("content-length");
-      if (!rawLength || !/^\\d+$/.test(rawLength) || Number(rawLength) < 1 ||
+      if (!rawLength || !/^\d+$/.test(rawLength) || Number(rawLength) < 1 ||
           Number(rawLength) > maximumBytes)
         throw new Error("b2_artifact_large_file_download_size_rejected");
       return Object.freeze({ body: response.body, contentLength: Number(rawLength),

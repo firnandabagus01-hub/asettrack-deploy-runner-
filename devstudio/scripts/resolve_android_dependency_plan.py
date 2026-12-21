@@ -119,7 +119,16 @@ def gradle_build(plan,plugins):
       "configurations {"
     ]
     for cfg in configs:
-        lines.append(f'  {cfg} {{ canBeResolved = true; canBeConsumed = false }}')
+        lines += [
+          f'  {cfg} {{',
+          '    canBeResolved = true',
+          '    canBeConsumed = false',
+          '    attributes {',
+          '      attribute(Attribute.of("org.jetbrains.kotlin.platform.type", String), "androidJvm")',
+          '      attribute(Attribute.of("ui", String), "android")',
+          '    }',
+          '  }'
+        ]
     lines += ["  pluginClasspath { canBeResolved = true; canBeConsumed = false }","}","dependencies {"]
     # Carry every declared platform into each configuration. This models the
     # Android variant inheritance needed by test/debug configurations without

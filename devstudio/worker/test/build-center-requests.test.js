@@ -197,12 +197,15 @@ test("Build Center queues a verified B2-native Website revision without a legacy
           revision_id:body.revision_id,source_sha256:"a".repeat(64),
           manifest_sha256:"b".repeat(64)
         };
+        if(sql.includes("SELECT job_id,revision_id,target,status FROM jobs"))
+          return {job_id:"job-website-01",revision_id:body.revision_id,target:"website",status:"queued"};
+        if(sql.includes("SELECT event_id FROM audit_events")) return {event_id:"audit-website-01"};
         return null;
       }};}};
     },
     async batch(statements){
       assert.equal(statements.length,2);
-      return [{meta:{changes:1}},{meta:{changes:1}}];
+      return [{success:true},{success:true}];
     }
   };
   const e=enabled(DB);
@@ -223,13 +226,15 @@ test("Build Center queues a verified B2-native Website revision without a legacy
   assert.equal(value.dispatch,"queued_for_runner_poll");
   assert.equal(value.workflow,"devstudio-b2-website-staging.yml");
   assert.equal(value.job.status,"queued");
+  assert.equal(value.job.target,"website");
   assert.equal(value.job.revision_id,body.revision_id);
   assert.equal(value.claim_id,undefined);
   assert.match(calls[0].sql,/source_vault_registrations/);
   assert.match(calls[1].sql,/INSERT INTO jobs/);
   assert.match(calls[1].sql,/source_vault_registrations/);
   assert.match(calls[2].sql,/build\.b2_website_staging\.requested/);
-  assert.match(calls[2].values[2],/b2-registration-01/);
+  assert.equal(calls[2].values[2],"build.b2_website_staging.requested");
+  assert.match(calls[2].values[3],/b2-registration-01/);
 });
 
 test("Build Center rejects B2 Website runner admission on a non-Website project slug", async () => {

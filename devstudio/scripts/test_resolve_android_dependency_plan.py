@@ -48,6 +48,7 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('details.compatible()',build)
         self.assertIn('details.allVariants { variant ->',build)
         self.assertIn('variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',build)
+        self.assertIn('google { content { excludeModule("com.google.guava", "guava") } }',build)
         self.assertIn('metadataSources { mavenPom(); artifact() }',build)
         self.assertIn('includeModule("com.google.guava", "guava")',build)
         self.assertIn('dependencies { components { withModule("com.google.guava:guava")',build)

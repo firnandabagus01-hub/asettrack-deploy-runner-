@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Resolve a trusted synthetic Android dependency plan without running project Gradle code."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+COORD = re.compile(r"^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.+_-]+$")
+PLUGIN = re.compile(r"^[A-Za-z0-9_.-]+$")
+CONFIG = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
+MAX_PLAN = 2 * 1024 * 1024
+MAX_DIST = 250 * 1024 * 1024
+
+def sha256(path):
+    digest=hashlib.sha256()
+    with open(path,"rb") as stream:
+        for block in iter(lambda:stream.read(1024*1024),b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+def safe_version(value):
+    return (isinstance(value,str) and bool(re.fullmatch(r"[A-Za-z0-9_.-]+",value))
+            and not value.startswith("latest.") and value.lower() not in ("latest","release","integration"))
+
+def validate_plan(plan):
+    if not isinstance(plan,dict) or plan.get("ok") is not True:
+        raise ValueError("dependency_plan_not_ready")
+    source_sha=plan.get("source_archive_sha256","")
+    if not re.fullmatch(r"[a-f0-9]{64}",source_sha):
+        raise ValueError("dependency_plan_source_sha_invalid")
+    configs=plan.get("configuration_names")
+    if not isinstance(configs,list) or not configs or len(configs)>40:
+        raise ValueError("dependency_plan_configurations_invalid")
+    for name in configs:
+        if not isinstance(name,str) or not CONFIG.fullmatch(name):
+            raise ValueError("dependency_plan_configuration_rejected")
+    declarations=plan.get("dependency_declarations")
+    if not isinstance(declarations,list) or not declarations or len(declarations)>1000:
+        raise ValueError("dependency_plan_declarations_invalid")
+    for item in declarations:
+        if not isinstance(item,dict) or item.get("configuration") not in configs:
+            raise ValueError("dependency_plan_declaration_invalid")
+        group,name,version=item.get("group"),item.get("name"),item.get("version")
+        if not isinstance(group,str) or not re.fullmatch(r"[A-Za-z0-9_.-]+",group):
+            raise ValueError("dependency_plan_group_rejected")
+        if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9_.-]+",name):
+            raise ValueError("dependency_plan_name_rejected")
+        if item.get("platform") is True:
+            if not safe_version(version):
+                raise ValueError("dependency_plan_bom_version_missing")
+        elif item.get("version_managed_by_bom") is True:
+            if not isinstance(item.get("bom_coordinate"),str) or not COORD.fullmatch(item["bom_coordinate"]):
+                raise ValueError("dependency_plan_bom_binding_invalid")
+        elif not safe_version(version):
+            raise ValueError("dependency_plan_version_missing")
+    plugins=[]
+    for item in plan.get("plugin_aliases",[])+plan.get("direct_plugins",[]):
+        plugin_id,version=item.get("id"),item.get("version")
+        if not isinstance(plugin_id,str) or not PLUGIN.fullmatch(plugin_id):
+            raise ValueError("dependency_plan_plugin_id_rejected")
+        if not safe_version(version):
+            raise ValueError("dependency_plan_plugin_version_rejected")
+        plugins.append((plugin_id,version))
+    if not plugins:
+        raise ValueError("dependency_plan_plugins_missing")
+    return sorted(set(plugins))
+
+def gradle_build(plan,plugins):
+    configs=plan["configuration_names"]
+    lines=[
+      "repositories { google(); mavenCentral(); maven { url = uri("https://plugins.gradle.org/m2") } }",
+      "dependencyLocking { lockAllConfigurations() }",
+      "configurations {"
+    ]
+    for cfg in configs:
+        lines.append(f'  {cfg} {{ canBeResolved = true; canBeConsumed = false }}')
+    lines += ["  pluginClasspath { canBeResolved = true; canBeConsumed = false }","}","dependencies {"]
+    # Carry every declared platform into each configuration. This models the
+    # Android variant inheritance needed by test/debug configurations without
+    # loading the source Android Gradle Plugin or source build scripts.
+    boms={}
+    for item in plan["dependency_declarations"]:
+        if item.get("platform"):
+            boms[(item["group"],item["name"],item["version"])]=True
+    for cfg in configs:
+        for group,name,version in sorted(boms):
+            lines.append(f'  add("{cfg}", platform("{group}:{name}:{version}"))')
+    for item in plan["dependency_declarations"]:
+        cfg=item["configuration"]
+        if item.get("platform"):
+            continue
+        version=item.get("version")
+        if version:
+            coordinate=f'{item["group"]}:{item["name"]}:{version}'
+            lines.append(f'  add("{cfg}", "{coordinate}")')
+        else:
+            coordinate=f'{item["group"]}:{item["name"]}'
+            lines.append(f'  add("{cfg}", "{coordinate}")')
+    for plugin_id,version in plugins:
+        lines.append(f'  add("pluginClasspath", "{plugin_id}:{plugin_id}.gradle.plugin:{version}")')
+    lines += [
+      "}",
+      "tasks.register('resolveTrustedPlan') {",
+      "  doLast {",
+      "    configurations.findAll { it.canBeResolved }.each { cfg ->",
+      "      println('TRUSTED_RESOLVED_CONFIGURATION=' + cfg.name)",
+      "      cfg.incoming.artifactView { lenient(false) }.artifacts.artifacts.each { artifact ->",
+      "        println('TRUSTED_RESOLVED_ARTIFACT=' + artifact.id.componentIdentifier.displayName)",
+      "      }",
+      "    }",
+      "  }",
+      "}"
+    ]
+    return "\n".join(lines)+"\n"
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plan",required=True)
+    parser.add_argument("--gradle-url",required=True)
+    parser.add_argument("--gradle-sha256",required=True)
+    parser.add_argument("--output",required=True)
+    args=parser.parse_args()
+    try:
+        if not re.fullmatch(r"https://services\.gradle\.org/distributions/gradle-[0-9]+(?:\.[0-9]+){1,2}-bin\.zip",args.gradle_url):
+            raise ValueError("gradle_distribution_url_rejected")
+        if not re.fullmatch(r"[a-fA-F0-9]{64}",args.gradle_sha256):
+            raise ValueError("gradle_distribution_checksum_invalid")
+        raw=Path(args.plan).read_bytes()
+        if len(raw)>MAX_PLAN: raise ValueError("dependency_plan_too_large")
+        plan=json.loads(raw)
+        plugins=validate_plan(plan)
+        with tempfile.TemporaryDirectory(prefix="devstudio-trusted-gradle-") as tmp:
+            root=Path(tmp)
+            dist=root/"gradle.zip"
+            request=urllib.request.Request(args.gradle_url,headers={"User-Agent":"PALAPA-DevStudio-Trusted-Resolver/1"})
+            with urllib.request.urlopen(request,timeout=60) as response, open(dist,"wb") as out:
+                total=0
+                while True:
+                    block=response.read(1024*1024)
+                    if not block: break
+                    total+=len(block)
+                    if total>MAX_DIST: raise ValueError("gradle_distribution_too_large")
+                    out.write(block)
+            if sha256(dist)!=args.gradle_sha256.lower():
+                raise ValueError("gradle_distribution_checksum_mismatch")
+            with zipfile.ZipFile(dist) as archive:
+                for member in archive.infolist():
+                    target=(root/member.filename).resolve()
+                    if root.resolve() not in target.parents and target != root.resolve():
+                        raise ValueError("gradle_distribution_unsafe_path")
+                archive.extractall(root)
+            gradle_home=next(root.glob("gradle-*/bin/gradle"),None)
+            if gradle_home is None: raise ValueError("gradle_distribution_layout_invalid")
+            project=root/"resolver"
+            project.mkdir()
+            (project/"settings.gradle").write_text("rootProject.name = 'devstudio-trusted-dependency-resolver'\n",encoding="utf-8")
+            (project/"build.gradle").write_text(gradle_build(plan,plugins),encoding="utf-8")
+            command=[str(gradle_home),"--no-daemon","--no-configuration-cache","--stacktrace",
+                     "--write-locks","--write-verification-metadata","sha256","resolveTrustedPlan"]
+            result=subprocess.run(command,cwd=project,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                                  text=True,timeout=900,check=False,env={**os.environ,"GRADLE_USER_HOME":str(root/"gradle-user-home")})
+            if result.returncode:
+                print(result.stdout[-12000:])
+                raise ValueError("trusted_dependency_resolution_failed")
+            lock=project/"gradle.lockfile"
+            metadata=project/"gradle"/"verification-metadata.xml"
+            if not lock.is_file() or not metadata.is_file():
+                raise ValueError("trusted_dependency_outputs_missing")
+            out=Path(args.output)
+            out.mkdir(parents=True,exist_ok=True)
+            shutil.copy2(lock,out/"gradle.lockfile")
+            (out/"gradle").mkdir(exist_ok=True)
+            shutil.copy2(metadata,out/"gradle"/"verification-metadata.xml")
+            manifest={
+              "schema":"palapa-devstudio.android-dependency-inputs.v1",
+              "source_archive_sha256":plan["source_archive_sha256"],
+              "dependency_plan_sha256":hashlib.sha256(raw).hexdigest(),
+              "gradle_distribution_url":args.gradle_url,
+              "gradle_distribution_sha256":args.gradle_sha256.lower(),
+              "plugin_markers":[{"id":x,"version":v} for x,v in plugins],
+              "configurations":plan["configuration_names"],
+              "lockfile_sha256":sha256(out/"gradle.lockfile"),
+              "verification_metadata_sha256":sha256(out/"gradle"/"verification-metadata.xml"),
+              "source_gradle_scripts_executed":False,
+              "trusted_synthetic_build_used":True
+            }
+            (out/"resolver-manifest.json").write_text(json.dumps(manifest,sort_keys=True,indent=2)+"\\n",encoding="utf-8")
+            print(json.dumps({"ok":True,"manifest":manifest},sort_keys=True))
+            return 0
+    except (OSError,ValueError,KeyError,TypeError,json.JSONDecodeError,zipfile.BadZipFile,urllib.error.URLError,subprocess.TimeoutExpired) as exc:
+        print(json.dumps({"ok":False,"reason":str(exc) or "resolver_rejected","source_gradle_scripts_executed":False},sort_keys=True))
+        return 2
+
+if __name__=="__main__": raise SystemExit(main())

@@ -1,0 +1,31 @@
+name: DevStudio Android Trusted Resolver Validation
+# Validate every change to the trusted synthetic resolver.
+
+on:
+  pull_request:
+    paths:
+      - "devstudio/scripts/resolve_android_dependency_plan.py"
+      - "devstudio/scripts/test_resolve_android_dependency_plan.py"
+      - ".github/workflows/devstudio-android-trusted-resolver-validation.yml"
+  push:
+    branches: [main, feat/android-trusted-dependency-lock-resolver]
+    paths:
+      - "devstudio/scripts/resolve_android_dependency_plan.py"
+      - "devstudio/scripts/test_resolve_android_dependency_plan.py"
+      - ".github/workflows/devstudio-android-trusted-resolver-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  trusted-resolver-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test trusted resolver plan validation and generation
+        run: python3 -m unittest devstudio/scripts/test_resolve_android_dependency_plan.py
+      - name: Compile trusted resolver
+        run: python3 -m py_compile devstudio/scripts/resolve_android_dependency_plan.py

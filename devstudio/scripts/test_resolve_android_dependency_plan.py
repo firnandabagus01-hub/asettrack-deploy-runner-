@@ -1,0 +1,55 @@
+import importlib.util
+import unittest
+from pathlib import Path
+
+SCRIPT=Path(__file__).with_name('resolve_android_dependency_plan.py')
+SPEC=importlib.util.spec_from_file_location('resolve_android_dependency_plan',SCRIPT)
+MODULE=importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(MODULE)
+gradle_build=MODULE.gradle_build
+validate_plan=MODULE.validate_plan
+
+class TrustedAndroidResolverTests(unittest.TestCase):
+    def plan(self):
+        return {
+          "ok":True,
+          "source_archive_sha256":"a"*64,
+          "configuration_names":["implementation","testImplementation"],
+          "dependency_declarations":[
+            {"configuration":"implementation","group":"androidx.compose","name":"compose-bom","version":"2024.09.00","platform":True},
+            {"configuration":"implementation","group":"androidx.compose.ui","name":"ui","version":None,"version_managed_by_bom":True,"bom_coordinate":"androidx.compose:compose-bom:2024.09.00"},
+            {"configuration":"testImplementation","group":"junit","name":"junit","version":"4.13.2"}
+          ],
+          "plugin_aliases":[{"id":"com.android.application","version":"9.1.1"}],
+          "direct_plugins":[{"id":"org.gradle.toolchains.foojay-resolver-convention","version":"1.0.0"}]
+        }
+
+    def test_validates_plan_and_deduplicates_plugin_markers(self):
+        plugins=validate_plan(self.plan())
+        self.assertEqual(plugins,[
+          ("com.android.application","9.1.1"),
+          ("org.gradle.toolchains.foojay-resolver-convention","1.0.0")
+        ])
+
+    def test_generates_only_trusted_synthetic_dependencies(self):
+        plan=self.plan()
+        build=gradle_build(plan,validate_plan(plan))
+        self.assertIn('platform("androidx.compose:compose-bom:2024.09.00")',build)
+        self.assertIn('"androidx.compose.ui:ui"',build)
+        self.assertIn('"com.android.application:com.android.application.gradle.plugin:9.1.1"',build)
+        self.assertIn('resolveTrustedPlan',build)
+        self.assertNotIn("apply from:",build)
+
+    def test_rejects_unresolved_or_injected_dependency(self):
+        plan=self.plan()
+        plan["dependency_declarations"][1]["bom_coordinate"]="x:bad:1.0; throw new Error()"
+        with self.assertRaisesRegex(ValueError,"dependency_plan_bom_binding_invalid"):
+            validate_plan(plan)
+
+    def test_rejects_dynamic_versions(self):
+        plan=self.plan()
+        plan["dependency_declarations"][2]["version"]="1.+"
+        with self.assertRaisesRegex(ValueError,"dependency_plan_version_missing"):
+            validate_plan(plan)
+
+if __name__=="__main__":
+    unittest.main()

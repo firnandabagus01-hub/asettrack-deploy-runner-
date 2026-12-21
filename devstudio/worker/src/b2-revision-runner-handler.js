@@ -787,6 +787,52 @@ export async function handleB2RevisionRunnerRequest({
     } catch { return unavailable(); }
   }
 
+
+  // Read-only Android receipt verifier for Build Center acceptance.
+  if (url.pathname === "/internal/b2-revision-runner/android-artifact-receipt") {
+    if (request.method!=="POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-artifact-receipt-check.yml"));
+    if (auth.response) return auth.response;
+    const body=await readBoundedJson(request,2048);
+    if (!body || typeof body!=="object" || Array.isArray(body) ||
+        Object.keys(body).sort().join(",")!=="artifact_run_attempt,artifact_run_id,job_id,revision_id" ||
+        typeof body.job_id!=="string" || !/^[A-Za-z0-9-]{16,64}$/.test(body.job_id) ||
+        typeof body.revision_id!=="string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id) ||
+        typeof body.artifact_run_id!=="string" || !/^[0-9]{8,20}$/.test(body.artifact_run_id) ||
+        typeof body.artifact_run_attempt!=="string" || !/^[1-9][0-9]{0,2}$/.test(body.artifact_run_attempt) ||
+        Number(body.artifact_run_attempt)>100)
+      return reject("invalid_android_artifact_receipt_request");
+    try {
+      const row=await env.DB.prepare(
+        "SELECT u.upload_id,u.object_key,u.expected_sha256,u.expected_bytes,u.content_type,"+
+        "u.file_name,u.run_id,u.run_attempt,u.readback_verified_at "+
+        "FROM android_b2_artifact_uploads u INNER JOIN jobs j ON j.job_id=u.job_id "+
+        "INNER JOIN projects p ON p.project_id=u.project_id "+
+        "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
+        "INNER JOIN revisions r ON r.project_id=u.project_id AND r.revision_id=u.revision_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
+        "WHERE u.job_id=? AND u.revision_id=? AND u.run_id=? AND u.run_attempt=? "+
+        "AND u.status='verified' AND u.readback_verified_at IS NOT NULL "+
+        "AND j.status='succeeded' AND j.runner_run_id=u.run_id "+
+        "AND j.artifact_object_key=u.object_key AND j.artifact_sha256=u.expected_sha256 "+
+        "AND j.target='android-group' AND p.slug='asettrack-android' AND p.status='active' "+
+        "AND e.name='staging' AND e.approval_required=1 "+
+        "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "AND EXISTS (SELECT 1 FROM audit_events au WHERE au.resource_type='android_b2_artifact_upload' "+
+        "AND au.resource_id=u.upload_id AND au.action='build.android_b2_artifact.readback_verified' "+
+        "AND json_extract(au.details_json,'$.run_id')=u.run_id "+
+        "AND json_extract(au.details_json,'$.run_attempt')=u.run_attempt)"
+      ).bind(body.job_id,body.revision_id,body.artifact_run_id,Number(body.artifact_run_attempt)).first();
+      if (!row) return reject("verified_android_b2_artifact_receipt_not_found",404);
+      return json(200,{status:"succeeded",artifact_id:row.upload_id,job_id:body.job_id,
+        revision_id:body.revision_id,object_key:row.object_key,sha256:row.expected_sha256,
+        byte_length:row.expected_bytes,content_type:row.content_type,file_name:row.file_name,
+        run_id:row.run_id,run_attempt:Number(row.run_attempt),
+        readback_verified_at:row.readback_verified_at,readback_verified:true,immutable:true});
+    } catch { return unavailable(); }
+  }
+
   // Android-only multipart session admission. Website's single-request 50 MiB route is untouched.
   if (url.pathname === "/internal/b2-revision-runner/android-artifact-sessions") {
     if (request.method!=="POST") return reject("method_not_allowed",405);

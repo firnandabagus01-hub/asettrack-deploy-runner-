@@ -106,6 +106,17 @@ def verify(path, expected_source):
         if not isinstance(artifacts,list) or not artifacts or len(artifacts)>MAX_ITEMS:
             reject("capsule_artifacts_missing")
         expected={"capsule-manifest.json"}
+        source_entries=[]
+        for x in locks+[vm]:
+            p=safe_path(x["path"])
+            if not p.startswith("source/") or p in expected:
+                reject("capsule_source_input_path_rejected")
+            expected.add(p)
+            source_entries.append(x)
+        for x in source_entries:
+            info=z.getinfo(x["path"])
+            if info.file_size>16*1024*1024 or hashlib.sha256(z.read(info)).hexdigest()!=x["sha256"]:
+                reject("capsule_source_input_digest_mismatch")
         total=0
         for x in artifacts:
             if not isinstance(x,dict) or set(x)!={"path","size","sha256","repository"}:

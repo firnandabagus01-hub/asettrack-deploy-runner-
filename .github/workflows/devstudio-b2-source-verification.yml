@@ -9,6 +9,7 @@ on:
     paths:
       - ".github/workflows/devstudio-b2-source-verification.yml"
       - "devstudio/scripts/inspect_android_dependency_inputs.py"
+      - "devstudio/scripts/extract_android_dependency_plan.py"
   workflow_run:
     workflows: ["Deploy PALAPA DevStudio Worker"]
     types: [completed]
@@ -404,6 +405,27 @@ jobs:
               echo "::error::Android source dependency preflight rejected the archive structure."
               exit 1
             fi
+            set +e
+            python3 devstudio/scripts/extract_android_dependency_plan.py --archive "$work/source.zip" > "$work/android-dependency-plan.json"
+            plan_status=$?
+            set -e
+            python3 - "$work/android-dependency-plan.json" "$GITHUB_STEP_SUMMARY" "$plan_status" <<'PY'
+          import json,pathlib,sys
+          report=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          status=int(sys.argv[3])
+          lines=["## Android static dependency plan","",
+                 "Plan status: "+str(report.get("status","rejected")),
+                 "Dependency declarations: "+str(len(report.get("dependency_declarations",[]))),
+                 "Gradle configurations: "+", ".join(report.get("configuration_names",[])),
+                 "Plugin aliases: "+", ".join(x.get("alias","") for x in report.get("plugin_aliases",[])),
+                 "Direct plugin declarations: "+", ".join(x.get("id","")+"@"+x.get("version","") for x in report.get("direct_plugins",[])),
+                 "Unresolved dependencies: "+str(len(report.get("unresolved_dependencies",[]))),
+                 "Project code executed: **No**",""]
+          if status != 0:
+              lines.append("Plan is diagnostic only; do not generate lockfiles until every declaration is understood.")
+          with pathlib.Path(sys.argv[2]).open("a",encoding="utf-8") as f: f.write("\n".join(lines)+"\n")
+          print(json.dumps(report,sort_keys=True))
+          PY
           fi
           install -d -m 0700 "$work/source"
           if ! python3 devstudio/scripts/verify_source_bundle.py \

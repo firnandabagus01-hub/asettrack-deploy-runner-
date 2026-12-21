@@ -176,6 +176,22 @@ test("accepts scheduled polling only when the exact workflow explicitly allows s
   assert.match(denied.reason, /^github_oidc_claim_/);
 });
 
+test("accepts main push only when the exact workflow explicitly allows push", async () => {
+  const pushed = await fixture({ event_name: "push" });
+  const accepted = await verifyGitHubActionsOidcToken({
+    token: pushed.token,
+    expected: { ...expected, eventNames: ["workflow_dispatch", "push"] },
+    nowSeconds: now,
+    fetchImpl: pushed.fetchImpl
+  });
+  assert.equal(accepted.ok, true);
+  const denied = await verifyGitHubActionsOidcToken({
+    token: pushed.token, expected, nowSeconds: now, fetchImpl: pushed.fetchImpl
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.reason, "github_oidc_claim_event_name");
+});
+
 test("accepts legacy GitHub environment subject only when immutable repository ID claims match", async () => {
   const legacy = await fixture({
     sub: "repo:firnandabagus01-hub/asettrack-deploy-runner-:environment:staging"

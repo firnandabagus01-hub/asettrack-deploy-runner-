@@ -43,10 +43,10 @@ dependencies {
         self.assertEqual(result["configuration_names"],["implementation","testImplementation"])
         self.assertEqual(len(result["plugin_aliases"]),1)
         self.assertEqual(result["direct_plugins"][0]["id"],"org.gradle.toolchains.foojay-resolver-convention")
-        aliases={x.get("alias") for x in result["dependency_declarations"]}
+        aliases={x.get("alias") for x in result["dependency_declarations"] if x.get("alias") is not None}
         self.assertEqual(aliases,{"androidx-core-ktx","firebase-bom","firebase-auth"})
         bom=next(x for x in result["dependency_declarations"] if x.get("alias")=="firebase-bom")
-        self.assertTrue(bom["platform"])
+        self.assertTrue(bom["platform"])\n        literal=next(x for x in result["dependency_declarations"] if x.get("coordinate")=="junit:junit:4.13.2")\n        self.assertEqual(literal["configuration"],"testImplementation")
     def test_rejects_unknown_alias(self):
         self.write(extra="\nimplementation(libs.not.present)\n")
         with self.assertRaisesRegex(ValueError,"dependency_plan_unknown_catalog_alias"):

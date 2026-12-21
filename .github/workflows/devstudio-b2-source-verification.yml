@@ -459,6 +459,47 @@ jobs:
           PY
               exit 1
             fi
+            # Build and immediately verify the immutable revision-bound capsule.
+            python3 - "$resolver_output" "$work/android-dependency-plan.json" "$source_sha" "$REVISION_ID" "$work/android-dependency-capsule.zip" "$GITHUB_STEP_SUMMARY" <<'PY'
+          import importlib.util,json,pathlib,sys
+          root=pathlib.Path("devstudio/scripts")
+          def load(name):
+              spec=importlib.util.spec_from_file_location(name,root/(name+".py"))
+              mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); return mod
+          gen=load("create_android_dependency_capsule")
+          verify=load("verify_android_dependency_capsule")
+          resolver_dir,plan_path,source_sha,revision_id,output,summary=sys.argv[1:]
+          plan=json.loads(pathlib.Path(plan_path).read_text(encoding="utf-8"))
+          mapping={"google":"https://dl.google.com/dl/android/maven2/",
+                   "gradlePluginPortal":"https://plugins.gradle.org/m2/",
+                   "mavenCentral":"https://repo.maven.apache.org/maven2/"}
+          hosts=plan.get("repository_hosts",[])
+          if not isinstance(hosts,list) or not hosts or any(h not in mapping for h in hosts):
+              raise SystemExit("capsule_repository_plan_not_allowlisted")
+          repositories=[mapping[h] for h in hosts]
+          plugins={}
+          for item in plan.get("plugin_aliases",[])+plan.get("direct_plugins",[]):
+              if isinstance(item,dict): plugins[item.get("id")]=item.get("version")
+          agp=plugins.get("com.android.application")
+          kotlin=plugins.get("org.jetbrains.kotlin.plugin.compose")
+          if not agp or not kotlin: raise SystemExit("capsule_plugin_versions_missing")
+          created=gen.build(resolver_dir,source_sha,revision_id,agp,kotlin,repositories,output)
+          checked=verify.verify(output,source_sha)
+          if not created.get("ok") or not checked.get("ok") or checked.get("revision_id")!=revision_id:
+              raise SystemExit("capsule_post_generation_verification_failed")
+          lines=["## Android dependency capsule generated and verified","",
+                 "Revision: "+revision_id,"Source SHA-256: "+source_sha,
+                 "Capsule SHA-256: "+checked["capsule_sha256"],
+                 "Capsule bytes: "+str(pathlib.Path(output).stat().st_size),
+                 "Cached artifacts: "+str(checked["artifact_count"]),
+                 "Cached artifact bytes: "+str(checked["artifact_bytes"]),
+                 "Gradle distribution remains separately SHA-256 pinned for offline runner provisioning.",
+                 "B2 admission/read-back is still pending; this is not a Build Center acceptance."]
+          with pathlib.Path(summary).open("a",encoding="utf-8") as f: f.write("\\n".join(lines)+"\\n")
+          print(json.dumps({"ok":True,"capsule_sha256":checked["capsule_sha256"],
+                            "artifact_count":checked["artifact_count"],"artifact_bytes":checked["artifact_bytes"],
+                            "revision_id":revision_id},sort_keys=True))
+          PY
             python3 - "$resolver_output" "$GITHUB_STEP_SUMMARY" <<'PY'
           import json,pathlib,sys
           root=pathlib.Path(sys.argv[1])

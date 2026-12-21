@@ -8,7 +8,7 @@ on:
       - "devstudio/scripts/test_resolve_android_dependency_plan.py"
       - ".github/workflows/devstudio-android-trusted-resolver-validation.yml"
   push:
-    branches: [main, feat/android-trusted-dependency-lock-resolver, fix/android-trusted-resolver-gradle-repository]
+    branches: [main, feat/android-trusted-dependency-lock-resolver, fix/android-trusted-resolver-gradle-repository, fix/android-gradle-distribution-executable]
     paths:
       - "devstudio/scripts/resolve_android_dependency_plan.py"
       - "devstudio/scripts/test_resolve_android_dependency_plan.py"

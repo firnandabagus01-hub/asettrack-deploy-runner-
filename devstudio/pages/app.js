@@ -107,11 +107,13 @@ function renderBuildRequestForm(panel){
   if(!panel)return;
   const form=element("form","build-request");
   const heading=element("h3","","Buat permintaan build");
-  const note=element("p","live-empty","Website Staging tersedia untuk revisi B2 yang memiliki registrasi source immutable dan attestation verifier. Setelah permintaan diterima, runner mengambil antrean otomatis setiap 5 menit; source utama tetap tidak berubah.");
+  const note=element("p","live-empty","Build Center memeriksa source B2, capsule dependency, dan sandbox sebelum membuat antrean.");
   const dispatchPanel=element("div","build-dispatch");
   form.append(heading,note);
   const canRequest=["operator","admin"].includes(session?.role);
-  const eligible=workspaceState.projects.filter(project=>canRequest&&["operator","admin"].includes(project.role));
+  const eligible=workspaceState.projects.filter(project=>
+    canRequest&&["operator","admin"].includes(project.role)&&
+    ["asettrack-website","asettrack-android"].includes(project.slug));
   const field=(labelText,control)=>{
     const wrap=element("label","build-field");
     wrap.append(element("span","",labelText),control);
@@ -122,7 +124,7 @@ function renderBuildRequestForm(panel){
   const revision=element("select","build-control");
   const target=element("select","build-control");
   const websiteOption=element("option","","Website · Staging");websiteOption.value="website";target.append(websiteOption);
-  const androidOption=element("option","","Android Group · terkunci (capsule offline belum tervalidasi)");
+  const androidOption=element("option","","Android Group · menunggu capsule dan sandbox terverifikasi");
   androidOption.value="android-group";androidOption.disabled=true;target.append(androidOption);
   const environment=element("select","build-control");
   const stagingOption=element("option","","Staging");stagingOption.value="staging";environment.append(stagingOption);
@@ -130,52 +132,81 @@ function renderBuildRequestForm(panel){
   developmentOption.value="development";developmentOption.disabled=true;environment.append(developmentOption);
   const submit=element("button","button-primary","Masukkan ke antrean");
   submit.type="submit";
+  const refreshTarget=()=>{
+    const rows=workspaceState.revisions.get(project.value)||[];
+    const selected=rows.find(item=>item.revision_id===revision.value);
+    const isAndroid=project.value==="asettrack-android";
+    const androidReady=!!(selected?.verified===true&&selected?.android_capsule_verified===true&&selected?.android_sandbox_image_verified===true);
+    websiteOption.disabled=isAndroid;
+    androidOption.disabled=!isAndroid||!androidReady;
+    target.value=isAndroid?"android-group":"website";
+    if(isAndroid){
+      if(!selected||selected.verified!==true)
+        note.textContent="Revisi Android belum memiliki attestation source SHA-256 yang cocok.";
+      else if(selected.android_capsule_verified!==true)
+        note.textContent="Source B2 terverifikasi. Build tetap terkunci sampai dependency capsule tersimpan di B2 dan lolos read-back SHA-256.";
+      else if(selected.android_sandbox_image_verified!==true)
+        note.textContent="Dependency capsule terverifikasi. Build menunggu attestation sandbox Android JDK 21 / API 36 yang dipin digest.";
+      else
+        note.textContent="Android Group Staging siap antre untuk revisi ini. Worker akan memeriksa ulang capsule, image attestation, OIDC, dan identitas B2.";
+    }else{
+      note.textContent=selected?.verified===true
+        ?"Website Staging tersedia untuk revisi B2 terverifikasi; Worker memeriksa ulang source immutable dan attestation sebelum antrean dibuat."
+        :"Pilih revisi Website dengan attestation source SHA-256 yang cocok.";
+    }
+    submit.disabled=!canRequest||eligible.length===0||selected?.verified!==true||(isAndroid&&!androidReady);
+  };
   const refreshRevisions=()=>{
     revision.replaceChildren();
     const rows=workspaceState.revisions.get(project.value)||[];
     const verifiedRows=rows.filter(item=>item.verified===true);
-    const sourceOnlyRows=rows.filter(item=>item.source_validated===true&&item.verified!==true);
-    note.textContent=sourceOnlyRows.length
-      ?"Source B2 sudah tervalidasi, tetapi Build tetap terkunci sampai attestation verifier untuk identitas source yang sama tersedia."
-      :"Hanya Website Staging yang dapat dipilih. API memeriksa ulang registrasi B2, identitas SHA-256, dan attestation sebelum antrean dibuat.";
+    const isAndroid=project.value==="asettrack-android";
     for(const item of rows){
-      const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12)+(item.verified===true?" · BUILD VERIFIED":item.source_validated===true?" · B2 SOURCE VALIDATED · BUILD LOCKED":" · BELUM DIVERIFIKASI"));
+      let state=item.verified===true?"BUILD VERIFIED":item.source_validated===true?"B2 SOURCE VALIDATED · BUILD LOCKED":"BELUM DIVERIFIKASI";
+      if(isAndroid&&item.verified===true){
+        state=item.android_capsule_verified!==true?"B2 SOURCE VERIFIED · CAPSULE MENUNGGU":
+          item.android_sandbox_image_verified!==true?"CAPSULE VERIFIED · SANDBOX MENUNGGU":"ANDROID BUILD READY";
+      }
+      const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12)+" · "+state);
       option.value=item.revision_id;
       option.disabled=item.verified!==true;
       revision.append(option);
     }
+    const firstVerified=rows.find(item=>item.verified===true);
+    if(firstVerified)revision.value=firstVerified.revision_id;
     revision.disabled=verifiedRows.length===0;
-    submit.disabled=eligible.length===0||verifiedRows.length===0;
+    refreshTarget();
   };
   project.addEventListener("change",refreshRevisions);
+  revision.addEventListener("change",refreshTarget);
   refreshRevisions();
-
   if(!canRequest)note.textContent="Akun ini belum memiliki peran operator/admin DevStudio.";
-  else if(!eligible.length)note.textContent="Belum ada proyek dengan peran operator/admin yang dapat membuat build.";
-  else if(!(workspaceState.revisions.get(project.value)||[]).some(item=>item.verified===true))note.textContent="Belum ada snapshot dengan attestation SHA-256 yang cocok. Revisi yang belum diverifikasi tidak dapat dibuild.";
+  else if(!eligible.length)note.textContent="Belum ada proyek Website atau Android dengan peran operator/admin yang dapat membuat build.";
   form.append(field("Proyek",project),field("Revisi immutable",revision),field("Target",target),field("Lingkungan",environment),submit,dispatchPanel);
   form.addEventListener("submit",async event=>{
     event.preventDefault();
     if(submit.disabled||!project.value||!revision.value)return;
     submit.disabled=true;submit.textContent="Mengirim…";
+    const android=target.value==="android-group";
+    const label=android?"Android Group Staging":"Website Staging";
     try{
       const result=await apiPost("/api/v1/projects/"+encodeURIComponent(project.value)+"/jobs",{
         revision_id:revision.value,target:target.value,environment:environment.value
       });
-      toast("Permintaan Website Staging tercatat: "+result.job.job_id);
+      toast("Permintaan "+label+" tercatat: "+result.job.job_id);
       await loadWorkspaceData();
       const activeDispatchPanel=document.querySelector(".build-dispatch")||dispatchPanel;
-      activeDispatchPanel.replaceChildren(element("h4","","Website Staging · "+(result.source==="b2"?"B2 queue":"legacy intake")));
+      activeDispatchPanel.replaceChildren(element("h4","",label+" · "+(result.source==="b2"?"B2 queue":"legacy intake")));
       const jobLine=element("p","build-dispatch-id","Job ID: "+result.job.job_id);
       activeDispatchPanel.append(jobLine);
       if(result.dispatch==="queued_for_runner_poll"){
-        activeDispatchPanel.append(element("p","live-empty","Permintaan sudah tercatat. Runner mengambil antrean otomatis setiap 5 menit; tidak perlu dispatch manual."));
+        activeDispatchPanel.append(element("p","live-empty","Permintaan sudah tercatat. Runner mengambil antrean otomatis setiap 5 menit; source immutable tidak diubah."));
       }else{
         activeDispatchPanel.append(element("p","live-empty","Permintaan legacy tercatat. Jalur ini memerlukan dispatch workflow manual."));
         if(result.claim_id)activeDispatchPanel.append(element("p","build-dispatch-id","Source claim ID: "+result.claim_id));
       }
-      const workflowLink=element("a","button-secondary","Pantau workflow Website Staging di GitHub");
-      workflowLink.href="https://github.com/firnandabagus01-hub/asettrack-deploy-runner-/actions/workflows/"+(result.workflow||"devstudio-b2-website-staging.yml");
+      const workflowLink=element("a","button-secondary","Pantau workflow "+label+" di GitHub");
+      workflowLink.href="https://github.com/firnandabagus01-hub/asettrack-deploy-runner-/actions/workflows/"+(result.workflow||(android?"devstudio-b2-android-staging.yml":"devstudio-b2-website-staging.yml"));
       workflowLink.target="_blank";workflowLink.rel="noopener noreferrer";
       activeDispatchPanel.append(workflowLink);
     }catch(error){toast(apiFailureMessage(error))}

@@ -68,6 +68,22 @@ jobs:
             '
 
 
+      - name: Record non-activation boundary
+        shell: bash
+        run: |
+          {
+            echo "## Android sandbox image validation"
+            echo ""
+            echo "Image: `$ANDROID_SANDBOX_IMAGE`"
+            echo "Platform: linux/amd64"
+            echo "JDK: 21"
+            echo "Android platform: 36"
+            echo "Build Tools: 36.0.0"
+            echo "Network disabled, root filesystem read-only, capabilities dropped, unprivileged UID, bounded resources."
+            echo ""
+            echo "**This validates only the sandbox image. It does not activate Android Staging or authorize source transfer/build.**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   attest-validated-image:
     name: Record immutable Worker attestation for the validated image
     needs: validate-pinned-android-image
@@ -126,18 +142,3 @@ jobs:
           with pathlib.Path(sys.argv[2]).open("a",encoding="utf-8") as f: f.write("\\n".join(lines)+"\\n")
           PY
 
-      - name: Record non-activation boundary
-        shell: bash
-        run: |
-          {
-            echo "## Android sandbox image validation"
-            echo ""
-            echo "Image: `$ANDROID_SANDBOX_IMAGE`"
-            echo "Platform: linux/amd64"
-            echo "JDK: 21"
-            echo "Android platform: 36"
-            echo "Build Tools: 36.0.0"
-            echo "Network disabled, root filesystem read-only, capabilities dropped, unprivileged UID, bounded resources."
-            echo ""
-            echo "**This validates only the sandbox image. It does not activate Android Staging or authorize source transfer/build.**"
-          } >> "$GITHUB_STEP_SUMMARY"

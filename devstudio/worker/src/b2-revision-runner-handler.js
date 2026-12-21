@@ -263,6 +263,8 @@ export async function handleB2RevisionRunnerRequest({
         "INNER JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id "+
         "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
         "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "INNER JOIN android_dependency_capsules c ON c.project_id=r.project_id AND c.revision_id=r.revision_id "+
+        "AND c.status='verified' AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256 "+
         "WHERE p.slug='asettrack-android' AND p.status='active' AND j.target='android-group' "+
         "AND j.status='queued' AND j.runner_run_id IS NULL AND e.name='staging' "+
         "AND e.approval_required=1 AND s.validation_level='archive_safety_required_paths' "+
@@ -295,6 +297,8 @@ export async function handleB2RevisionRunnerRequest({
         "INNER JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id "+
         "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
         "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "INNER JOIN android_dependency_capsules c ON c.project_id=r.project_id AND c.revision_id=r.revision_id "+
+        "AND c.status='verified' AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256 "+
         "INNER JOIN projects p ON p.project_id=j.project_id "+
         "WHERE j.job_id=? AND j.revision_id=? AND j.target='android-group' AND j.status='queued' "+
         "AND j.runner_run_id IS NULL AND e.name='staging' AND e.approval_required=1 "+

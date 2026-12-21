@@ -460,7 +460,7 @@ jobs:
               exit 1
             fi
             # Build and immediately verify the immutable revision-bound capsule.
-            python3 - "$resolver_output" "$work/android-dependency-plan.json" "$source_sha" "$REVISION_ID" "$work/android-dependency-capsule.zip" "$GITHUB_STEP_SUMMARY" <<'PY'
+            python3 - "$resolver_output" "$work/android-dependency-plan.json" "$work/android-dependency-preflight.json" "$source_sha" "$REVISION_ID" "$work/android-dependency-capsule.zip" "$GITHUB_STEP_SUMMARY" <<'PY'
           import importlib.util,json,pathlib,sys
           root=pathlib.Path("devstudio/scripts")
           def load(name):
@@ -468,21 +468,32 @@ jobs:
               mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); return mod
           gen=load("create_android_dependency_capsule")
           verify=load("verify_android_dependency_capsule")
-          resolver_dir,plan_path,source_sha,revision_id,output,summary=sys.argv[1:]
+          resolver_dir,plan_path,preflight_path,source_sha,revision_id,output,summary=sys.argv[1:]
           plan=json.loads(pathlib.Path(plan_path).read_text(encoding="utf-8"))
+          preflight=json.loads(pathlib.Path(preflight_path).read_text(encoding="utf-8"))
+          if preflight.get("ok") is not True or preflight.get("source_archive_sha256")!=source_sha:
+              raise SystemExit("capsule_preflight_source_binding_mismatch")
           mapping={"google":"https://dl.google.com/dl/android/maven2/",
                    "gradlePluginPortal":"https://plugins.gradle.org/m2/",
-                   "mavenCentral":"https://repo.maven.apache.org/maven2/"}
-          hosts=plan.get("repository_hosts",[])
+                   "mavenCentral":"https://repo.maven.apache.org/maven2/",
+                   "maven.google.com":"https://maven.google.com/",
+                   "dl.google.com":"https://dl.google.com/",
+                   "plugins.gradle.org":"https://plugins.gradle.org/m2/",
+                   "repo.maven.apache.org":"https://repo.maven.apache.org/maven2/",
+                   "maven-central.storage-download.googleapis.com":"https://maven-central.storage-download.googleapis.com/maven2/"}
+          hosts=preflight.get("repository_hosts",[])
           if not isinstance(hosts,list) or not hosts or any(h not in mapping for h in hosts):
               raise SystemExit("capsule_repository_plan_not_allowlisted")
           repositories=[mapping[h] for h in hosts]
           plugins={}
           for item in plan.get("plugin_aliases",[])+plan.get("direct_plugins",[]):
               if isinstance(item,dict): plugins[item.get("id")]=item.get("version")
-          agp=plugins.get("com.android.application")
-          kotlin=plugins.get("org.jetbrains.kotlin.plugin.compose")
-          if not agp or not kotlin: raise SystemExit("capsule_plugin_versions_missing")
+          agp_versions=preflight.get("android_gradle_plugin_versions",[])
+          kotlin_versions=preflight.get("kotlin_plugin_versions",[])
+          agp=agp_versions[0] if len(agp_versions)==1 else None
+          kotlin=kotlin_versions[0] if len(kotlin_versions)==1 else None
+          if not agp or not kotlin or agp not in plugins.values() or kotlin not in [v for k,v in plugins.items() if isinstance(k,str) and k.startswith("org.jetbrains.kotlin.")]:
+              raise SystemExit("capsule_plugin_versions_not_bound_to_static_plan")
           created=gen.build(resolver_dir,source_sha,revision_id,agp,kotlin,repositories,output)
           checked=verify.verify(output,source_sha)
           if not created.get("ok") or not checked.get("ok") or checked.get("revision_id")!=revision_id:

@@ -1,5 +1,8 @@
 import importlib.util
 import unittest
+import hashlib
+import io
+from unittest.mock import patch
 from pathlib import Path
 
 SCRIPT=Path(__file__).with_name('resolve_android_dependency_plan.py')
@@ -46,6 +49,16 @@ class TrustedAndroidResolverTests(unittest.TestCase):
     def test_extracts_exact_versions_from_bom_pom(self):
         pom=b"""<project xmlns="http://maven.apache.org/POM/4.0.0"><dependencyManagement><dependencies><dependency><groupId>androidx.compose.ui</groupId><artifactId>ui-test-junit4</artifactId><version>1.7.8</version></dependency></dependencies></dependencyManagement></project>"""
         self.assertEqual(parse_bom_pom(pom),{("androidx.compose.ui","ui-test-junit4"):"1.7.8"})
+
+    def test_resolves_bom_versions_before_synthetic_build(self):
+        plan=self.plan()
+        pom=b"""<project xmlns="http://maven.apache.org/POM/4.0.0"><dependencyManagement><dependencies><dependency><groupId>androidx.compose.ui</groupId><artifactId>ui</artifactId><version>1.7.8</version></dependency></dependencies></dependencyManagement></project>"""
+        with patch.object(MODULE.urllib.request,"urlopen",return_value=io.BytesIO(pom)):
+            hashes=MODULE.resolve_bom_versions(plan)
+        self.assertEqual(plan["dependency_declarations"][1]["_trusted_resolved_version"],"1.7.8")
+        self.assertEqual(hashes,{"androidx.compose:compose-bom:2024.09.00":hashlib.sha256(pom).hexdigest()})
+        build=gradle_build(plan,validate_plan(plan))
+        self.assertIn('"androidx.compose.ui:ui:1.7.8"',build)
 
     def test_rejects_unresolved_or_injected_dependency(self):
         plan=self.plan()

@@ -175,6 +175,9 @@ def main():
         if len(raw)>MAX_PLAN: raise ValueError("dependency_plan_too_large")
         plan=json.loads(raw)
         plugins=validate_plan(plan)
+        # Resolve trusted BOM metadata before generating the synthetic Gradle build.
+        # This pins BOM-managed dependencies to exact versions without evaluating source scripts.
+        bom_pom_hashes=resolve_bom_versions(plan)
         with tempfile.TemporaryDirectory(prefix="devstudio-trusted-gradle-") as tmp:
             root=Path(tmp)
             dist=root/"gradle.zip"

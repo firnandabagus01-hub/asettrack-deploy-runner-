@@ -157,3 +157,54 @@ BEGIN
       'readback_verified_at',NEW.readback_verified_at)
   );
 END;
+
+
+-- A part number is reserved before contacting B2. The primary key makes
+-- concurrent requests for the same part mutually exclusive; only the
+-- request holding the reservation_id may complete its receipt.
+CREATE TABLE IF NOT EXISTS android_b2_artifact_part_reservations (
+  upload_id TEXT NOT NULL REFERENCES android_b2_artifact_uploads(upload_id),
+  part_number INTEGER NOT NULL CHECK (part_number BETWEEN 1 AND 10000),
+  reservation_id TEXT NOT NULL UNIQUE CHECK (length(reservation_id) BETWEEN 16 AND 128),
+  expected_bytes INTEGER NOT NULL CHECK (expected_bytes BETWEEN 1 AND 104857600),
+  expected_sha1 TEXT NOT NULL CHECK (
+    length(expected_sha1)=40 AND expected_sha1 NOT GLOB '*[^0-9a-f]*'
+  ),
+  status TEXT NOT NULL CHECK (status IN ('uploading','verified','failed')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  completed_at TEXT,
+  PRIMARY KEY(upload_id,part_number),
+  CHECK ((status='uploading' AND completed_at IS NULL) OR
+         (status IN ('verified','failed') AND completed_at IS NOT NULL))
+);
+
+CREATE TRIGGER IF NOT EXISTS android_b2_artifact_part_reservation_guard
+BEFORE INSERT ON android_b2_artifact_part_reservations
+WHEN NOT EXISTS (
+  SELECT 1 FROM android_b2_artifact_uploads u
+  WHERE u.upload_id=NEW.upload_id AND u.status='uploading'
+    AND NEW.part_number <= u.part_count
+)
+BEGIN
+  SELECT RAISE(ABORT, 'Android B2 part reservation requires active upload');
+END;
+
+CREATE TRIGGER IF NOT EXISTS android_b2_artifact_part_reservation_identity_immutable
+BEFORE UPDATE ON android_b2_artifact_part_reservations
+WHEN NEW.upload_id IS NOT OLD.upload_id
+  OR NEW.part_number IS NOT OLD.part_number
+  OR NEW.reservation_id IS NOT OLD.reservation_id
+  OR NEW.expected_bytes IS NOT OLD.expected_bytes
+  OR NEW.expected_sha1 IS NOT OLD.expected_sha1
+  OR NEW.created_at IS NOT OLD.created_at
+  OR OLD.status <> 'uploading'
+  OR NEW.status NOT IN ('verified','failed')
+BEGIN
+  SELECT RAISE(ABORT, 'Android B2 part reservation identity/state is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS android_b2_artifact_part_reservation_no_delete
+BEFORE DELETE ON android_b2_artifact_part_reservations
+BEGIN
+  SELECT RAISE(ABORT, 'Android B2 part reservations are retained');
+END;

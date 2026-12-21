@@ -972,7 +972,8 @@ export async function handleB2RevisionRunnerRequest({
         "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
         "WHERE c.revision_id=? AND c.status='verified' AND c.readback_verified_at IS NOT NULL "+
         "AND p.slug='asettrack-android' AND p.status='active' "+
-        "AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256"
+        "AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256 "+
+        "ORDER BY c.readback_verified_at DESC,c.capsule_id DESC LIMIT 1"
       ).bind(body.revision_id).first();
       if (!capsule || capsule.source_sha256!==capsule.revision_source_sha256 ||
           capsule.manifest_sha256!==capsule.revision_manifest_sha256)

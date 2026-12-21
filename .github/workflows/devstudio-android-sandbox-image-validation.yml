@@ -10,6 +10,10 @@ on:
     paths:
       - "devstudio/ANDROID_STAGING_SANDBOX_IMAGE.md"
       - ".github/workflows/devstudio-android-sandbox-image-validation.yml"
+  workflow_run:
+    workflows: ["Deploy PALAPA DevStudio Worker"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -87,7 +91,7 @@ jobs:
   attest-validated-image:
     name: Record immutable Worker attestation for the validated image
     needs: validate-pinned-android-image
-    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-24.04
     environment: staging
     timeout-minutes: 5

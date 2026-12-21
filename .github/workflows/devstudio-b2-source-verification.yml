@@ -698,6 +698,7 @@ jobs:
               truncate -s "$chunk_size" "$part_file"
             fi
             part_bytes="$(stat -c '%s' "$part_file")"
+            [[ "$part_bytes" == "$chunk_size" ]] || { echo "::error::Android capsule part length mismatch."; exit 1; }
             part_sha1="$(sha1sum "$part_file" | cut -d' ' -f1)"
             token="$(get_oidc)"
             status="$(curl --silent --show-error --max-time 180 --output "$work/capsule-part-response.json" --write-out '%{http_code}' \

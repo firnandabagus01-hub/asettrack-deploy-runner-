@@ -1,4 +1,5 @@
 name: DevStudio Android Trusted Resolver Validation
+# Validate every change to the trusted synthetic resolver.
 
 on:
   pull_request:

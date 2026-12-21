@@ -273,7 +273,7 @@ def main():
               "source_gradle_scripts_executed":False,
               "trusted_synthetic_build_used":True
             }
-            (out/"resolver-manifest.json").write_text(json.dumps(manifest,sort_keys=True,indent=2)+"\\n",encoding="utf-8")
+            (out/"resolver-manifest.json").write_text(json.dumps(manifest,sort_keys=True,indent=2)+"\n",encoding="utf-8")
             print(json.dumps({"ok":True,"manifest":manifest},sort_keys=True))
             return 0
     except (OSError,ValueError,KeyError,TypeError,json.JSONDecodeError,zipfile.BadZipFile,urllib.error.URLError,subprocess.TimeoutExpired) as exc:

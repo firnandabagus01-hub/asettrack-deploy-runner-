@@ -592,10 +592,11 @@ function renderWorkspaceData(){
       const artifactUrl="/api/v1/projects/"+encodeURIComponent(job.project_slug)+
         "/jobs/"+encodeURIComponent(job.job_id)+"/artifact";
       if(job.target==="android-group"){
-        const link=element("a","button-primary","Unduh APK · streaming B2");
+        card.append(element("small","live-empty","APK staging belum ditandatangani; perlu proses signing terpisah sebelum instalasi."));
+        const link=element("a","button-primary","Unduh APK Staging · unsigned");
         link.href=artifactUrl;
         link.download="palapa-android-group-"+job.job_id+".apk";
-        link.title="Worker mengirim APK langsung dari B2 setelah memeriksa receipt read-back SHA-256.";
+        link.title="APK belum ditandatangani. Worker mengirim langsung dari B2 setelah receipt read-back SHA-256 terverifikasi; signing memerlukan persetujuan terpisah.";
         card.append(link);
       }else{
         const button=element("button","button-primary","Unduh artefak");

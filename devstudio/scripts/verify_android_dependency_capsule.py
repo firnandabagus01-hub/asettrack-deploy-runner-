@@ -4,7 +4,7 @@ import argparse, hashlib, json, re, stat, zipfile
 from pathlib import PurePosixPath
 from urllib.parse import urlparse
 
-MAX_BYTES = 512 * 1024 * 1024
+MAX_BYTES = 1024 * 1024 * 1024
 MAX_ITEMS = 50000
 HEX = re.compile(r"^[a-f0-9]{64}$")
 
@@ -136,7 +136,7 @@ def verify(path, expected_source):
             if not HEX.fullmatch(str(x["sha256"])) or (x["repository"] not in hosts and x["repository"] != "sha256-manifest"):
                 reject("capsule_artifact_metadata_rejected")
             total+=x["size"]
-            if total>480*1024*1024:
+            if total>960*1024*1024:
                 reject("capsule_total_size_rejected")
         if m["total_artifact_bytes"]!=total or names!=expected:
             reject("capsule_archive_inventory_mismatch")

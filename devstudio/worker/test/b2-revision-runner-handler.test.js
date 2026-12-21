@@ -1443,14 +1443,14 @@ test("Android multipart part endpoint reserves a unique part before B2 upload an
   const digest=await crypto.subtle.digest("SHA-1",bytes);
   const sha1=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
   const uploadId="11111111-1111-4111-8111-111111111111";
-  const reservationId="reserve-android-part-0001";
+  let persistedReservationId;
   const seen=[];
   const db=dbWith({
     first:async(sql,args)=>{
       seen.push({kind:"first",sql,args});
       if(sql.includes("SELECT p.part_number,content_length,sha1")) return null;
       if(sql.includes("SELECT reservation_id,expected_bytes")) return {
-        reservation_id:reservationId,expected_bytes:bytes.byteLength,expected_sha1:sha1,status:"uploading"
+        reservation_id:persistedReservationId,expected_bytes:bytes.byteLength,expected_sha1:sha1,status:"uploading"
       };
       if(sql.includes("SELECT p.part_number,p.content_length,p.sha1")) return {
         part_number:1,content_length:bytes.byteLength,sha1
@@ -1469,15 +1469,14 @@ test("Android multipart part endpoint reserves a unique part before B2 upload an
   const originalPrepare=db.prepare.bind(db);
   db.prepare=sql=>{
     const st=originalPrepare(sql),bind=st.bind;
-    st.bind=(...args)=>{seen.push({kind:"bind",sql,args});return bind(...args);};
+    st.bind=(...args)=>{seen.push({kind:"bind",sql,args});if(sql.includes("INSERT INTO android_b2_artifact_part_reservations"))persistedReservationId=args[2];return bind(...args);};
     return st;
   };
   const req=new Request("https://devstudio.invalid/internal/b2-revision-runner/android-artifact-parts",{
     method:"POST",headers:{
       authorization:"Bearer "+OIDC_TOKEN,"content-type":"application/octet-stream",
       "content-length":String(bytes.byteLength),"cf-connecting-ip":"192.0.2.10",
-      "x-b2-upload-id":uploadId,"x-b2-part-reservation":reservationId,
-      "x-b2-part-number":"1","x-b2-part-sha1":sha1
+      "x-b2-upload-id":uploadId,"x-b2-part-number":"1","x-b2-part-sha1":sha1
     },body:bytes
   });
   let b2Args;

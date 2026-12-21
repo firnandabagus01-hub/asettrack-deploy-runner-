@@ -43,6 +43,9 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('"com.android.application:com.android.application.gradle.plugin:9.1.1"',build)
         self.assertIn('https://maven-central.storage-download.googleapis.com/maven2',build)
         self.assertIn('resolveTrustedPlan',build)
+        self.assertIn('AndroidJvmKotlinPlatformCompatibilityRule',build)
+        self.assertIn('details.consumerValue == "androidJvm" && details.producerValue == "jvm"',build)
+        self.assertIn('details.compatible()',build)
         self.assertNotIn("apply from:",build)
 
 

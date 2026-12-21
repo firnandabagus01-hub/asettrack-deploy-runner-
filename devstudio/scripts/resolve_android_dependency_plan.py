@@ -281,8 +281,14 @@ def main():
                 size=item.stat().st_size
                 cache_bytes+=size
                 cache_files+=1
-                if size<1 or cache_bytes>MAX_CACHE_BYTES or cache_files>MAX_CACHE_FILES:
-                    raise ValueError("trusted_dependency_cache_limits_exceeded")
+                if size<1:
+                    raise ValueError("trusted_dependency_cache_empty_file_rejected")
+                if cache_bytes>MAX_CACHE_BYTES or cache_files>MAX_CACHE_FILES:
+                    raise ValueError(
+                        "trusted_dependency_cache_limits_exceeded:"
+                        f"bytes={cache_bytes}:files={cache_files}:"
+                        f"max_bytes={MAX_CACHE_BYTES}:max_files={MAX_CACHE_FILES}"
+                    )
                 destination=cache_target/relative
                 destination.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copy2(item,destination)

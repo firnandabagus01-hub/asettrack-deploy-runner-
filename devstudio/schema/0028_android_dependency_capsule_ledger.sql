@@ -98,7 +98,9 @@ BEFORE UPDATE OF status ON android_dependency_capsules
 WHEN NOT (
   (OLD.status='uploading' AND NEW.status='finishing'
     AND (SELECT COUNT(*) FROM android_dependency_capsule_parts WHERE capsule_id=OLD.capsule_id)=OLD.part_count
-    AND (SELECT COALESCE(SUM(content_length),0) FROM android_dependency_capsule_parts WHERE capsule_id=OLD.capsule_id)=OLD.expected_bytes)
+    AND (SELECT COALESCE(SUM(content_length),0) FROM android_dependency_capsule_parts WHERE capsule_id=OLD.capsule_id)=OLD.expected_bytes
+    AND (SELECT COUNT(*) FROM android_dependency_capsule_part_reservations
+         WHERE capsule_id=OLD.capsule_id AND status='verified')=OLD.part_count)
   OR (OLD.status='finishing' AND NEW.status='verified' AND NEW.readback_verified_at IS NOT NULL)
   OR (OLD.status IN ('uploading','finishing') AND NEW.status='failed')
 )
@@ -112,6 +114,12 @@ WHEN NOT EXISTS (
   SELECT 1 FROM android_dependency_capsules c
   WHERE c.capsule_id=NEW.capsule_id AND c.status='uploading'
     AND NEW.part_number<=c.part_count AND NEW.b2_file_id=c.b2_file_id
+    AND EXISTS (
+      SELECT 1 FROM android_dependency_capsule_part_reservations r
+      WHERE r.capsule_id=NEW.capsule_id AND r.part_number=NEW.part_number
+        AND r.status='uploading' AND r.expected_bytes=NEW.content_length
+        AND r.expected_sha1=NEW.sha1
+    )
 )
 BEGIN
   SELECT RAISE(ABORT,'Android dependency capsule part does not match active upload');

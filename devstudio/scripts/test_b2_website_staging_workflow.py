@@ -108,7 +108,7 @@ receipt_trigger=receipt.split("permissions:",1)[0]
 receipt_push=receipt_trigger.split("push:",1)[1].split("workflow_dispatch:",1)[0]
 if "branches: [main]" not in receipt_push or ".github/workflows/devstudio-b2-artifact-receipt-check.yml" not in receipt_push:
     raise SystemExit("FAIL: receipt-check push trigger must be scoped to its workflow file on main")
-if "/internal/b2-revision-runner/artifact-receipt" not in receipt or "id-token: write" not in receipt:
+if 'receipt_path="artifact-receipt"' not in receipt or '$WORKER_ORIGIN/internal/b2-revision-runner/$receipt_path' not in receipt or "id-token: write" not in receipt:
     raise SystemExit("FAIL: artifact receipt check must use the OIDC-protected Worker endpoint")
 if re.search(r"(?i)secrets\.",receipt):
     raise SystemExit("FAIL: artifact receipt check must not receive secrets")

@@ -923,6 +923,9 @@ export async function handleB2RevisionRunnerRequest({
           upload.workflow_ref!==claims.ref || upload.environment!==claims.environment)
         return reject("android_artifact_upload_identity_mismatch",403);
       if (partNumber>upload.part_count) return reject("android_artifact_part_number_out_of_range");
+      // B2 requires every non-final multipart part to be at least 5 MiB.
+      if (partNumber<upload.part_count && bytes.byteLength<5*1024*1024)
+        return reject("android_artifact_nonfinal_part_below_b2_minimum",422);
       const existingPart=await env.DB.prepare(
         "SELECT part_number,content_length,sha1 FROM android_b2_artifact_upload_parts "+
         "WHERE upload_id=? AND part_number=?"
@@ -1042,10 +1045,11 @@ export async function handleB2RevisionRunnerRequest({
           parts.reduce((n,p)=>n+p.content_length,0)!==upload.expected_bytes)
         return reject("android_artifact_parts_incomplete",409);
       const pending=await env.DB.prepare(
-        "SELECT COUNT(*) AS count FROM android_b2_artifact_part_reservations "+
-        "WHERE upload_id=? AND status<>'verified'"
+        "SELECT COUNT(*) AS count,SUM(CASE WHEN status='verified' THEN 1 ELSE 0 END) AS verified_count "+
+        "FROM android_b2_artifact_part_reservations WHERE upload_id=?"
       ).bind(upload.upload_id).first();
-      if (Number(pending?.count || 0)!==0)
+      if (Number(pending?.count || 0)!==upload.part_count ||
+          Number(pending?.verified_count || 0)!==upload.part_count)
         return reject("android_artifact_part_reservations_incomplete",409);
       if (upload.status==="uploading") {
         await env.DB.prepare(

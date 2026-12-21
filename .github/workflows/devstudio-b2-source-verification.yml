@@ -612,6 +612,134 @@ jobs:
             --data "$report_body" "$WORKER_ORIGIN/internal/b2-revision-runner/verification-report"
           unset oidc_token report_body ticket_id
 
+      - name: Admit verified Android dependency capsule into private B2
+        if: steps.resolve_source.outputs.target == 'android-group'
+        shell: bash
+        env:
+          REVISION_ID: ${{ steps.resolve_source.outputs.revision_id }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-verify-$GITHUB_RUN_ID"
+          capsule="$work/android-dependency-capsule.zip"
+          [[ -s "$capsule" ]] || { echo "::error::Revision-bound Android dependency capsule was not generated."; exit 1; }
+          size="$(stat -c '%s' "$capsule")"
+          sha="$(sha256sum "$capsule" | cut -d' ' -f1)"
+          [[ "$size" =~ ^[0-9]+$ && "$size" -ge 1 && "$size" -le 1342177280 ]] || {
+            echo "::error::Android dependency capsule size is outside the B2 upload policy."; exit 1;
+          }
+          part_size=$((64*1024*1024))
+          part_count=$(( (size+part_size-1)/part_size ))
+          [[ "$part_count" -ge 1 && "$part_count" -le 10000 ]] || {
+            echo "::error::Android capsule part count rejected."; exit 1;
+          }
+          get_oidc() {
+            local response token
+            response="$(curl --fail --silent --show-error --max-time 20 \
+              -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
+            token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+            unset response
+            echo "::add-mask::$token"
+            printf '%s' "$token"
+          }
+          session_body="$(REVISION_ID="$REVISION_ID" SHA="$sha" SIZE="$size" COUNT="$part_count" python3 -c \
+            'import json,os; print(json.dumps({"revision_id":os.environ["REVISION_ID"],"expected_sha256":os.environ["SHA"],"expected_bytes":int(os.environ["SIZE"]),"part_count":int(os.environ["COUNT"])},separators=(",",":")))')"
+          token="$(get_oidc)"
+          status="$(curl --silent --show-error --max-time 45 --output "$work/capsule-session.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            --data "$session_body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-capsule-sessions")"
+          unset token session_body
+          if [[ "$status" != "201" ]]; then
+            echo "::error::Android capsule B2 session rejected (HTTP $status)."
+            python3 - "$work/capsule-session.json" <<'PY'
+          import json,pathlib,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              print("Worker diagnostic:",str(value.get("diagnostic_code") or value.get("error") or "unavailable")[:120])
+          except Exception: print("Worker diagnostic: non_json_response")
+          PY
+            exit 1
+          fi
+          capsule_id="$(python3 - "$work/capsule-session.json" "$sha" <<'PY'
+          import json,pathlib,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("status")!="uploading" or value.get("capsule_sha256")!=sys.argv[2]:
+              raise SystemExit("Android capsule session identity mismatch.")
+          print(value["capsule_id"])
+          PY
+          )"
+          for ((part=1; part<=part_count; part++)); do
+            offset=$(( (part-1)*part_size ))
+            remaining=$(( size-offset ))
+            chunk_size=$(( remaining<part_size ? remaining : part_size ))
+            part_file="$work/capsule-part-$part.bin"
+            dd if="$capsule" of="$part_file" bs=1M skip=$((offset/1048576)) count=$(((chunk_size+1048575)/1048576)) status=none
+            if [[ "$(stat -c '%s' "$part_file")" -gt "$chunk_size" ]]; then
+              truncate -s "$chunk_size" "$part_file"
+            fi
+            part_bytes="$(stat -c '%s' "$part_file")"
+            part_sha1="$(sha1sum "$part_file" | cut -d' ' -f1)"
+            token="$(get_oidc)"
+            status="$(curl --silent --show-error --max-time 180 --output "$work/capsule-part-response.json" --write-out '%{http_code}' \
+              -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
+              -H "x-b2-capsule-id: $capsule_id" -H "x-b2-part-number: $part" \
+              -H "x-b2-part-sha1: $part_sha1" --data-binary "@$part_file" \
+              "$WORKER_ORIGIN/internal/b2-revision-runner/android-capsule-parts")"
+            unset token
+            rm -f "$part_file"
+            if [[ "$status" != "201" && "$status" != "200" ]]; then
+              echo "::error::Android capsule part $part rejected by B2 Worker (HTTP $status)."
+              python3 - "$work/capsule-part-response.json" <<'PY'
+          import json,pathlib,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              print("Worker diagnostic:",str(value.get("diagnostic_code") or value.get("error") or "unavailable")[:120])
+          except Exception: print("Worker diagnostic: non_json_response")
+          PY
+              exit 1
+            fi
+            python3 - "$work/capsule-part-response.json" "$part" "$part_sha1" <<'PY'
+          import json,pathlib,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("status")!="verified" or int(value.get("part_number",0))!=int(sys.argv[2]) or value.get("sha1")!=sys.argv[3]:
+              raise SystemExit("Android capsule part receipt mismatch.")
+          PY
+          done
+          finalize_body="$(CAPSULE_ID="$capsule_id" python3 -c 'import json,os; print(json.dumps({"capsule_id":os.environ["CAPSULE_ID"]},separators=(",",":")))')"
+          token="$(get_oidc)"
+          status="$(curl --silent --show-error --max-time 300 --output "$work/capsule-finalize.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            --data "$finalize_body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-capsule-finalize")"
+          unset token finalize_body
+          if [[ "$status" != "201" && "$status" != "200" ]]; then
+            echo "::error::Android dependency capsule B2 finalization failed (HTTP $status)."
+            python3 - "$work/capsule-finalize.json" <<'PY'
+          import json,pathlib,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              print("Worker diagnostic:",str(value.get("diagnostic_code") or value.get("error") or "unavailable")[:120])
+          except Exception: print("Worker diagnostic: non_json_response")
+          PY
+            exit 1
+          fi
+          python3 - "$work/capsule-finalize.json" "$sha" "$size" "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json,pathlib,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("status")!="verified" or value.get("readback_verified") is not True:
+              raise SystemExit("Android capsule did not receive independent B2 read-back verification.")
+          if value.get("sha256")!=sys.argv[2] or int(value.get("byte_length",0))!=int(sys.argv[3]):
+              raise SystemExit("Android capsule read-back digest or size mismatch.")
+          lines=["## Android dependency capsule admitted to private B2","",
+                 "Capsule ID: "+str(value["capsule_id"]),
+                 "B2 object: "+str(value["object_key"]),
+                 "Capsule SHA-256: "+str(value["sha256"]),
+                 "Capsule bytes: "+str(value["byte_length"]),
+                 "B2 independent read-back: **PASS**",
+                 "Capsule is immutable and bound to the exact verified Android source revision."]
+          with pathlib.Path(sys.argv[4]).open("a",encoding="utf-8") as f: f.write("\\n".join(lines)+"\\n")
+          print("ANDROID_DEPENDENCY_CAPSULE_B2_READBACK=PASS")
+          PY
+
       - name: Delete all ephemeral source, tickets, and reports
         if: ${{ always() }}
         shell: bash

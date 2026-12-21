@@ -54,12 +54,14 @@ export async function handleProjectArtifactDownload({
       "SELECT p.project_id,j.job_id,j.revision_id,j.runner_run_id,j.target,j.status,j.artifact_object_key,j.artifact_sha256,"+
       "e.name AS environment_name,u.upload_id,u.project_id AS upload_project_id,u.revision_id AS upload_revision_id,"+
       "u.target AS upload_target,u.run_id AS upload_run_id,u.b2_file_id,u.object_key AS upload_object_key,"+
+      "t.ticket_kind AS upload_ticket_kind,t.run_id AS ticket_run_id,t.run_attempt AS ticket_run_attempt,"+
       "u.expected_sha256 AS upload_sha256,u.expected_bytes,u.status AS upload_status,"+
       "u.readback_verified_at FROM projects p "+
       "INNER JOIN project_memberships m ON m.project_id=p.project_id "+
       "INNER JOIN jobs j ON j.project_id=p.project_id "+
       "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
       "LEFT JOIN android_b2_artifact_uploads u ON u.job_id=j.job_id "+
+      "LEFT JOIN b2_revision_build_tickets t ON t.ticket_id=u.ticket_id "+
       "WHERE p.slug=? AND m.user_id=? AND p.status='active' AND j.job_id=? LIMIT 1"
     ).bind(slug, session.uid, jobId).first();
     if (!row) return reject("artifact_not_found", 404);
@@ -91,6 +93,8 @@ export async function handleProjectArtifactDownload({
       if (row.upload_status!=="verified" || !row.upload_id ||
           row.upload_project_id!==row.project_id || row.upload_revision_id!==row.revision_id ||
           row.upload_target!=="android-group" || row.upload_run_id!==row.runner_run_id ||
+          row.upload_ticket_kind!=="artifact-upload" || row.ticket_run_id!==row.upload_run_id ||
+          Number(row.ticket_run_attempt)!==Number(row.run_attempt) ||
           !row.readback_verified_at || row.upload_sha256!==row.artifact_sha256 ||
           row.upload_object_key!==row.artifact_object_key ||
           !/^[A-Za-z0-9_-]{8,256}$/.test(row.b2_file_id || "") ||

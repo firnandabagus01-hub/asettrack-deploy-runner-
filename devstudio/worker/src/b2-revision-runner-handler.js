@@ -965,7 +965,7 @@ export async function handleB2RevisionRunnerRequest({
       });
       if (receipt.fileId!==upload.b2_file_id || receipt.partNumber!==partNumber ||
           receipt.contentLength!==bytes.byteLength || receipt.contentSha1!==expectedSha1)
-        return reject("android_artifact_part_b2_receipt_mismatch",502);
+        throw new Error("android_artifact_part_b2_receipt_mismatch");
       const now=new Date().toISOString();
       const results=await env.DB.batch([
         env.DB.prepare(
@@ -978,7 +978,7 @@ export async function handleB2RevisionRunnerRequest({
         ).bind(now,uploadId,partNumber,reservationId)
       ]);
       if (!Array.isArray(results) || results.length!==2 || results.some(x=>x?.success===false))
-        return reject("android_artifact_part_receipt_write_failed",409);
+        throw new Error("android_artifact_part_receipt_write_failed");
       const persisted=await env.DB.prepare(
         "SELECT p.part_number,p.content_length,p.sha1 FROM android_b2_artifact_upload_parts p "+
         "INNER JOIN android_b2_artifact_part_reservations r ON r.upload_id=p.upload_id "+
@@ -986,7 +986,7 @@ export async function handleB2RevisionRunnerRequest({
         "AND r.reservation_id=? AND r.status='verified'"
       ).bind(uploadId,partNumber,reservationId).first();
       if (!persisted || persisted.content_length!==bytes.byteLength || persisted.sha1!==expectedSha1)
-        return reject("android_artifact_part_persistence_failed",503);
+        throw new Error("android_artifact_part_persistence_failed");
       return json(201,{status:"verified",upload_id:uploadId,part_number:partNumber,
         content_length:bytes.byteLength,sha1:expectedSha1,idempotent:false});
     } catch(error) {

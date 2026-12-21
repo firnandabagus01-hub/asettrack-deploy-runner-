@@ -33,7 +33,7 @@ def build(resolver_dir, source_sha, revision_id, agp, kotlin, repositories, outp
         raise ValueError("resolver_trust_assertions_missing")
     gradle_url=rm.get("gradle_distribution_url")
     gradle_sha=rm.get("gradle_distribution_sha256")
-    if not isinstance(gradle_url,str) or not re.fullmatch(r"https://services\\.gradle\\.org/distributions/gradle-[0-9]+(?:\\.[0-9]+){1,2}-bin\\.zip",gradle_url):
+    if not isinstance(gradle_url,str) or not re.fullmatch(r"https://services\.gradle\.org/distributions/gradle-[0-9]+(?:\.[0-9]+){1,2}-bin\.zip",gradle_url):
         raise ValueError("capsule_gradle_distribution_rejected")
     if not HEX.fullmatch(str(gradle_sha)):
         raise ValueError("capsule_gradle_distribution_digest_rejected")
@@ -102,7 +102,7 @@ def build(resolver_dir, source_sha, revision_id, agp, kotlin, repositories, outp
     os.close(fd)
     try:
         with zipfile.ZipFile(tmp,"w",allowZip64=False) as z:
-            z.writestr("capsule-manifest.json",json.dumps(manifest,sort_keys=True,separators=(",",":"))+"\\n",compress_type=zipfile.ZIP_DEFLATED)
+            z.writestr("capsule-manifest.json",json.dumps(manifest,sort_keys=True,separators=(",",":"))+"\n",compress_type=zipfile.ZIP_DEFLATED)
             for rel,p in sources:
                 z.write(p,rel,compress_type=zipfile.ZIP_STORED)
         if Path(tmp).stat().st_size>MAX_BYTES:

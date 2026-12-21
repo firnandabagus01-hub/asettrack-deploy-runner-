@@ -7,6 +7,7 @@ SPEC=importlib.util.spec_from_file_location('resolve_android_dependency_plan',SC
 MODULE=importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(MODULE)
 gradle_build=MODULE.gradle_build
 validate_plan=MODULE.validate_plan
+parse_bom_pom=MODULE.parse_bom_pom
 
 class TrustedAndroidResolverTests(unittest.TestCase):
     def plan(self):
@@ -32,13 +33,19 @@ class TrustedAndroidResolverTests(unittest.TestCase):
 
     def test_generates_only_trusted_synthetic_dependencies(self):
         plan=self.plan()
+        plan["dependency_declarations"][1]["_trusted_resolved_version"]="1.7.8"
         build=gradle_build(plan,validate_plan(plan))
         self.assertIn('platform("androidx.compose:compose-bom:2024.09.00")',build)
-        self.assertIn('"androidx.compose.ui:ui"',build)
+        self.assertIn('"androidx.compose.ui:ui:1.7.8"',build)
         self.assertIn('"com.android.application:com.android.application.gradle.plugin:9.1.1"',build)
         self.assertIn('https://maven-central.storage-download.googleapis.com/maven2',build)
         self.assertIn('resolveTrustedPlan',build)
         self.assertNotIn("apply from:",build)
+
+
+    def test_extracts_exact_versions_from_bom_pom(self):
+        pom=b"""<project xmlns="http://maven.apache.org/POM/4.0.0"><dependencyManagement><dependencies><dependency><groupId>androidx.compose.ui</groupId><artifactId>ui-test-junit4</artifactId><version>1.7.8</version></dependency></dependencies></dependencyManagement></project>"""
+        self.assertEqual(parse_bom_pom(pom),{("androidx.compose.ui","ui-test-junit4"):"1.7.8"})
 
     def test_rejects_unresolved_or_injected_dependency(self):
         plan=self.plan()

@@ -74,7 +74,7 @@ jobs:
           {
             echo "## Android sandbox image validation"
             echo ""
-            echo "Image: `$ANDROID_SANDBOX_IMAGE`"
+            echo "Image: $ANDROID_SANDBOX_IMAGE"
             echo "Platform: linux/amd64"
             echo "JDK: 21"
             echo "Android platform: 36"

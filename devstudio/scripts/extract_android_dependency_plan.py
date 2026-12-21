@@ -61,11 +61,12 @@ def inspect_archive(path):
         plugin_access={accessor(k):k for k in plugins}
         declarations=[]
         unknown=[]
-        plugin_refs=[]
+        plugin_refs=[]\n        direct_plugins=[]
         direct_pattern=re.compile(r"""(?m)^\s*("""+"|".join(CONFIGS)+r""")\s*\(\s*(?:platform\s*\(\s*)?libs\.([A-Za-z0-9_.-]+)\s*\)?\s*\)?""")
         add_pattern=re.compile(r"""(?m)^\s*add\s*\(\s*["']("""+"|".join(CONFIGS)+r""")["']\s*,\s*(?:platform\s*\(\s*)?libs\.([A-Za-z0-9_.-]+)\s*\)?\s*\)""")
         direct_coord=re.compile(r"""(?m)^\s*("""+"|".join(CONFIGS)+r""")\s*\(\s*(?:platform\s*\(\s*)?["']([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([^"'\s]+)["']\s*\)?\s*\)?""")
         plugin_pattern=re.compile(r"""alias\s*\(\s*libs\.plugins\.([A-Za-z0-9_.-]+)\s*\)""")
+        direct_plugin_pattern=re.compile(r"""(?:id\s*\(\s*["']([^"']+)["']\s*\)|id\s+["']([^"']+)["'])\s*version\s*["']([^"']+)["']""")
         for file,text in sorted(gradle.items()):
             for match in direct_pattern.finditer(text):
                 cfg,ref=match.groups()
@@ -88,6 +89,11 @@ def inspect_archive(path):
             for match in direct_coord.finditer(text):
                 cfg,group,name,version=match.groups()
                 declarations.append({"file":file,"configuration":cfg,"group":group,"name":name,"version":version,"coordinate":f"{group}:{name}:{version}"})
+            for match in direct_plugin_pattern.finditer(text):
+                plugin_id=match.group(1) or match.group(2); version=match.group(3)
+                if any(x in version for x in ("+","latest.","[","]","(",")",",")):
+                    raise ValueError("dependency_plan_dynamic_version_rejected")
+                direct_plugins.append({"file":file,"id":plugin_id,"version":version})
             for match in plugin_pattern.finditer(text):
                 ref=match.group(1); alias=plugin_access.get(ref)
                 if not alias: unknown.append({"file":file,"reference":ref,"kind":"plugin"}); continue
@@ -113,7 +119,7 @@ def inspect_archive(path):
         return {"ok":not unresolved,"status":"static_plan_extracted" if not unresolved else "static_plan_has_unresolved_versions",
             "source_archive_sha256":hashlib.sha256(raw).hexdigest(),"version_catalog_path":catalog_path,
             "gradle_files":sorted(gradle),"dependency_declarations":declarations,
-            "plugin_aliases":plugin_refs,"unknown_aliases":unknown,
+            "plugin_aliases":plugin_refs,"direct_plugins":sorted(direct_plugins,key=lambda x:(x["file"],x["id"])),"unknown_aliases":unknown,
             "unresolved_dependencies":unresolved,
             "configuration_names":sorted({d["configuration"] for d in declarations}),
             "executed_project_code":False}

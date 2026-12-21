@@ -210,7 +210,7 @@ function renderBuildRequestForm(panel){
       workflowLink.target="_blank";workflowLink.rel="noopener noreferrer";
       activeDispatchPanel.append(workflowLink);
     }catch(error){toast(apiFailureMessage(error))}
-    finally{submit.disabled=false;submit.textContent="Masukkan ke antrean"}
+    finally{submit.textContent="Masukkan ke antrean";refreshTarget()}
   });
   panel.append(form);
 }

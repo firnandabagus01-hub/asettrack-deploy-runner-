@@ -170,8 +170,13 @@ def main():
             result=subprocess.run(command,cwd=project,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                                   text=True,timeout=900,check=False,env={**os.environ,"GRADLE_USER_HOME":str(root/"gradle-user-home")})
             if result.returncode:
-                print(result.stdout[-12000:])
-                raise ValueError("trusted_dependency_resolution_failed")
+                print(json.dumps({
+                    "ok":False,
+                    "reason":"trusted_dependency_resolution_failed",
+                    "gradle_output_tail":result.stdout[-12000:],
+                    "source_gradle_scripts_executed":False
+                },sort_keys=True))
+                return 2
             lock=project/"gradle.lockfile"
             metadata=project/"gradle"/"verification-metadata.xml"
             if not lock.is_file() or not metadata.is_file():

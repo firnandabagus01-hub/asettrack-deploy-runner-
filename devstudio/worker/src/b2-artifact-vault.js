@@ -234,7 +234,7 @@ export async function createB2ArtifactVault({
         objectName, fileId: receipt.fileId, storedBytes: bytes.byteLength,
         contentType, sha256: expectedSha256, readbackVerified: true, immutable: true
       });
-,
+    },
     // Android artifacts exceed the single-request 50 MiB Worker limit. These
     // methods implement B2's native large-file protocol; finish is not a
     // verification receipt until a separate read-back check succeeds.

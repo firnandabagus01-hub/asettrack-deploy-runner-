@@ -198,7 +198,7 @@ test("Build Center queues a verified B2-native Website revision without a legacy
           manifest_sha256:"b".repeat(64)
         };
         if(sql.includes("SELECT job_id,revision_id,target,status FROM jobs"))
-          return {job_id:"job-website-01",revision_id:body.revision_id,target:"website",status:"queued"};
+          return {job_id:values[0],revision_id:body.revision_id,target:"website",status:"queued"};
         if(sql.includes("SELECT event_id FROM audit_events")) return {event_id:"audit-website-01"};
         return null;
       }};}};

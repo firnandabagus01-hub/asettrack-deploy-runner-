@@ -231,7 +231,7 @@ export async function handleB2RevisionRunnerRequest({
   if (!request || !env || !configured(env)) return unavailable();
   const url = new URL(request.url);
   if (url.search || url.hash) return reject("not_found", 404);
-  const buildPaths = [BUILD_TICKET_PATH,NEXT_JOB_PATH,RESULT_TICKET_PATH,ANDROID_RESULT_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,ARTIFACT_RECEIPT_PATH,BUILD_FAILURE_PATH,"/internal/b2-revision-runner/android-artifact-sessions","/internal/b2-revision-runner/android-artifact-parts"];
+  const buildPaths = [BUILD_TICKET_PATH,NEXT_JOB_PATH,RESULT_TICKET_PATH,ANDROID_RESULT_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,ARTIFACT_RECEIPT_PATH,BUILD_FAILURE_PATH,"/internal/b2-revision-runner/android-artifact-sessions","/internal/b2-revision-runner/android-artifact-parts","/internal/b2-revision-runner/android-artifact-finalize"];
   if (buildPaths.includes(url.pathname) &&
       (env.B2_ARTIFACT_UPLOAD_ENABLED !== "true" ||
        typeof env.B2_ARTIFACT_APPLICATION_KEY_ID !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY_ID ||
@@ -990,6 +990,106 @@ export async function handleB2RevisionRunnerRequest({
       console.error("[DevStudio Android artifact part]",JSON.stringify({errorCode:reason}));
       return json(503,{error:"android_artifact_part_unavailable",diagnostic_code:reason});
     } finally { bytes.fill(0); }
+  }
+
+
+  // Finalize Android multipart artifact only after ordered part receipts and independent B2 read-back.
+  if (url.pathname === "/internal/b2-revision-runner/android-artifact-finalize") {
+    if (request.method !== "POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-android-staging.yml"));
+    if (auth.response) return auth.response;
+    const body=await readBoundedJson(request,2048);
+    if (!body || typeof body!=="object" || Array.isArray(body) ||
+        Object.keys(body).sort().join(",")!=="upload_id" ||
+        !/^[0-9a-f-]{36}$/.test(body.upload_id || ""))
+      return reject("invalid_android_artifact_finalize_request");
+    const claims=auth.claims;
+    try {
+      const upload=await env.DB.prepare(
+        "SELECT u.*,j.status AS job_status,j.runner_run_id,t.repository_id,t.owner_id,"+
+        "t.workflow_sha,t.workflow_ref,t.environment FROM android_b2_artifact_uploads u "+
+        "INNER JOIN jobs j ON j.job_id=u.job_id "+
+        "INNER JOIN b2_revision_build_tickets t ON t.ticket_id=u.ticket_id "+
+        "WHERE u.upload_id=? AND u.run_id=? AND u.run_attempt=?"
+      ).bind(body.upload_id,claims.runId,Number(claims.runAttempt)).first();
+      if (!upload) return reject("android_artifact_upload_not_found",404);
+      if (upload.job_status!=="running" || upload.runner_run_id!==claims.runId ||
+          upload.repository_id!==claims.repositoryId || upload.owner_id!==claims.ownerId ||
+          upload.workflow_sha!==claims.workflowSha || upload.workflow_ref!==claims.ref ||
+          upload.environment!==claims.environment)
+        return reject("android_artifact_upload_identity_mismatch",403);
+      if (upload.status==="verified")
+        return json(200,{status:"verified",upload_id:upload.upload_id,object_key:upload.object_key,
+          sha256:upload.expected_sha256,byte_length:upload.expected_bytes,readback_verified:true,idempotent:true});
+      if (!["uploading","finishing"].includes(upload.status))
+        return reject("android_artifact_upload_not_finalizable",409);
+      const rows=await env.DB.prepare(
+        "SELECT part_number,content_length,sha1,b2_file_id FROM android_b2_artifact_upload_parts "+
+        "WHERE upload_id=? ORDER BY part_number ASC"
+      ).bind(upload.upload_id).all();
+      const parts=rows?.results || [];
+      if (parts.length!==upload.part_count ||
+          parts.some((p,i)=>p.part_number!==i+1 || p.b2_file_id!==upload.b2_file_id) ||
+          parts.reduce((n,p)=>n+p.content_length,0)!==upload.expected_bytes)
+        return reject("android_artifact_parts_incomplete",409);
+      const pending=await env.DB.prepare(
+        "SELECT COUNT(*) AS count FROM android_b2_artifact_part_reservations "+
+        "WHERE upload_id=? AND status<>'verified'"
+      ).bind(upload.upload_id).first();
+      if (Number(pending?.count || 0)!==0)
+        return reject("android_artifact_part_reservations_incomplete",409);
+      if (upload.status==="uploading") {
+        await env.DB.prepare(
+          "UPDATE android_b2_artifact_uploads SET status='finishing' WHERE upload_id=? AND status='uploading'"
+        ).bind(upload.upload_id).run();
+        const locked=await env.DB.prepare(
+          "SELECT status FROM android_b2_artifact_uploads WHERE upload_id=?"
+        ).bind(upload.upload_id).first();
+        if (locked?.status!=="finishing") return reject("android_artifact_finalize_lock_failed",409);
+      }
+      const vault=await artifactVaultFactory({
+        applicationKeyId:env.B2_ARTIFACT_APPLICATION_KEY_ID,
+        applicationKey:env.B2_ARTIFACT_APPLICATION_KEY,
+        readerApplicationKeyId:env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
+        readerApplicationKey:env.B2_ARTIFACT_READ_APPLICATION_KEY,
+        expectedBucketId:env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
+        expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
+      });
+      const receipts=parts.map(p=>({partNumber:p.part_number,contentLength:p.content_length,contentSha1:p.sha1}));
+      let readback;
+      try {
+        readback=await vault.readbackLargeFileParts({fileId:upload.b2_file_id,parts:receipts,
+          expectedBytes:upload.expected_bytes,expectedSha256:upload.expected_sha256});
+      } catch {
+        await vault.finishLargeFile({fileId:upload.b2_file_id,parts:receipts,
+          expectedBytes:upload.expected_bytes,expectedPartCount:upload.part_count});
+        readback=await vault.readbackLargeFileParts({fileId:upload.b2_file_id,parts:receipts,
+          expectedBytes:upload.expected_bytes,expectedSha256:upload.expected_sha256});
+      }
+      if (!readback?.readbackVerified || readback.verifiedBytes!==upload.expected_bytes ||
+          readback.sha256!==upload.expected_sha256)
+        return reject("android_artifact_independent_readback_rejected",422);
+      const verifiedAt=new Date().toISOString();
+      await env.DB.prepare(
+        "UPDATE android_b2_artifact_uploads SET status='verified',readback_verified_at=? "+
+        "WHERE upload_id=? AND status='finishing'"
+      ).bind(verifiedAt,upload.upload_id).run();
+      const persisted=await env.DB.prepare(
+        "SELECT status,readback_verified_at FROM android_b2_artifact_uploads "+
+        "WHERE upload_id=? AND status='verified' AND readback_verified_at=?"
+      ).bind(upload.upload_id,verifiedAt).first();
+      if (!persisted) return reject("android_artifact_verified_state_persistence_failed",503);
+      return json(201,{status:"verified",upload_id:upload.upload_id,job_id:upload.job_id,
+        revision_id:upload.revision_id,object_key:upload.object_key,file_name:upload.file_name,
+        content_type:upload.content_type,sha256:upload.expected_sha256,
+        byte_length:upload.expected_bytes,part_count:upload.part_count,
+        readback_verified_at:verifiedAt,readback_verified:true,immutable:true});
+    } catch(error) {
+      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_artifact_finalize_failed";
+      console.error("[DevStudio Android artifact finalize]",JSON.stringify({errorCode:reason}));
+      return json(503,{error:"android_artifact_finalize_unavailable",diagnostic_code:reason});
+    }
   }
 
   if (url.pathname === BUILD_ARTIFACT_PATH) {

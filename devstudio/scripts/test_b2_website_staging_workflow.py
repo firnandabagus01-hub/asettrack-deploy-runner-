@@ -145,3 +145,66 @@ print("PASS: source is read from B2 and verified before isolated offline executi
 print("PASS: no runner credentials or network are exposed to project code")
 print("PASS: artifacts require B2 upload and Worker-side SHA-256 read-back")
 print("DEVSTUDIO_B2_WEBSITE_STAGING_WORKFLOW_ACCEPTANCE=PASS")
+
+android_workflow=Path(".github/workflows/devstudio-b2-android-staging.yml").read_text(encoding="utf-8")
+android_trigger=android_workflow.split("permissions:",1)[0]
+if "workflow_dispatch:" not in android_trigger or "schedule:" not in android_trigger:
+    raise SystemExit("FAIL: Android staging must support manual and scheduled queue polling")
+for forbidden in ("pull_request:","workflow_run:","release:"):
+    if forbidden in android_trigger:
+        raise SystemExit("FAIL: Android staging has an unsafe automatic trigger: "+forbidden)
+android_required={
+    "Android queue endpoint":"/internal/b2-revision-runner/android-next-job",
+    "Android build admission ticket":"/internal/b2-revision-runner/android-build-tickets",
+    "Android immutable B2 source":"/internal/b2-revision-runner/android-build-source-bundle",
+    "verified B2 dependency capsule":"/internal/b2-revision-runner/android-capsule-download",
+    "offline capsule verifier":"verify_android_dependency_capsule.py",
+    "offline source verifier":"verify_source_bundle.py",
+    "offline Gradle execution":"--offline --no-daemon --dependency-verification=strict",
+    "Group release assembly":":app:assembleRelease",
+    "release lint":":app:lintRelease",
+    "release unit tests":":app:testReleaseUnitTest",
+    "pinned Android image":"ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",
+    "no container network":"--network=none",
+    "read-only container root":"--read-only",
+    "dropped container capabilities":"--cap-drop=ALL",
+    "no privilege escalation":"--security-opt no-new-privileges:true",
+    "unprivileged container UID":"--user=1000:1000",
+    "Android artifact ticket":"/internal/b2-revision-runner/android-result-tickets",
+    "Android multipart session":"/internal/b2-revision-runner/android-artifact-sessions",
+    "Android multipart parts":"/internal/b2-revision-runner/android-artifact-parts",
+    "Android independent B2 finalization":"/internal/b2-revision-runner/android-artifact-finalize",
+    "separate failure ticket callback":"/internal/b2-revision-runner/android-job-failure",
+    "ephemeral cleanup":'if: ${{ always() }}',
+}
+for label,needle in android_required.items():
+    if needle not in android_workflow:
+        raise SystemExit("FAIL: Android staging "+label+" missing")
+if "id-token: write" not in android_workflow or "environment: staging" not in android_workflow:
+    raise SystemExit("FAIL: Android staging OIDC/environment boundary missing")
+if re.search(r"(?i)secrets\\.",android_workflow):
+    raise SystemExit("FAIL: Android staging must not receive repository secrets or signing material")
+for label,pattern in {
+    "GitHub Actions cache":r"actions/cache",
+    "GitHub artifact handoff":r"actions/upload-artifact|actions/download-artifact",
+    "host Gradle execution":r"(^|[ \t])\\./gradlew",
+    "online Gradle execution":r"gradle[^\\n]*--offline",
+    "host-network container":r"--network=(?:bridge|host)",
+    "production release publication":r"publishRelease|playstore|firebase deploy|wrangler deploy",
+}.items():
+    if re.search(pattern,android_workflow,re.IGNORECASE):
+        raise SystemExit("FAIL: Android staging forbidden behavior: "+label)
+android_order=[
+    "/internal/b2-revision-runner/android-next-job",
+    "/internal/b2-revision-runner/android-build-tickets",
+    "/internal/b2-revision-runner/android-build-source-bundle",
+    "/internal/b2-revision-runner/android-capsule-download",
+    ":app:assembleRelease",
+    "/internal/b2-revision-runner/android-result-tickets",
+    "/internal/b2-revision-runner/android-artifact-sessions",
+    "/internal/b2-revision-runner/android-artifact-parts",
+    "/internal/b2-revision-runner/android-artifact-finalize",
+]
+if [android_workflow.index(item) for item in android_order] != sorted(android_workflow.index(item) for item in android_order):
+    raise SystemExit("FAIL: Android staging phases are not ordered source -> capsule -> offline build -> B2 APK receipt")
+print("PASS: Android staging is OIDC-bound, B2-source/capsule-bound, offline, digest-pinned, and isolated from production")

@@ -1522,7 +1522,7 @@ test("Android multipart finalize requires every verified part and independent B2
             if(sql.includes("SELECT u.*,j.status"))return upload;
             if(sql.includes("SELECT status FROM android_b2_artifact_uploads"))return {status:"finishing"};
             if(sql.includes("SELECT COUNT(*) AS count"))return {count:1,verified_count:1};
-            if(sql.includes("SELECT status,readback_verified_at"))return {status:"verified",readback_verified_at:"2026-12-21T15:00:00.000Z"};
+            if(sql.includes("SELECT u.status,u.readback_verified_at"))return {status:"verified",readback_verified_at:"2026-12-21T15:00:00.000Z",job_status:"succeeded",artifact_object_key:"devstudio/artifacts/project-asettrack-android/job-android/release.apk",artifact_sha256:expectedSha};
             return null;
           },
           all:async()=>({results:[{part_number:1,content_length:4,sha1:"d".repeat(40),b2_file_id:upload.b2_file_id}]}),
@@ -1530,7 +1530,7 @@ test("Android multipart finalize requires every verified part and independent B2
         };
       }};
     },
-    batch:async statements=>statements.map(()=>({success:true,meta:{changes:1}}))
+    batch:async statements=>{for(const statement of statements)seen.push(statement.sql);return statements.map(()=>({success:true,meta:{changes:1}}));}
   };
   let readbackArgs,finishCalled=false;
   const response=await handleB2RevisionRunnerRequest({

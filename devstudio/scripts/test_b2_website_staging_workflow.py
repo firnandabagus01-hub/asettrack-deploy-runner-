@@ -213,6 +213,6 @@ image_ref="ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc
 for item in (image_ref,"--network=none","--read-only","--cap-drop=ALL","--security-opt no-new-privileges:true","--user=1000:1000","ANDROID_HOME/platforms/android-36","build-tools/36.0.0"):
     if item not in image_workflow:
         raise SystemExit("FAIL: Android sandbox image synthetic validation missing "+item)
-if "actions/checkout" in image_workflow or re.search(r"(?i)secrets\\.",image_workflow):
+if "actions/checkout" in image_workflow or re.search(r"(?i)secrets\.",image_workflow):
     raise SystemExit("FAIL: Android image validation must remain source-free and secret-free")
 print("PASS: Android staging is OIDC-bound, B2-source/capsule-bound, offline, digest-pinned, and isolated from production")

@@ -1113,6 +1113,118 @@ export async function handleB2RevisionRunnerRequest({
 
 
   // Android part upload: reserve the part number in D1 before writing to B2.
+
+  // Upload one B2 dependency-capsule part under an exclusive D1 reservation.
+  if (url.pathname === "/internal/b2-revision-runner/android-capsule-parts") {
+    if (request.method!=="POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-source-verification.yml"));
+    if (auth.response) return auth.response;
+    const capsuleId=request.headers.get("x-b2-capsule-id") || "";
+    const partNumber=Number(request.headers.get("x-b2-part-number"));
+    const expectedSha1=request.headers.get("x-b2-part-sha1") || "";
+    if (!/^[0-9a-f-]{36}$/.test(capsuleId) ||
+        !Number.isSafeInteger(partNumber) || partNumber<1 || partNumber>10000 ||
+        !/^[a-f0-9]{40}$/.test(expectedSha1))
+      return reject("invalid_android_capsule_part_headers");
+    const reservationId=crypto.randomUUID();
+    const declared=Number(request.headers.get("content-length"));
+    if (!Number.isSafeInteger(declared) || declared<1 || declared>100*1024*1024)
+      return reject("invalid_android_capsule_part_length");
+    const body=await readBoundedBytes(request,100*1024*1024);
+    if (!body.ok) return reject(body.reason,413);
+    const bytes=body.bytes;
+    try {
+      const digest=await crypto.subtle.digest("SHA-1",bytes);
+      const actualSha1=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+      if (actualSha1!==expectedSha1) return reject("android_capsule_part_sha1_mismatch",422);
+      const claims=auth.claims;
+      const capsule=await env.DB.prepare(
+        "SELECT capsule_id,project_id,revision_id,b2_file_id,expected_bytes,part_count,"+
+        "run_id,run_attempt,status,repository_id,owner_id,workflow_sha,workflow_ref,environment "+
+        "FROM android_dependency_capsules WHERE capsule_id=? AND run_id=? AND run_attempt=?"
+      ).bind(capsuleId,claims.runId,Number(claims.runAttempt)).first();
+      if (!capsule) return reject("android_capsule_upload_not_found",404);
+      if (capsule.status!=="uploading" || capsule.repository_id!==claims.repositoryId ||
+          capsule.owner_id!==claims.ownerId || capsule.workflow_sha!==claims.workflowSha ||
+          capsule.workflow_ref!==claims.ref || capsule.environment!==claims.environment)
+        return reject("android_capsule_upload_identity_mismatch",403);
+      if (partNumber>capsule.part_count) return reject("android_capsule_part_number_out_of_range");
+      if (partNumber<capsule.part_count && bytes.byteLength<5*1024*1024)
+        return reject("android_capsule_nonfinal_part_below_b2_minimum",422);
+      const existing=await env.DB.prepare(
+        "SELECT part_number,content_length,sha1 FROM android_dependency_capsule_parts "+
+        "WHERE capsule_id=? AND part_number=?"
+      ).bind(capsuleId,partNumber).first();
+      if (existing) {
+        if (existing.content_length!==bytes.byteLength || existing.sha1!==expectedSha1)
+          return reject("android_capsule_part_already_committed",409);
+        return json(200,{status:"verified",capsule_id:capsuleId,part_number:partNumber,
+          content_length:existing.content_length,sha1:existing.sha1,idempotent:true});
+      }
+      await env.DB.prepare(
+        "INSERT INTO android_dependency_capsule_part_reservations "+
+        "(capsule_id,part_number,reservation_id,expected_bytes,expected_sha1,status) "+
+        "VALUES(?,?,?,?,?,'uploading') ON CONFLICT(capsule_id,part_number) DO NOTHING"
+      ).bind(capsuleId,partNumber,reservationId,bytes.byteLength,expectedSha1).run();
+      const reservation=await env.DB.prepare(
+        "SELECT reservation_id,expected_bytes,expected_sha1,status "+
+        "FROM android_dependency_capsule_part_reservations WHERE capsule_id=? AND part_number=?"
+      ).bind(capsuleId,partNumber).first();
+      if (!reservation || reservation.reservation_id!==reservationId ||
+          reservation.expected_bytes!==bytes.byteLength || reservation.expected_sha1!==expectedSha1)
+        return reject("android_capsule_part_reservation_conflict",409);
+      if (reservation.status!=="uploading") return reject("android_capsule_part_reservation_closed",409);
+      const vault=await artifactVaultFactory({
+        applicationKeyId:env.B2_ARTIFACT_APPLICATION_KEY_ID,
+        applicationKey:env.B2_ARTIFACT_APPLICATION_KEY,
+        readerApplicationKeyId:env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
+        readerApplicationKey:env.B2_ARTIFACT_READ_APPLICATION_KEY,
+        expectedBucketId:env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
+        expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
+      });
+      const receipt=await vault.uploadLargeFilePart({
+        fileId:capsule.b2_file_id,partNumber,bytes,expectedSha1
+      });
+      if (receipt.fileId!==capsule.b2_file_id || receipt.partNumber!==partNumber ||
+          receipt.contentLength!==bytes.byteLength || receipt.contentSha1!==expectedSha1)
+        throw new Error("android_capsule_part_b2_receipt_mismatch");
+      const now=new Date().toISOString();
+      const results=await env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO android_dependency_capsule_parts(capsule_id,part_number,content_length,sha1,b2_file_id) "+
+          "VALUES(?,?,?,?,?)"
+        ).bind(capsuleId,partNumber,bytes.byteLength,expectedSha1,capsule.b2_file_id),
+        env.DB.prepare(
+          "UPDATE android_dependency_capsule_part_reservations SET status='verified',completed_at=? "+
+          "WHERE capsule_id=? AND part_number=? AND reservation_id=? AND status='uploading'"
+        ).bind(now,capsuleId,partNumber,reservationId)
+      ]);
+      if (!Array.isArray(results) || results.length!==2 || results.some(x=>x?.success===false))
+        throw new Error("android_capsule_part_receipt_write_failed");
+      const persisted=await env.DB.prepare(
+        "SELECT p.part_number,p.content_length,p.sha1 FROM android_dependency_capsule_parts p "+
+        "INNER JOIN android_dependency_capsule_part_reservations r ON r.capsule_id=p.capsule_id "+
+        "AND r.part_number=p.part_number WHERE p.capsule_id=? AND p.part_number=? "+
+        "AND r.reservation_id=? AND r.status='verified'"
+      ).bind(capsuleId,partNumber,reservationId).first();
+      if (!persisted || persisted.content_length!==bytes.byteLength || persisted.sha1!==expectedSha1)
+        throw new Error("android_capsule_part_persistence_failed");
+      return json(201,{status:"verified",capsule_id:capsuleId,part_number:partNumber,
+        content_length:bytes.byteLength,sha1:expectedSha1,idempotent:false});
+    } catch(error) {
+      try {
+        await env.DB.prepare(
+          "UPDATE android_dependency_capsule_part_reservations SET status='failed',completed_at=? "+
+          "WHERE capsule_id=? AND part_number=? AND reservation_id=? AND status='uploading'"
+        ).bind(new Date().toISOString(),capsuleId,partNumber,reservationId).run();
+      } catch {}
+      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_capsule_part_upload_failed";
+      console.error("[DevStudio Android capsule part]",JSON.stringify({errorCode:reason}));
+      return json(503,{error:"android_capsule_part_unavailable",diagnostic_code:reason});
+    } finally { bytes.fill(0); }
+  }
+
   if (url.pathname === "/internal/b2-revision-runner/android-artifact-parts") {
     if (request.method !== "POST") return reject("method_not_allowed",405);
     const auth=await authenticate(request,env,verifyOidc,

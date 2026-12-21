@@ -633,11 +633,24 @@ jobs:
             echo "::error::Android capsule part count rejected."; exit 1;
           }
           get_oidc() {
-            local response token
-            response="$(curl --http1.1 --fail --silent --show-error --max-time 20 \
+            local response token status curl_exit=0
+            status="$(curl --http1.1 --fail --silent --show-error --max-time 20 \
+              --retry 2 --retry-all-errors --retry-delay 1 \
+              --output "$work/oidc-refresh.json" --write-out '%{http_code}' \
               -H "Expect:" \
-              -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
+              -H "Authorization: Bearer \${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "\${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=\${OIDC_AUDIENCE}" 2>"$work/oidc-refresh.curl.log")" || curl_exit=$?
+            if [[ "$curl_exit" != "0" || "$status" != "200" ]]; then
+              echo "::error::GitHub OIDC token refresh failed (curl=$curl_exit HTTP=$status)." >&2
+              python3 - "$work/oidc-refresh.curl.log" <<'PY'
+          import pathlib,sys
+          path=pathlib.Path(sys.argv[1])
+          lines=path.read_text(encoding="utf-8",errors="replace").splitlines() if path.exists() else []
+          print("OIDC transport diagnostic:", " | ".join(line[-240:] for line in lines if "curl:" in line or "error" in line.lower())[:600] or "no curl diagnostic")
+          PY
+              return 1
+            fi
+            response="$(cat "$work/oidc-refresh.json")"
             token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
             unset response
             echo "::add-mask::$token"

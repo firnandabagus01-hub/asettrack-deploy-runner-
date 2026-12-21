@@ -90,6 +90,19 @@ BEGIN
   SELECT RAISE(ABORT, 'Android B2 multipart upload identity is immutable');
 END;
 
+CREATE TRIGGER IF NOT EXISTS android_b2_artifact_upload_state_guard
+BEFORE UPDATE OF status ON android_b2_artifact_uploads
+WHEN NOT (
+  (OLD.status='uploading' AND NEW.status='finishing'
+    AND (SELECT COUNT(*) FROM android_b2_artifact_upload_parts WHERE upload_id=OLD.upload_id)=OLD.part_count
+    AND (SELECT COALESCE(SUM(content_length),0) FROM android_b2_artifact_upload_parts WHERE upload_id=OLD.upload_id)=OLD.expected_bytes)
+  OR (OLD.status='finishing' AND NEW.status='verified' AND NEW.readback_verified_at IS NOT NULL)
+  OR (OLD.status IN ('uploading','finishing') AND NEW.status='failed')
+)
+BEGIN
+  SELECT RAISE(ABORT, 'Android B2 multipart upload state transition rejected');
+END;
+
 CREATE TRIGGER IF NOT EXISTS android_b2_artifact_upload_part_guard
 BEFORE INSERT ON android_b2_artifact_upload_parts
 WHEN NOT EXISTS (

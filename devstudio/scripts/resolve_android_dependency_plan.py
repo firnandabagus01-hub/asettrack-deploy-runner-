@@ -127,10 +127,10 @@ def gradle_build(plan,plugins):
       'dependencies.attributesSchema.attribute(kotlinPlatformAttribute).compatibilityRules.add(AndroidJvmKotlinPlatformCompatibilityRule)',
       # Guava's Android-suffixed release omits the Kotlin platform attribute
       # in Gradle module metadata. Force this one module through Maven POM metadata.
-      'components { withModule("com.google.guava:guava") { details -> details.allVariants { variant ->',
+      'dependencies { components { withModule("com.google.guava:guava") { details -> details.allVariants { variant ->',
       '  variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',
       '} } }',
-      'components { all { details -> details.allVariants { variant ->',
+      'dependencies { components { all { details -> details.allVariants { variant ->',
       '  def variantName = variant.name.toLowerCase()',
       '  if (!variant.attributes.keySet().contains(kotlinPlatformAttribute) && !variantName.contains("jre") && !variantName.contains("awt") && !variantName.contains("desktop")) {',
       '    variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',

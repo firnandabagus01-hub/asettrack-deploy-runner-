@@ -777,18 +777,39 @@ jobs:
           PY
           finalize_body="$(CAPSULE_ID="$capsule_id" READBACK_SHA="$readback_sha" READBACK_BYTES="$readback_bytes" python3 -c 'import json,os; print(json.dumps({"capsule_id":os.environ["CAPSULE_ID"],"readback_sha256":os.environ["READBACK_SHA"],"readback_bytes":int(os.environ["READBACK_BYTES"])},separators=(",",":")))')"
           token="$(get_oidc)"
-          status="$(curl --silent --show-error --max-time 60 --output "$work/capsule-finalize.json" --write-out '%{http_code}' \
+          set +e
+          status="$(curl --http1.1 --silent --show-error --max-time 60 \
+            --dump-header "$work/capsule-finalize.headers" \
+            --output "$work/capsule-finalize.json" \
+            --trace-ascii "$work/capsule-finalize.trace" --stderr "$work/capsule-finalize.curl.log" \
+            --write-out '%{http_code}' -H "Expect:" \
             -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
-            --data "$finalize_body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-capsule-finalize")"
+            --data-binary "$finalize_body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-capsule-finalize")"
+          curl_exit=$?
+          set -e
           unset token finalize_body
-          if [[ "$status" != "201" && "$status" != "200" ]]; then
-            echo "::error::Android dependency capsule B2 finalization failed (HTTP $status)."
-            python3 - "$work/capsule-finalize.json" <<'PY'
-          import json,pathlib,sys
+          if [[ "$curl_exit" != "0" || "$status" != "201" && "$status" != "200" ]]; then
+            echo "::error::Android dependency capsule B2 finalization failed (curl=$curl_exit HTTP=$status)."
+            python3 - "$work/capsule-finalize.json" "$work/capsule-finalize.trace" "$work/capsule-finalize.curl.log" "$work/capsule-finalize.headers" <<'PY'
+          import json,pathlib,re,sys
           try:
               value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
               print("Worker diagnostic:",str(value.get("diagnostic_code") or value.get("error") or "unavailable")[:120])
           except Exception: print("Worker diagnostic: non_json_response")
+          trace=pathlib.Path(sys.argv[2]).read_text(encoding="utf-8",errors="replace") if pathlib.Path(sys.argv[2]).exists() else ""
+          curl=pathlib.Path(sys.argv[3]).read_text(encoding="utf-8",errors="replace") if pathlib.Path(sys.argv[3]).exists() else ""
+          headers=pathlib.Path(sys.argv[4]).read_text(encoding="latin-1",errors="replace") if pathlib.Path(sys.argv[4]).exists() else ""
+          safe=[]
+          for line in trace.splitlines():
+              if re.match(r"^[0-9:., ]+< (HTTP/|cf-ray:|server:|content-length:|transfer-encoding:|content-type:)",line,re.I):
+                  safe.append(line[-300:])
+          for line in curl.splitlines():
+              if "curl:" in line or "error" in line.lower(): safe.append(line[-300:])
+          for line in headers.splitlines():
+              if re.match(r"^(HTTP/|cf-ray:|server:|content-length:|transfer-encoding:|content-type:)",line,re.I):
+                  safe.append(line[-300:])
+          print("Safe finalization transport diagnostics:")
+          print("\\n".join(safe[-20:]) if safe else "No response headers were received.")
           PY
             exit 1
           fi

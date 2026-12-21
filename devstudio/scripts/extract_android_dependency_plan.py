@@ -64,7 +64,7 @@ def inspect_archive(path):
         plugin_refs=[]
         direct_pattern=re.compile(r"""(?m)^\s*("""+"|".join(CONFIGS)+r""")\s*\(\s*(?:platform\s*\(\s*)?libs\.([A-Za-z0-9_.-]+)\s*\)?\s*\)?""")
         add_pattern=re.compile(r"""(?m)^\s*add\s*\(\s*["']("""+"|".join(CONFIGS)+r""")["']\s*,\s*(?:platform\s*\(\s*)?libs\.([A-Za-z0-9_.-]+)\s*\)?\s*\)""")
-        direct_coord=re.compile(r"""(?m)^\s*("""+"|".join(CONFIGS)+r""")\s*\(\s*(?:platform\s*\(\s*)?["']([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([^"'\\s]+)["']\s*\)?\s*\)?""")
+        direct_coord=re.compile(r"""(?m)^\s*("""+"|".join(CONFIGS)+r""")\s*\(\s*(?:platform\s*\(\s*)?["']([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([^"'\s]+)["']\s*\)?\s*\)?""")
         plugin_pattern=re.compile(r"""alias\s*\(\s*libs\.plugins\.([A-Za-z0-9_.-]+)\s*\)""")
         for file,text in sorted(gradle.items()):
             for match in direct_pattern.finditer(text):
@@ -75,7 +75,7 @@ def inspect_archive(path):
                 declarations.append({"file":file,"configuration":cfg,"alias":alias,
                     "group":item.get("group"),"name":item.get("name"),
                     "version":version_value(item,versions),"version_spec":item.get("version"),
-                    "platform":bool(re.search(r"platform\\s*\\(\\s*libs\\."+re.escape(ref),match.group(0)))})
+                    "platform":bool(re.search(r"platform\s*\(\s*libs\."+re.escape(ref),match.group(0)))})
             for match in add_pattern.finditer(text):
                 cfg,ref=match.groups()
                 alias=lib_access.get(ref)

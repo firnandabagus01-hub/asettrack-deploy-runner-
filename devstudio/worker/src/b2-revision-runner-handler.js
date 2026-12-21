@@ -271,7 +271,7 @@ export async function handleB2RevisionRunnerRequest({
     try {
       const project=await env.DB.prepare(
         "SELECT project_id FROM projects WHERE slug='asettrack-android' AND status='active'"
-      ).first();
+      ).bind().first();
       if (!project?.project_id) return reject("active_android_project_not_found",404);
       const attestationId=crypto.randomUUID();
       const verifiedAt=new Date().toISOString();

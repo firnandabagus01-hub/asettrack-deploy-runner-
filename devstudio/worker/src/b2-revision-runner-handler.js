@@ -942,6 +942,80 @@ export async function handleB2RevisionRunnerRequest({
   }
 
   // Android-only multipart session admission. Website's single-request 50 MiB route is untouched.
+
+  // Store a revision-bound dependency capsule in the private B2 artifact prefix.
+  if (url.pathname === "/internal/b2-revision-runner/android-capsule-sessions") {
+    if (request.method!=="POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-source-verification.yml"));
+    if (auth.response) return auth.response;
+    const body=await readBoundedJson(request,4096);
+    if (!body || typeof body!=="object" || Array.isArray(body) ||
+        Object.keys(body).sort().join(",")!=="expected_bytes,expected_sha256,part_count,revision_id" ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id || "") ||
+        !/^[a-f0-9]{64}$/.test(body.expected_sha256 || "") ||
+        !Number.isSafeInteger(body.expected_bytes) || body.expected_bytes<1 || body.expected_bytes>1342177280 ||
+        !Number.isSafeInteger(body.part_count) || body.part_count<1 || body.part_count>10000 ||
+        body.expected_bytes<(body.part_count-1)*5*1024*1024+1 ||
+        body.expected_bytes>body.part_count*100*1024*1024)
+      return reject("invalid_android_capsule_session_request");
+    const claims=auth.claims;
+    let started=null;
+    try {
+      const row=await env.DB.prepare(
+        "SELECT s.project_id,s.revision_id,s.archive_sha256 AS source_sha256,s.manifest_sha256,"+
+        "r.source_sha256 AS revision_source_sha256,r.manifest_sha256 AS revision_manifest_sha256 "+
+        "FROM source_vault_registrations s "+
+        "INNER JOIN revisions r ON r.project_id=s.project_id AND r.revision_id=s.revision_id "+
+        "INNER JOIN projects p ON p.project_id=s.project_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
+        "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "WHERE s.revision_id=? AND p.slug='asettrack-android' AND p.status='active' "+
+        "AND s.validation_level='archive_safety_required_paths' "+
+        "AND r.source_object_key=s.container_object_key AND r.source_sha256=s.archive_sha256 "+
+        "AND r.manifest_object_key=s.manifest_object_key AND r.manifest_sha256=s.manifest_sha256"
+      ).bind(body.revision_id).first();
+      if (!row || row.source_sha256!==row.revision_source_sha256 ||
+          row.manifest_sha256!==row.revision_manifest_sha256)
+        return reject("verified_android_capsule_source_revision_not_found",404);
+      const capsuleId=crypto.randomUUID();
+      const objectName="devstudio/artifacts/"+row.project_id+"/dependency-capsules/"+
+        row.revision_id+"-"+body.expected_sha256+".zip";
+      const vault=await artifactVaultFactory({
+        applicationKeyId:env.B2_ARTIFACT_APPLICATION_KEY_ID,
+        applicationKey:env.B2_ARTIFACT_APPLICATION_KEY,
+        readerApplicationKeyId:env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
+        readerApplicationKey:env.B2_ARTIFACT_READ_APPLICATION_KEY,
+        expectedBucketId:env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
+        expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
+      });
+      started=await vault.startLargeFile({objectName,contentType:"application/zip",expectedBytes:body.expected_bytes});
+      await env.DB.prepare(
+        "INSERT INTO android_dependency_capsules "+
+        "(capsule_id,project_id,revision_id,source_sha256,manifest_sha256,b2_file_id,object_key,"+
+        "capsule_sha256,expected_bytes,part_count,repository_id,owner_id,workflow_sha,workflow_ref,"+
+        "environment,run_id,run_attempt,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'staging',?,?,'uploading')"
+      ).bind(capsuleId,row.project_id,row.revision_id,row.source_sha256,row.manifest_sha256,
+        started.fileId,objectName,body.expected_sha256,body.expected_bytes,body.part_count,
+        claims.repositoryId,claims.ownerId,claims.workflowSha,claims.ref,claims.runId,
+        Number(claims.runAttempt)).run();
+      const persisted=await env.DB.prepare(
+        "SELECT capsule_id FROM android_dependency_capsules WHERE capsule_id=? AND project_id=? "+
+        "AND revision_id=? AND b2_file_id=? AND object_key=? AND capsule_sha256=? "+
+        "AND status='uploading' AND run_id=? AND run_attempt=?"
+      ).bind(capsuleId,row.project_id,row.revision_id,started.fileId,objectName,
+        body.expected_sha256,claims.runId,Number(claims.runAttempt)).first();
+      if (persisted?.capsule_id!==capsuleId) return reject("android_capsule_session_persistence_failed",503);
+      return json(201,{status:"uploading",capsule_id:capsuleId,revision_id:row.revision_id,
+        part_count:body.part_count,expected_bytes:body.expected_bytes,
+        capsule_sha256:body.expected_sha256,object_key:objectName});
+    } catch(error) {
+      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_capsule_session_start_failed";
+      console.error("[DevStudio Android capsule session]",JSON.stringify({errorCode:reason,b2_file_started:!!started}));
+      return json(503,{error:"android_capsule_session_unavailable",diagnostic_code:reason});
+    }
+  }
+
   if (url.pathname === "/internal/b2-revision-runner/android-artifact-sessions") {
     if (request.method!=="POST") return reject("method_not_allowed",405);
     const auth=await authenticate(request,env,verifyOidc,

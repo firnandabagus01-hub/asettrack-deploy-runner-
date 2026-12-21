@@ -444,6 +444,10 @@ jobs:
           except Exception:
               reason="trusted_resolver_diagnostic_unavailable"
           print("Trusted resolver diagnostic:",str(reason)[:120])
+          tail=value.get("gradle_output_tail","")
+          if isinstance(tail,str) and tail:
+              print("Trusted Gradle output (last 6000 chars):")
+              print(tail[-6000:])
           PY
               exit 1
             fi

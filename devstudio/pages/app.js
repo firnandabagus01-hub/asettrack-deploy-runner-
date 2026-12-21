@@ -139,6 +139,9 @@ function renderBuildRequestForm(panel){
     const androidReady=!!(selected?.verified===true&&selected?.android_capsule_verified===true&&selected?.android_sandbox_image_verified===true);
     websiteOption.disabled=isAndroid;
     androidOption.disabled=!isAndroid||!androidReady;
+    androidOption.textContent=androidReady
+      ?"Android Group · siap staging"
+      :"Android Group · menunggu capsule dan sandbox terverifikasi";
     target.value=isAndroid?"android-group":"website";
     if(isAndroid){
       if(!selected||selected.verified!==true)

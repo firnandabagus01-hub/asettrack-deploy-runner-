@@ -737,7 +737,7 @@ jobs:
               value=json.loads(body)
               print("Worker diagnostic:",str(value.get("diagnostic_code") or value.get("error") or "unavailable")[:120])
           except Exception:
-              safe_body=re.sub(r"[\\r\\n\\t]+"," ",body).strip()
+              safe_body=re.sub(r"[\r\n\t]+"," ",body).strip()
               print("Worker non-JSON response:",safe_body[:360] or "empty")
           headers=pathlib.Path(sys.argv[2]).read_text(encoding="latin-1",errors="replace") if pathlib.Path(sys.argv[2]).exists() else ""
           for line in headers.splitlines():

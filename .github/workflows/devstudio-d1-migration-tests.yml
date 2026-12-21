@@ -1,0 +1,34 @@
+name: DevStudio D1 migration acceptance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "devstudio/schema/**"
+      - "devstudio/scripts/test_schema_migrations.py"
+      - ".github/workflows/devstudio-d1-migration-tests.yml"
+  push:
+    branches:
+      - "fix/android-b2-artifact-admission-20261221"
+    paths:
+      - "devstudio/schema/**"
+      - "devstudio/scripts/test_schema_migrations.py"
+      - ".github/workflows/devstudio-d1-migration-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sqlite-compatible-d1-migrations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout proposed immutable migration
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - name: Validate Python migration acceptance suite
+        run: python3 -m py_compile devstudio/scripts/test_schema_migrations.py
+      - name: Apply every D1 migration and run integrity assertions
+        run: python3 devstudio/scripts/test_schema_migrations.py

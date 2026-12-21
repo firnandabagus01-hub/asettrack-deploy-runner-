@@ -137,13 +137,13 @@ def gradle_build(plan,plugins):
       '  if (variantName.startsWith("android")) {',
       '    variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',
       '  }',
-      '} } }',
+      '} } } }',
       'dependencies { components { all { details -> details.allVariants { variant ->',
       '  def variantName = variant.name.toLowerCase()',
       '  if (!variant.attributes.keySet().contains(kotlinPlatformAttribute) && !variantName.contains("jre") && !variantName.contains("awt") && !variantName.contains("desktop")) {',
       '    variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',
       '  }',
-      '} } }',
+      '} } } }',
       "dependencyLocking { lockAllConfigurations() }",
       "configurations {"
     ]

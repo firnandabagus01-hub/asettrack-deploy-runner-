@@ -52,6 +52,7 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('!variantName.contains("awt")',build)
         self.assertIn('!variantName.contains("desktop")',build)
         self.assertIn('dependencies { components { withModule("com.google.guava:guava")',build)
+        self.assertIn('} } } }',build)
         self.assertIn('variantName.startsWith("android")',build)
         self.assertIn('variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',build)
         self.assertNotIn("apply from:",build)

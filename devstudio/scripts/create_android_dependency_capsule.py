@@ -3,7 +3,7 @@
 import argparse, hashlib, json, os, re, stat, tempfile, zipfile
 from pathlib import Path, PurePosixPath
 
-MAX_BYTES = 1024 * 1024 * 1024
+MAX_BYTES = 1280 * 1024 * 1024
 MAX_FILES = 50000
 HEX = re.compile(r"^[a-f0-9]{64}$")
 

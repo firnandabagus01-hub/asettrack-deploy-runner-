@@ -140,7 +140,7 @@ test("B2 artifact vault uploads Android large files through ordered native multi
   assert.equal(calls.filter(call=>call.url.includes("b2_start_large_file")).length,1);
   assert.equal(calls.filter(call=>call.url.includes("b2_get_upload_part_url")).length,1);
   assert.equal(calls.filter(call=>call.url.includes("b2_finish_large_file")).length,1);
-  const upload=calls.find(call=>call.url==="https://pod-123.backblazeb2.com");
+  const upload=calls.find(call=>call.url.startsWith("https://pod-123.backblazeb2.com/"));
   assert.equal(upload.options.headers["x-bz-part-number"],"1");
   assert.equal(upload.options.headers["x-bz-content-sha1"],sha1);
 });

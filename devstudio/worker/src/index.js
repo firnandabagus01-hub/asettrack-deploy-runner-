@@ -1001,8 +1001,13 @@ export default {
     if (url.pathname === "/internal/b2-revision-runner/reconcile-stale-build" ||
         url.pathname === "/internal/b2-revision-runner/next-job" ||
         url.pathname === "/internal/b2-revision-runner/result-tickets" ||
+        url.pathname === "/internal/b2-revision-runner/android-result-tickets" ||
         url.pathname === "/internal/b2-revision-runner/artifact-upload" ||
         url.pathname === "/internal/b2-revision-runner/artifact-receipt" ||
+        url.pathname === "/internal/b2-revision-runner/android-artifact-receipt" ||
+        url.pathname === "/internal/b2-revision-runner/android-artifact-sessions" ||
+        url.pathname === "/internal/b2-revision-runner/android-artifact-parts" ||
+        url.pathname === "/internal/b2-revision-runner/android-artifact-finalize" ||
         url.pathname === "/internal/b2-revision-runner/job-failure" ||
         url.pathname === "/internal/b2-revision-runner/build-source-bundle" ||
         url.pathname === "/internal/b2-revision-runner/build-tickets" ||

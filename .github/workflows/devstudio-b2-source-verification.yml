@@ -634,12 +634,14 @@ jobs:
           }
           get_oidc() {
             local response token status curl_exit=0
+            local oidc_url
+            oidc_url="$(python3 -c 'import os,sys; from urllib.parse import urlsplit,urlunsplit,parse_qsl,urlencode; raw=os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL",""); p=urlsplit(raw); sys.exit("ACTIONS_ID_TOKEN_REQUEST_URL missing or invalid") if p.scheme!="https" or not p.netloc else None; q=parse_qsl(p.query,keep_blank_values=True); q=[(k,v) for k,v in q if k!="audience"]+[("audience",os.environ.get("OIDC_AUDIENCE",""))]; print(urlunsplit((p.scheme,p.netloc,p.path,urlencode(q),"")))' )"
             status="$(curl --http1.1 --fail --silent --show-error --max-time 20 \
               --retry 2 --retry-all-errors --retry-delay 1 \
               --output "$work/oidc-refresh.json" --write-out '%{http_code}' \
               -H "Expect:" \
               -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}" 2>"$work/oidc-refresh.curl.log")" || curl_exit=$?
+              "$oidc_url" 2>"$work/oidc-refresh.curl.log")" || curl_exit=$?
             if [[ "$curl_exit" != "0" || "$status" != "200" ]]; then
               echo "::error::GitHub OIDC token refresh failed (curl=$curl_exit HTTP=$status)." >&2
               python3 - "$work/oidc-refresh.curl.log" <<'PY'

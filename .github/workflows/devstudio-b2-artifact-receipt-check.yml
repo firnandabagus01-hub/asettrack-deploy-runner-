@@ -1,7 +1,6 @@
 name: Verify DevStudio B2 artifact receipt
 
-# Main-branch updates to this file trigger an authenticated read-only receipt check.
-# The Worker entrypoint routes this endpoint to the receipt verifier.
+# Authenticated, read-only receipt verification for immutable Website and Android staging artifacts.
 
 on:
   push:
@@ -125,7 +124,7 @@ jobs:
             exit 1
           fi
           python3 - "$work/receipt.json" <<'PY'
-          import json,pathlib,re,sys
+          import json,os,pathlib,re,sys
           value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           if value.get("status")!="succeeded" or value.get("readback_verified") is not True or value.get("immutable") is not True:
               raise SystemExit("Artifact receipt is not fully verified")
@@ -133,7 +132,7 @@ jobs:
               raise SystemExit("Artifact SHA-256 receipt invalid")
           if not isinstance(value.get("byte_length"),int) or value["byte_length"]<1:
               raise SystemExit("Artifact byte length invalid")
-          print("B2 Website artifact receipt VERIFIED")
+          print("B2 "+os.environ["RECEIPT_TARGET"]+" artifact receipt VERIFIED")
           print("Job:",value["job_id"])
           print("Revision:",value["revision_id"])
           print("Run:",value["run_id"],"attempt",value["run_attempt"])

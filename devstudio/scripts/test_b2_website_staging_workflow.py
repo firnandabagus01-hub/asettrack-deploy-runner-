@@ -126,6 +126,16 @@ if "devstudio-b2-artifact-receipt-check.yml" not in worker or "build.artifact.re
     raise SystemExit("FAIL: Worker receipt endpoint must bind the exact OIDC workflow and immutable read-back audit")
 if "Number(inserted?.meta?.changes)!==1" in worker:
     raise SystemExit("FAIL: artifact receipt persistence must use durable D1 read-back")
+android_source_workflow=Path(".github/workflows/devstudio-b2-source-verification.yml").read_text(encoding="utf-8")
+for route in ("android-capsule-sessions","android-capsule-parts","android-capsule-finalize"):
+    if route not in android_source_workflow or route not in worker or route not in index_worker:
+        raise SystemExit("FAIL: revision-bound Android dependency capsule B2 lifecycle is incomplete: "+route)
+if "ANDROID_DEPENDENCY_CAPSULE_B2_READBACK=PASS" not in android_source_workflow:
+    raise SystemExit("FAIL: Android capsule workflow must require independent B2 read-back before acceptance")
+if "INNER JOIN android_dependency_capsules c" not in worker or "c.status='verified'" not in worker:
+    raise SystemExit("FAIL: Android build admission must require the exact read-back-verified dependency capsule")
+if "android-capsule-download" not in worker or "android-capsule-download" not in index_worker:
+    raise SystemExit("FAIL: Android staging must retrieve the immutable verified capsule from B2")
 
 print("PASS: B2 Website staging supports manual dispatch, five-minute polling, and exact main-workflow push polling")
 print("PASS: only the seven public Firebase web configuration values enter the offline build sandbox")

@@ -67,6 +67,65 @@ jobs:
               echo "ANDROID_SANDBOX_IMAGE_VALIDATION=PASS"
             '
 
+
+  attest-validated-image:
+    name: Record immutable Worker attestation for the validated image
+    needs: validate-pinned-android-image
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      WORKER_ORIGIN: https://palapa-devstudio.firnanda-bagus01.workers.dev
+      OIDC_AUDIENCE: palapa-devstudio-staging
+      ANDROID_SANDBOX_IMAGE: ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea
+    steps:
+      - name: Record verified image digest through OIDC-protected Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
+          token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          unset response
+          echo "::add-mask::$token"
+          body="$(python3 - <<'PY'
+          import json,os
+          print(json.dumps({
+            "image_ref":os.environ["ANDROID_SANDBOX_IMAGE"],
+            "image_digest":"sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",
+            "platform":"linux/amd64","jdk_major":21,
+            "android_platform":36,"build_tools_version":"36.0.0"
+          },separators=(",",":")))
+          PY
+          )"
+          status="$(curl --silent --show-error --max-time 45 --output "$RUNNER_TEMP/android-image-attestation.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-sandbox-image-attestations")"
+          unset token body
+          if [[ "$status" != "201" && "$status" != "200" ]]; then
+            echo "::error::Worker rejected the Android sandbox image attestation (HTTP $status)."
+            cat "$RUNNER_TEMP/android-image-attestation.json"
+            exit 1
+          fi
+          python3 - "$RUNNER_TEMP/android-image-attestation.json" "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json,pathlib,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("status")!="verified" or value.get("image_digest")!="sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea":
+              raise SystemExit("Android sandbox image attestation receipt mismatch.")
+          lines=["## Android sandbox image attestation","",
+                 "Digest: "+value["image_digest"],
+                 "Platform: linux/amd64",
+                 "JDK: 21; Android API: 36; Build Tools: 36.0.0",
+                 "Worker D1 attestation: **VERIFIED**",
+                 "This is a sandbox-input attestation, not an Android build or release."]
+          with pathlib.Path(sys.argv[2]).open("a",encoding="utf-8") as f: f.write("\\n".join(lines)+"\\n")
+          PY
+
       - name: Record non-activation boundary
         shell: bash
         run: |

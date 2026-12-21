@@ -1602,7 +1602,7 @@ test("Android dependency capsule session is bound to the exact attested B2 revis
       source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
       revision_source_sha256:"a".repeat(64),revision_manifest_sha256:"b".repeat(64)
     };
-    if(sql.includes("SELECT capsule_id FROM android_dependency_capsules")) return {capsule_id:capsuleId};
+    if(sql.includes("SELECT capsule_id FROM android_dependency_capsules")) return {capsule_id:args[0]};
     return null;
   }});
   let startArgs;
@@ -1622,7 +1622,7 @@ test("Android dependency capsule session is bound to the exact attested B2 revis
   const payload=await response.json();
   assert.equal(response.status,201,JSON.stringify(payload));
   assert.equal(payload.status,"uploading");
-  assert.equal(payload.capsule_id,capsuleId);
+  assert.match(payload.capsule_id,/^[0-9a-f-]{36}$/);
   assert.equal(payload.capsule_sha256,"c".repeat(64));
   assert.equal(startArgs.contentType,"application/zip");
   assert.equal(startArgs.expectedBytes,10*1024*1024);

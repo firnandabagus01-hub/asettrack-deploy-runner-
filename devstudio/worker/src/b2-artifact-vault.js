@@ -64,7 +64,7 @@ function safeId(value) {
  */
 export async function createB2ArtifactVault({
   applicationKeyId, applicationKey, readerApplicationKeyId, readerApplicationKey,
-  expectedBucketId, expectedBucketName, fetchImpl = fetch, timeoutMs = 15000
+  expectedBucketId, expectedBucketName, fetchImpl = fetch, timeoutMs = 15000, readerAccess = true
 }) {
   if (typeof applicationKeyId !== "string" || !applicationKeyId ||
       typeof applicationKey !== "string" || !applicationKey ||
@@ -105,32 +105,37 @@ export async function createB2ArtifactVault({
   const apiBase = apiOrigin(storage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
   const downloadBase = apiOrigin(storage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
   const token = auth.authorizationToken;
-  // Reuse one tightly prefix-scoped key when it already has write/list/read.
-  // A separate reader key remains supported for deployments that have one.
-  const effectiveReaderKeyId = readerApplicationKeyId || applicationKeyId;
-  const effectiveReaderKey = readerApplicationKey || applicationKey;
-  const readerResponse = await fetchImpl(AUTH_URL, {
-    method: "GET", headers: { authorization: "Basic " + btoa(effectiveReaderKeyId + ":" + effectiveReaderKey), accept: "application/json" },
-    signal: AbortSignal.timeout(timeoutMs)
-  });
-  const readerAuth = await readJson(readerResponse);
-  const readerStorage = readerAuth?.apiInfo?.storageApi;
-  const readerAllowed = readerStorage?.allowed;
-  const readerCaps = readerAllowed?.capabilities;
-  // A combined existing key may also have writer or administrative
-  // capabilities. They are tolerated but never exposed as vault methods.
-  if (typeof readerAuth.authorizationToken !== "string" || !readerAuth.authorizationToken ||
-      typeof readerStorage?.apiUrl !== "string" || typeof readerStorage?.downloadUrl !== "string" ||
-      !validCapabilities(readerCaps) || !["listFiles","readFiles"].every(cap => readerCaps.includes(cap)) ||
-      !Array.isArray(readerAllowed?.buckets) || readerAllowed.buckets.length !== 1 ||
-      readerAllowed.buckets[0]?.id !== expectedBucketId || readerAllowed.buckets[0]?.name !== expectedBucketName ||
-      readerAllowed.namePrefix !== KEY_PREFIX)
-    throw new Error("b2_artifact_reader_scope_or_capabilities_rejected");
-  const readerApiBase = apiOrigin(readerStorage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
-  const readerDownloadBase = apiOrigin(readerStorage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
-  const readerToken = readerAuth.authorizationToken;
+  let readerApiBase, readerDownloadBase, readerToken;
+  if (readerAccess) {
+      // Reuse one tightly prefix-scoped key when it already has write/list/read.
+      // A separate reader key remains supported for deployments that have one.
+      const effectiveReaderKeyId = readerApplicationKeyId || applicationKeyId;
+      const effectiveReaderKey = readerApplicationKey || applicationKey;
+      const readerResponse = await fetchImpl(AUTH_URL, {
+        method: "GET", headers: { authorization: "Basic " + btoa(effectiveReaderKeyId + ":" + effectiveReaderKey), accept: "application/json" },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      const readerAuth = await readJson(readerResponse);
+      const readerStorage = readerAuth?.apiInfo?.storageApi;
+      const readerAllowed = readerStorage?.allowed;
+      const readerCaps = readerAllowed?.capabilities;
+      // A combined existing key may also have writer or administrative
+      // capabilities. They are tolerated but never exposed as vault methods.
+      if (typeof readerAuth.authorizationToken !== "string" || !readerAuth.authorizationToken ||
+          typeof readerStorage?.apiUrl !== "string" || typeof readerStorage?.downloadUrl !== "string" ||
+          !validCapabilities(readerCaps) || !["listFiles","readFiles"].every(cap => readerCaps.includes(cap)) ||
+          !Array.isArray(readerAllowed?.buckets) || readerAllowed.buckets.length !== 1 ||
+          readerAllowed.buckets[0]?.id !== expectedBucketId || readerAllowed.buckets[0]?.name !== expectedBucketName ||
+          readerAllowed.namePrefix !== KEY_PREFIX)
+        throw new Error("b2_artifact_reader_scope_or_capabilities_rejected");
+      let readerApiBase = apiOrigin(readerStorage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
+      let readerDownloadBase = apiOrigin(readerStorage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
+      let readerToken = readerAuth.authorizationToken;
+  }
 
   async function apiJson(endpoint, body, readOnly = false) {
+    if (readOnly && (!readerAccess || !readerToken || !readerApiBase))
+      throw new Error("b2_artifact_reader_access_required");
     const response = await fetchImpl((readOnly ? readerApiBase : apiBase) + "/b2api/v4/" + endpoint, {
       method: "POST",
       headers: { authorization: readOnly ? readerToken : token, "content-type": "application/json", accept: "application/json" },
@@ -152,6 +157,7 @@ export async function createB2ArtifactVault({
       return Object.freeze({ connected: true, prefixScoped: true });
     },
     async readImmutable({ objectName, expectedSha256, maximumBytes = MAX_BYTES }) {
+      if (!readerAccess || !readerToken) throw new Error("b2_artifact_reader_access_required");
       if (typeof objectName !== "string" || !objectName.startsWith(PREFIX) ||
           objectName.length > 512 || objectName.includes("\\") ||
           objectName.split("/").some(part => !part || part === "." || part === "..") ||
@@ -327,6 +333,7 @@ export async function createB2ArtifactVault({
       });
     },
     async readbackLargeFileParts({ fileId, parts, expectedBytes, expectedSha256 }) {
+      if (!readerAccess || !readerToken) throw new Error("b2_artifact_reader_access_required");
       if (typeof fileId !== "string" || !/^[A-Za-z0-9_-]{8,256}$/.test(fileId) ||
           !Array.isArray(parts) || parts.length < 1 || parts.length > 10000 ||
           !Number.isSafeInteger(expectedBytes) || expectedBytes < 1 || expectedBytes > 1280 * 1024 * 1024 ||
@@ -370,6 +377,7 @@ export async function createB2ArtifactVault({
     // Stream a previously read-back-verified large immutable capsule to its
     // OIDC-bound consumer; the caller rechecks the advertised SHA-256 locally.
     async downloadLargeFile({ fileId, maximumBytes = 1280 * 1024 * 1024 }) {
+      if (!readerAccess || !readerToken) throw new Error("b2_artifact_reader_access_required");
       if (typeof fileId !== "string" || !/^[A-Za-z0-9_-]{8,256}$/.test(fileId) ||
           !Number.isSafeInteger(maximumBytes) || maximumBytes < 1 || maximumBytes > 1280 * 1024 * 1024)
         throw new Error("b2_artifact_large_file_download_rejected");

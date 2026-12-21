@@ -30,7 +30,8 @@ def version_value(spec, versions):
     return None
 
 def inspect_archive(path):
-    with open(path,"rb") as archive_file:\n        raw=archive_file.read(MAX_ARCHIVE+1)
+    with open(path,"rb") as archive_file:
+        raw=archive_file.read(MAX_ARCHIVE+1)
     if len(raw)>MAX_ARCHIVE: raise ValueError("dependency_plan_archive_too_large")
     with zipfile.ZipFile(path) as z:
         infos=z.infolist()

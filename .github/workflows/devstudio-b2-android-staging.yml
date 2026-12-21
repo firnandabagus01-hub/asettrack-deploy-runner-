@@ -296,14 +296,27 @@ jobs:
               mkdir -p "$HOME"
               gradle_bin="$(find /gradle-dist -type f -path "*/bin/gradle" -print -quit)"
               [[ -x "$gradle_bin" ]] || { echo "Pinned Gradle distribution executable missing."; exit 1; }
+              task_list="$("$gradle_bin" --offline --no-daemon --no-build-cache --dependency-verification=strict \
+                --init-script /workspace/.devstudio-offline-locking.init.gradle \
+                --max-workers=2 --console=plain :app:tasks --all)"
+              variants="$(printf '%s\\n' "$task_list" | grep -E '^assemble[A-Za-z0-9]*Release -' | sed 's/ -.*//' || true)"
+              if printf '%s\\n' "$variants" | grep -qx "assembleGroupRelease"; then
+                build_tasks=":app:lintGroupRelease :app:testGroupReleaseUnitTest :app:assembleGroupRelease"
+              elif [[ "$variants" == "assembleRelease" ]]; then
+                build_tasks=":app:lintRelease :app:testReleaseUnitTest :app:assembleRelease"
+              else
+                echo "No unambiguous Group-only release variant is available; refusing to build alternate flavors."
+                printf '%s\\n' "$variants"
+                exit 1
+              fi
+              # Word splitting is intentional: build_tasks contains only the three fixed task names above.
               "$gradle_bin" --offline --no-daemon --no-build-cache --dependency-verification=strict \
                 --init-script /workspace/.devstudio-offline-locking.init.gradle \
-                --max-workers=2 --console=plain \
-                :app:lintRelease :app:testReleaseUnitTest :app:assembleRelease
-              mapfile -t apks < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name "*.apk" -print)
+                --max-workers=2 --console=plain $build_tasks
+              mapfile -t apks < <(find app/build/outputs/apk -type f -name "*.apk" ! -path "*/androidTest/*" -print)
               [[ "${#apks[@]}" -eq 1 ]] || { echo "Expected exactly one Group release APK."; exit 1; }
-              if find app/build/outputs/apk -type f -name "*.apk" ! -path "*/release/*" -print -quit | grep -q .; then
-                echo "Unexpected debug, staging, or alternate APK output."; exit 1
+              if find app/build/outputs/apk -type f -name "*.apk" \\( -path "*/debug/*" -o -path "*/staging/*" \\) -print -quit | grep -q .; then
+                echo "Unexpected debug or staging APK output."; exit 1
               fi
               "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "${apks[0]}" | grep -Eq "^package: name=.com\\.palapa\\.toserba\\.group.[[:space:]]"
               zipinfo -t "${apks[0]}"

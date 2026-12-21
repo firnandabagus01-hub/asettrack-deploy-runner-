@@ -418,6 +418,7 @@ jobs:
                  "Dependency declarations: "+str(len(report.get("dependency_declarations",[]))),
                  "Gradle configurations: "+", ".join(report.get("configuration_names",[])),
                  "Plugin aliases: "+", ".join(x.get("alias","") for x in report.get("plugin_aliases",[])),
+                 "Direct plugin declarations: "+", ".join(x.get("id","")+"@"+x.get("version","") for x in report.get("direct_plugins",[])),
                  "Unresolved dependencies: "+str(len(report.get("unresolved_dependencies",[]))),
                  "Project code executed: **No**",""]
           if status != 0:

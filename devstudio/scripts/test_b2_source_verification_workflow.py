@@ -16,7 +16,7 @@ assert text.count('if [[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" 
 push_block=trigger.split("push:",1)[1].split("workflow_dispatch:",1)[0]
 assert "branches: [main]" in push_block, "push trigger must be limited to main"
 push_paths=[line.strip()[2:].strip().strip('"').strip("'") for line in push_block.splitlines() if line.strip().startswith("- ")]
-assert push_paths == [".github/workflows/devstudio-b2-source-verification.yml","devstudio/scripts/inspect_android_dependency_inputs.py"], "push path scope must include only the workflow and static Android inspector"
+assert push_paths == [".github/workflows/devstudio-b2-source-verification.yml","devstudio/scripts/inspect_android_dependency_inputs.py","devstudio/scripts/extract_android_dependency_plan.py"], "push path scope must include only the workflow and static Android inspector"
 
 required = {
     "ephemeral hosted runner": "runs-on: ubuntu-24.04",
@@ -31,7 +31,7 @@ required = {
     "verified state is emitted": "already_verified=$already_verified",
     "manual Android verification status is checked before ticket": "Exact Android revision status lookup failed",
 
-    "static Android dependency preflight": "inspect_android_dependency_inputs.py",
+    "static Android dependency preflight": "inspect_android_dependency_inputs.py",\n    "static dependency plan extraction": "extract_android_dependency_plan.py",
     "push/deploy-completion candidate resolution": 'if [[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_run" ]]',
     "normal verification ticket path": 'ticket_path="tickets"',
     "attested Android preflight ticket path": 'ticket_path="android-dependency-preflight-ticket"',
@@ -62,7 +62,7 @@ for forbidden in (
 assert text.index('ticket_path="tickets"') < text.index("/internal/b2-revision-runner/source-bundle")
 assert text.index('ticket_path="android-dependency-preflight-ticket"') < text.index("/internal/b2-revision-runner/source-bundle")
 assert text.index("/internal/b2-revision-runner/source-bundle") < text.index("verify_source_bundle.py")
-assert text.index("verify_source_bundle.py") < text.index("/internal/b2-revision-runner/verification-report")
+assert text.index("extract_android_dependency_plan.py") < text.index("verify_source_bundle.py")\nassert text.index("verify_source_bundle.py") < text.index("/internal/b2-revision-runner/verification-report")
 assert text.index("/internal/b2-revision-runner/verification-report") < text.index('rm -rf "$work"')
 
 print("PASS: B2 source verification supports manual dispatch and narrowly scoped Android source preflight on main")

@@ -187,8 +187,7 @@ if re.search(r"(?i)secrets\.",android_workflow):
 for label,pattern in {
     "GitHub Actions cache":r"actions/cache",
     "GitHub artifact handoff":r"actions/upload-artifact|actions/download-artifact",
-    "host Gradle execution":r"(^|[ \t])\\./gradlew",
-    "online Gradle execution":r"gradle[^\\n]*--offline",
+    "host Gradle execution":r"(^|[ \t])\./gradlew",
     "host-network container":r"--network=(?:bridge|host)",
     "production release publication":r"publishRelease|playstore|firebase deploy|wrangler deploy",
 }.items():

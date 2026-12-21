@@ -41,6 +41,13 @@ class AndroidCapsuleTests(unittest.TestCase):
             z.writestr("source/gradle.lockfile",self.lock_payload)
             z.writestr("source/gradle/verification-metadata.xml",self.metadata_payload)
             if extra: z.writestr(extra,b"unexpected")
+    def test_individual_artifact_limit_matches_aggregate_budget(self):
+        VERIFY.validate_artifact_size(256 * 1024 * 1024)
+        with self.assertRaisesRegex(CapsuleError,"capsule_artifact_size_rejected"):
+            VERIFY.validate_artifact_size(960 * 1024 * 1024 + 1)
+        with self.assertRaisesRegex(CapsuleError,"capsule_artifact_size_rejected"):
+            VERIFY.validate_artifact_size(0)
+
     def test_valid_capsule_binds_exact_source_and_artifact(self):
         result=verify(str(self.path),self.source)
         self.assertTrue(result["ok"])

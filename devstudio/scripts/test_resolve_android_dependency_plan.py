@@ -46,6 +46,11 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('AndroidJvmKotlinPlatformCompatibilityRule',build)
         self.assertIn('details.consumerValue == "androidJvm" && (details.producerValue == "jvm" || details.producerValue == null)',build)
         self.assertIn('details.compatible()',build)
+        self.assertIn('details.allVariants { variant ->',build)
+        self.assertIn('variant.attributes.attribute(kotlinPlatformAttribute, "androidJvm")',build)
+        self.assertIn('!variantName.contains("jre")',build)
+        self.assertIn('!variantName.contains("awt")',build)
+        self.assertIn('!variantName.contains("desktop")',build)
         self.assertNotIn("apply from:",build)
 
 

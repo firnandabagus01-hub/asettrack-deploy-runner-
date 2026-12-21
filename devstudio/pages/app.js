@@ -577,7 +577,8 @@ function renderWorkspaceData(){
   }
   const buildPanel=workspacePanel("build","Riwayat build","Metadata job dan unduhan artefak staging yang lolos verifikasi SHA-256.");
   addProjectControls(buildPanel);
-  const jobRows=filterRows(allJobs).map(job=>({title:job.project_name+" · "+job.target+" · "+job.status,detail:job.environment+" · "+dateLabel(job.created_at)+" · "+job.job_id}));
+  const targetLabel=target=>target==="android-group"?"Android Group":target==="website"?"Website":String(target||"");
+  const jobRows=filterRows(allJobs).map(job=>({title:job.project_name+" · "+targetLabel(job.target)+" · "+job.status,detail:job.environment+" · "+dateLabel(job.created_at)+" · "+job.job_id}));
   appendRows(buildPanel,jobRows,"Belum ada riwayat build untuk filter ini.");
   const downloadableJobs=filterRows(allJobs).filter(job=>job.artifact_available===true&&job.artifact_sha256);
   if(downloadableJobs.length){
@@ -586,7 +587,7 @@ function renderWorkspaceData(){
     artifacts.append(element("p","live-empty","Unduhan hanya tersedia untuk job staging yang berhasil dan keanggotaan proyek yang sah. Worker memeriksa ulang SHA-256 dari B2 sebelum mengirim file."));
     for(const job of downloadableJobs){
       const card=element("article","live-row");
-      card.append(element("b","","Unduh "+job.target.toUpperCase()+" · "+job.job_id));
+      card.append(element("b","","Unduh "+targetLabel(job.target)+" · "+job.job_id));
       card.append(element("span","","SHA-256: "+job.artifact_sha256));
       const artifactUrl="/api/v1/projects/"+encodeURIComponent(job.project_slug)+
         "/jobs/"+encodeURIComponent(job.job_id)+"/artifact";

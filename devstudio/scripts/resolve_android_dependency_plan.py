@@ -241,6 +241,7 @@ def main():
                     "reason":"trusted_dependency_resolution_failed",
                     "gradle_output_head":result.stdout[:24000],
                     "gradle_output_tail":result.stdout[-24000:],
+                    "gradle_diagnostics":"\\n".join(dict.fromkeys(selected))[:24000],
                     "source_gradle_scripts_executed":False
                 },sort_keys=True))
                 return 2

@@ -123,6 +123,11 @@ jobs:
           value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           if value.get("job_id")!=sys.argv[2] or value.get("revision_id")!=sys.argv[3] or value.get("target")!="android-group":
               raise SystemExit("Android admission identity mismatch.")
+          for key in ("source_sha256","manifest_sha256","capsule_sha256"):
+              if not re.fullmatch(r"[a-f0-9]{64}",str(value.get(key,""))):
+                  raise SystemExit("Android admission digest missing: "+key)
+          if int(value.get("capsule_bytes",0))<1:
+              raise SystemExit("Android verified capsule size missing.")
           for name,key in (("source-ticket","ticket"),("failure-ticket","failure_ticket")):
               token=value.get(key,"")
               if not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):
@@ -130,11 +135,6 @@ jobs:
               path=pathlib.Path(os.environ["DEVSTUDIO_ANDROID_WORK"])/name
               path.write_text(token,encoding="ascii")
               path.chmod(0o600)
-          for key in ("source_sha256","manifest_sha256","capsule_sha256"):
-              if not re.fullmatch(r"[a-f0-9]{64}",str(value.get(key,""))):
-                  raise SystemExit("Android admission digest missing: "+key)
-          if int(value.get("capsule_bytes",0))<1:
-              raise SystemExit("Android verified capsule size missing.")
           print("ANDROID_JOB_ADMITTED=PASS")
           PY
           echo "admitted=true" >> "$GITHUB_OUTPUT"
@@ -198,6 +198,8 @@ jobs:
               with open(path,"rb") as f:
                   for block in iter(lambda:f.read(1024*1024),b""): h.update(block)
               if h.hexdigest()!=expected: raise SystemExit("Downloaded immutable B2 object SHA-256 mismatch.")
+          if pathlib.Path(sys.argv[5]).stat().st_size!=int(admission["capsule_bytes"]):
+              raise SystemExit("Downloaded dependency capsule byte length mismatch.")
           print("ANDROID_B2_SOURCE_AND_CAPSULE_DIGESTS=PASS")
           PY
 
@@ -303,7 +305,7 @@ jobs:
               if find app/build/outputs/apk -type f -name "*.apk" ! -path "*/release/*" -print -quit | grep -q .; then
                 echo "Unexpected debug, staging, or alternate APK output."; exit 1
               fi
-              "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "${apks[0]}" | grep -F "com.palapa.toserba.group" >/dev/null
+              "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "${apks[0]}" | grep -Eq "^package: name=.com\\.palapa\\.toserba\\.group.[[:space:]]"
               zipinfo -t "${apks[0]}"
               if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "${apks[0]}" >/tmp/apk-signature-check.txt 2>&1; then
                 echo "Signed APK output is prohibited in Android staging."; exit 1

@@ -659,6 +659,90 @@ def main():
         "SELECT COUNT(*) FROM android_b2_artifact_uploads WHERE status='verified'"
     ).fetchone()[0] == 1
 
+    # The dependency capsule is a separate immutable B2 object and cannot be
+    # confused with the final APK artifact or complete an Android build job.
+    db.execute(
+        """INSERT INTO android_dependency_capsules
+           (capsule_id,project_id,revision_id,source_sha256,manifest_sha256,b2_file_id,
+            object_key,capsule_sha256,expected_bytes,part_count,repository_id,owner_id,
+            workflow_sha,workflow_ref,environment,run_id,run_attempt,status)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,'uploading')""",
+        ("android-capsule-1","p3","b2-android","a"*64,"b"*64,"4_z-capsule-file",
+         "devstudio/artifacts/p3/dependency-capsules/b2-android-capsule.zip",
+         "c"*64,10*1024*1024,2,"1488826638","352497178","e"*40,"100000000099"),
+    )
+    db.execute(
+        """INSERT INTO android_dependency_capsule_parts
+           (capsule_id,part_number,content_length,sha1,b2_file_id)
+           VALUES(?,1,?,?,?)""",
+        ("android-capsule-1",5*1024*1024,"d"*40,"4_z-capsule-file"),
+    )
+    rejected(
+        db,
+        """UPDATE android_dependency_capsules SET status='finishing'
+           WHERE capsule_id='android-capsule-1'""",
+        label="capsule finish with missing part",
+    )
+    db.execute(
+        """INSERT INTO android_dependency_capsule_parts
+           (capsule_id,part_number,content_length,sha1,b2_file_id)
+           VALUES(?,2,?,?,?)""",
+        ("android-capsule-1",5*1024*1024,"e"*40,"4_z-capsule-file"),
+    )
+    db.execute(
+        """INSERT INTO android_dependency_capsule_part_reservations
+           (capsule_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
+           VALUES(?,1,?,?,?,'uploading')""",
+        ("android-capsule-1","capsule-reservation-0001",5*1024*1024,"d"*40),
+    )
+    rejected(
+        db,
+        """INSERT INTO android_dependency_capsule_part_reservations
+           (capsule_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
+           VALUES(?,1,?,?,?,'uploading')""",
+        ("android-capsule-1","capsule-reservation-0002",5*1024*1024,"d"*40),
+        "duplicate dependency capsule part reservation",
+    )
+    db.execute(
+        """UPDATE android_dependency_capsule_part_reservations
+           SET status='verified',completed_at='2026-12-21T00:00:20.000Z'
+           WHERE capsule_id='android-capsule-1' AND part_number=1"""
+    )
+    rejected(
+        db,
+        """UPDATE android_dependency_capsule_part_reservations SET expected_sha1=?
+           WHERE capsule_id='android-capsule-1' AND part_number=1""",
+        ("f"*40,),
+        "dependency capsule reservation identity mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM android_dependency_capsule_parts WHERE capsule_id='android-capsule-1'",
+        label="dependency capsule part receipt deletion",
+    )
+    db.execute(
+        "UPDATE android_dependency_capsules SET status='finishing' WHERE capsule_id='android-capsule-1'"
+    )
+    db.execute(
+        """UPDATE android_dependency_capsules
+           SET status='verified',readback_verified_at='2026-12-21T00:02:00.000Z'
+           WHERE capsule_id='android-capsule-1'"""
+    )
+    rejected(
+        db,
+        "UPDATE android_dependency_capsules SET capsule_sha256=? WHERE capsule_id='android-capsule-1'",
+        ("f"*64,),
+        "dependency capsule identity mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM android_dependency_capsules WHERE capsule_id='android-capsule-1'",
+        label="dependency capsule ledger deletion",
+    )
+    assert db.execute(
+        "SELECT COUNT(*) FROM android_dependency_capsules WHERE status='verified'"
+    ).fetchone()[0] == 1
+
     db.close()
     print("PASS: migration applies to SQLite-compatible D1 schema")
     print("PASS: immutable verified-revision attestation and exact source/manifest hash binding")

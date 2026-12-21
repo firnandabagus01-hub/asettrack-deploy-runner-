@@ -634,7 +634,8 @@ jobs:
           }
           get_oidc() {
             local response token
-            response="$(curl --fail --silent --show-error --max-time 20 \
+            response="$(curl --http1.1 --fail --silent --show-error --max-time 20 \
+              -H "Expect:" \
               -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
               "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
             token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"

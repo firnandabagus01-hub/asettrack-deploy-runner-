@@ -44,7 +44,7 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('https://maven-central.storage-download.googleapis.com/maven2',build)
         self.assertIn('resolveTrustedPlan',build)
         self.assertIn('AndroidJvmKotlinPlatformCompatibilityRule',build)
-        self.assertIn('details.consumerValue == "androidJvm" and details.producerValue == "jvm"',build)
+        self.assertIn('details.consumerValue == "androidJvm" && details.producerValue == "jvm"',build)
         self.assertIn('details.compatible()',build)
         self.assertNotIn("apply from:",build)
 

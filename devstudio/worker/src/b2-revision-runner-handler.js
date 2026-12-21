@@ -959,7 +959,7 @@ export async function handleB2RevisionRunnerRequest({
         Object.keys(body).sort().join(",")!=="job_id,revision_id,ticket_kind" ||
         typeof body.job_id!=="string" || !/^[A-Za-z0-9-]{16,64}$/.test(body.job_id) ||
         typeof body.revision_id!=="string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id) ||
-        !["artifact-upload","job-failure"].includes(body.ticket_kind))
+        body.ticket_kind!=="artifact-upload")
       return reject("invalid_android_result_ticket_request");
     const claims=auth.claims;
     try {

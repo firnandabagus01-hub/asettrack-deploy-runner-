@@ -477,6 +477,7 @@ jobs:
                  "B2 object: "+str(value["object_key"]),
                  "APK SHA-256: "+str(value["sha256"]),
                  "APK bytes: "+str(value["byte_length"]),
+                 "APK signing: **UNSIGNED** — production signing keys were not used; a separate approved signing step is required before installation.",
                  "Independent B2 read-back: **PASS**",
                  "Build Center job status: **succeeded**",
                  "Production release/deployment: **not performed**"]

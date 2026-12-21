@@ -135,7 +135,7 @@ def gradle_build(plan,plugins):
         cfg=item["configuration"]
         if item.get("platform"):
             continue
-        version=item.get("version")
+        version=item.get("_trusted_resolved_version") or item.get("version")
         if version:
             coordinate=f'{item["group"]}:{item["name"]}:{version}'
             lines.append(f'  add("{cfg}", "{coordinate}")')

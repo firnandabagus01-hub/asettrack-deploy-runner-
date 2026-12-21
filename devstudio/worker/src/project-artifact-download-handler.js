@@ -53,7 +53,7 @@ export async function handleProjectArtifactDownload({
     const row = await env.DB.prepare(
       "SELECT p.project_id,j.job_id,j.revision_id,j.runner_run_id,j.target,j.status,j.artifact_object_key,j.artifact_sha256,"+
       "e.name AS environment_name,u.upload_id,u.project_id AS upload_project_id,u.revision_id AS upload_revision_id,"+
-      "u.target AS upload_target,u.run_id AS upload_run_id,u.b2_file_id,u.object_key AS upload_object_key,"+
+      "u.target AS upload_target,u.run_id AS upload_run_id,u.run_attempt,u.b2_file_id,u.object_key AS upload_object_key,"+
       "t.ticket_kind AS upload_ticket_kind,t.run_id AS ticket_run_id,t.run_attempt AS ticket_run_attempt,"+
       "u.expected_sha256 AS upload_sha256,u.expected_bytes,u.status AS upload_status,"+
       "u.readback_verified_at FROM projects p "+

@@ -51,6 +51,8 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('google { content { excludeModule("com.google.guava", "guava") } }',build)
         self.assertIn('metadataSources { mavenPom(); artifact() }',build)
         self.assertIn('includeModule("com.google.guava", "guava")',build)
+        self.assertIn('mavenCentral { content { excludeModule("com.google.guava", "guava") } }',build)
+        self.assertEqual(build.count("https://maven-central.storage-download.googleapis.com/maven2"),1)
         self.assertIn('dependencies { components { withModule("com.google.guava:guava")',build)
         self.assertNotIn('components { all { details ->',build)
         self.assertNotIn("apply from:",build)

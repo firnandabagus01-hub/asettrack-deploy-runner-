@@ -220,7 +220,7 @@ test("Build Center queues a verified B2-native Website revision without a legacy
   e.B2_ARTIFACT_EXPECTED_BUCKET_ID="14e9650daea37a5dad2a021d";
   e.B2_ARTIFACT_EXPECTED_BUCKET_NAME="palapa-devstudio-vault";
   const response=await worker.fetch(request(body,{cookie:await cookie()},"asettrack-website"),e);
-  assert.equal(response.status,202);
+  assert.equal(response.status,202,JSON.stringify(await response.clone().json()));
   const value=await response.json();
   assert.equal(value.source,"b2");
   assert.equal(value.dispatch,"queued_for_runner_poll");

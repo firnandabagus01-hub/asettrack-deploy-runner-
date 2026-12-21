@@ -1655,6 +1655,7 @@ test("Android queue exposes only jobs with exact attested source and read-back-v
   assert.equal(payload.target,"android-group");
   assert.match(sqlSeen,/INNER JOIN android_dependency_capsules c/);
   assert.match(sqlSeen,/c\.status='verified'/);
+  assert.match(sqlSeen,/android_sandbox_image_attestations/);
   assert.match(sqlSeen,/s\.archive_sha256=r\.source_sha256/);
 });
 
@@ -1690,5 +1691,38 @@ test("Android build admission atomically issues one-time source and failure tick
   assert.equal(payload.capsule_bytes,123456);
   assert.match(admissionSql,/INNER JOIN android_dependency_capsules c/);
   assert.match(admissionSql,/c\.status='verified'/);
+  assert.match(admissionSql,/android_sandbox_image_attestations/);
   assert.equal(persistedArgs.length,12);
+});
+
+const imageClaims={
+  ...claims,
+  workflowRef:"firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-android-sandbox-image-validation.yml@refs/heads/main"
+};
+const imageVerifyOidc=async({token,expected})=>({
+  ok:token===OIDC_TOKEN && expected.audience===env.DEVSTUDIO_OIDC_AUDIENCE,
+  value:imageClaims
+});
+test("Android sandbox image attestation accepts only the immutable published digest and exact toolchain", async () => {
+  const db=dbWith({first:async(sql,args)=>{
+    assert.match(sql,/android_sandbox_image_attestations/);
+    assert.equal(args[0],"sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea");
+    return {attestation_id:"55555555-5555-4555-8555-555555555555",
+      image_digest:args[0],status:"verified",verified_at:"2026-12-21T16:00:00.000Z"};
+  }});
+  const response=await handleB2RevisionRunnerRequest({
+    request("/internal/b2-revision-runner/android-sandbox-image-attestations",{
+      body:{image_ref:"ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",
+        image_digest:"sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",
+        platform:"linux/amd64",jdk_major:21,android_platform:36,build_tools_version:"36.0.0"}
+    }),
+    env:{...env,DB:db},verifyOidc:imageVerifyOidc
+  });
+  const payload=await response.json();
+  assert.equal(response.status,201,JSON.stringify(payload));
+  assert.equal(payload.status,"verified");
+  assert.equal(payload.platform,"linux/amd64");
+  assert.equal(payload.jdk_major,21);
+  assert.equal(payload.android_platform,36);
+  assert.equal(payload.build_tools_version,"36.0.0");
 });

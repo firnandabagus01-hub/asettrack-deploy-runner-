@@ -16,10 +16,11 @@ class AndroidCapsuleTests(unittest.TestCase):
         self.payload=b"pinned-gradle-artifact"
         self.lock_payload=b"source-lockfile-content"
         self.metadata_payload=b"<verification-metadata/>"
+        self.gradle_payload=b"pinned-gradle-distribution"
         self.manifest={
             "format_version":1,"project_slug":"asettrack-android","revision_id":"rev-android-001",
             "target":"android-group","source_sha256":self.source,
-            "gradle_distribution":{"url":"https://services.gradle.org/distributions/gradle-8.9-bin.zip","version":"8.9","sha256":"b"*64},
+            "gradle_distribution":{"url":"https://services.gradle.org/distributions/gradle-8.9-bin.zip","version":"8.9","sha256":hashlib.sha256(self.gradle_payload).hexdigest(),"path":"gradle-distribution/gradle-8.9-bin.zip","size":len(self.gradle_payload)},
             "android_gradle_plugin":"8.7.3","kotlin_plugin":"2.0.21",
             "lockfiles":[{"path":"source/gradle.lockfile","sha256":hashlib.sha256(self.lock_payload).hexdigest()}],
             "verification_metadata":{"path":"source/gradle/verification-metadata.xml","sha256":hashlib.sha256(self.metadata_payload).hexdigest()},
@@ -35,6 +36,7 @@ class AndroidCapsuleTests(unittest.TestCase):
         m=self.manifest if manifest is None else manifest
         with zipfile.ZipFile(self.path,"w",zipfile.ZIP_DEFLATED) as z:
             z.writestr("capsule-manifest.json",json.dumps(m))
+            z.writestr(m["gradle_distribution"]["path"],self.gradle_payload)
             z.writestr(m["artifacts"][0]["path"],data)
             z.writestr("source/gradle.lockfile",self.lock_payload)
             z.writestr("source/gradle/verification-metadata.xml",self.metadata_payload)
@@ -70,6 +72,7 @@ class AndroidCapsuleTests(unittest.TestCase):
     def test_rejects_tampered_source_lockfile(self):
         with zipfile.ZipFile(self.path,"w",zipfile.ZIP_DEFLATED) as z:
             z.writestr("capsule-manifest.json",json.dumps(self.manifest))
+            z.writestr(self.manifest["gradle_distribution"]["path"],self.gradle_payload)
             z.writestr(self.manifest["artifacts"][0]["path"],self.payload)
             z.writestr("source/gradle.lockfile",b"tampered-lock")
             z.writestr("source/gradle/verification-metadata.xml",self.metadata_payload)
@@ -79,6 +82,7 @@ class AndroidCapsuleTests(unittest.TestCase):
     def test_rejects_missing_source_verification_metadata(self):
         with zipfile.ZipFile(self.path,"w",zipfile.ZIP_DEFLATED) as z:
             z.writestr("capsule-manifest.json",json.dumps(self.manifest))
+            z.writestr(self.manifest["gradle_distribution"]["path"],self.gradle_payload)
             z.writestr(self.manifest["artifacts"][0]["path"],self.payload)
             z.writestr("source/gradle.lockfile",self.lock_payload)
         with self.assertRaisesRegex(CapsuleError,"capsule_source_input_digest_mismatch"):

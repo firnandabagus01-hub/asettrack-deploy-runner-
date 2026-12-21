@@ -4,7 +4,7 @@ import argparse, hashlib, json, re, stat, zipfile
 from pathlib import PurePosixPath
 from urllib.parse import urlparse
 
-MAX_BYTES = 512 * 1024 * 1024
+MAX_BYTES = 1280 * 1024 * 1024
 MAX_ITEMS = 50000
 HEX = re.compile(r"^[a-f0-9]{64}$")
 
@@ -63,13 +63,14 @@ def verify(path, expected_source):
         if not isinstance(m["revision_id"],str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",m["revision_id"]):
             reject("capsule_revision_rejected")
         gd=m["gradle_distribution"]
-        if not isinstance(gd,dict) or set(gd)!={"url","version","sha256"}:
+        if not isinstance(gd,dict) or set(gd)!={"url","version","sha256","path","size"}:
             reject("capsule_gradle_distribution_rejected")
         version=gd["version"]
         u=urlparse(gd["url"] if isinstance(gd["url"],str) else "")
         if (not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}",str(version)) or u.scheme!="https"
             or u.hostname!="services.gradle.org" or u.path!=f"/distributions/gradle-{version}-bin.zip"
-            or not HEX.fullmatch(str(gd["sha256"]))):
+            or not HEX.fullmatch(str(gd["sha256"])) or gd["path"]!=f"gradle-distribution/gradle-{version}-bin.zip"
+            or not isinstance(gd["size"],int) or gd["size"]<1 or gd["size"]>250*1024*1024):
             reject("capsule_gradle_distribution_rejected")
         for key in ("android_gradle_plugin","kotlin_plugin"):
             if not isinstance(m[key],str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}(?:[-+][A-Za-z0-9.-]+)?",m[key]):
@@ -105,7 +106,12 @@ def verify(path, expected_source):
         artifacts=m["artifacts"]
         if not isinstance(artifacts,list) or not artifacts or len(artifacts)>MAX_ITEMS:
             reject("capsule_artifacts_missing")
-        expected={"capsule-manifest.json"}
+        expected={"capsule-manifest.json",safe_path(gd["path"])}
+        if gd["path"] not in names:
+            reject("capsule_gradle_distribution_missing")
+        gradle_info=z.getinfo(gd["path"])
+        if gradle_info.file_size!=gd["size"] or hashlib.sha256(z.read(gradle_info)).hexdigest()!=gd["sha256"]:
+            reject("capsule_gradle_distribution_digest_mismatch")
         source_entries=[]
         for x in locks+[vm]:
             p=safe_path(x["path"])
@@ -136,7 +142,7 @@ def verify(path, expected_source):
             if not HEX.fullmatch(str(x["sha256"])) or (x["repository"] not in hosts and x["repository"] != "sha256-manifest"):
                 reject("capsule_artifact_metadata_rejected")
             total+=x["size"]
-            if total>480*1024*1024:
+            if total>960*1024*1024:
                 reject("capsule_total_size_rejected")
         if m["total_artifact_bytes"]!=total or names!=expected:
             reject("capsule_archive_inventory_mismatch")

@@ -459,6 +459,76 @@ jobs:
           PY
               exit 1
             fi
+            # Build and immediately verify the immutable revision-bound capsule.
+            python3 - "$resolver_output" "$work/android-dependency-plan.json" "$work/android-dependency-preflight.json" "$source_sha" "$REVISION_ID" "$work/android-dependency-capsule.zip" "$GITHUB_STEP_SUMMARY" <<'PY'
+          import importlib.util,json,pathlib,sys
+          root=pathlib.Path("devstudio/scripts")
+          def load(name):
+              spec=importlib.util.spec_from_file_location(name,root/(name+".py"))
+              mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); return mod
+          gen=load("create_android_dependency_capsule")
+          verify=load("verify_android_dependency_capsule")
+          resolver_dir,plan_path,preflight_path,source_sha,revision_id,output,summary=sys.argv[1:]
+          plan=json.loads(pathlib.Path(plan_path).read_text(encoding="utf-8"))
+          preflight=json.loads(pathlib.Path(preflight_path).read_text(encoding="utf-8"))
+          if preflight.get("ok") is not True or preflight.get("source_archive_sha256")!=source_sha:
+              raise SystemExit("capsule_preflight_source_binding_mismatch")
+          mapping={"google":"https://dl.google.com/dl/android/maven2/",
+                   "gradlePluginPortal":"https://plugins.gradle.org/m2/",
+                   "mavenCentral":"https://repo.maven.apache.org/maven2/",
+                   "maven.google.com":"https://maven.google.com/",
+                   "dl.google.com":"https://dl.google.com/",
+                   "plugins.gradle.org":"https://plugins.gradle.org/m2/",
+                   "repo.maven.apache.org":"https://repo.maven.apache.org/maven2/",
+                   "maven-central.storage-download.googleapis.com":"https://maven-central.storage-download.googleapis.com/maven2/"}
+          hosts=preflight.get("repository_hosts",[])
+          if not isinstance(hosts,list) or not hosts or any(h not in mapping for h in hosts):
+              raise SystemExit("capsule_repository_plan_not_allowlisted")
+          repositories=[mapping[h] for h in hosts]
+          plugins={}
+          for item in plan.get("plugin_aliases",[])+plan.get("direct_plugins",[]):
+              if isinstance(item,dict): plugins[item.get("id")]=item.get("version")
+          agp_versions=preflight.get("android_gradle_plugin_versions",[])
+          kotlin_versions=preflight.get("kotlin_plugin_versions",[])
+          agp=agp_versions[0] if len(agp_versions)==1 else None
+          kotlin=kotlin_versions[0] if len(kotlin_versions)==1 else None
+          if not agp or not kotlin or agp not in plugins.values() or kotlin not in [v for k,v in plugins.items() if isinstance(k,str) and k.startswith("org.jetbrains.kotlin.")]:
+              raise SystemExit("capsule_plugin_versions_not_bound_to_static_plan")
+          resolver_manifest=json.loads((pathlib.Path(resolver_dir)/"resolver-manifest.json").read_text(encoding="utf-8"))
+          gradle_url=resolver_manifest.get("gradle_distribution_url")
+          gradle_sha=resolver_manifest.get("gradle_distribution_sha256")
+          if not isinstance(gradle_url,str) or not isinstance(gradle_sha,str):
+              raise SystemExit("capsule_gradle_distribution_metadata_missing")
+          gradle_path=pathlib.Path(output).with_name("gradle-distribution.zip")
+          import hashlib,urllib.request
+          request=urllib.request.Request(gradle_url,headers={"User-Agent":"PALAPA-DevStudio-Capsule/1"})
+          total=0
+          with urllib.request.urlopen(request,timeout=90) as response, gradle_path.open("wb") as stream:
+              while True:
+                  block=response.read(1024*1024)
+                  if not block: break
+                  total+=len(block)
+                  if total>250*1024*1024: raise SystemExit("capsule_gradle_distribution_size_rejected")
+                  stream.write(block)
+          if hashlib.sha256(gradle_path.read_bytes()).hexdigest()!=gradle_sha:
+              raise SystemExit("capsule_gradle_distribution_digest_mismatch")
+          created=gen.build(resolver_dir,source_sha,revision_id,agp,kotlin,repositories,str(gradle_path),output)
+          checked=verify.verify(output,source_sha)
+          if not created.get("ok") or not checked.get("ok") or checked.get("revision_id")!=revision_id:
+              raise SystemExit("capsule_post_generation_verification_failed")
+          lines=["## Android dependency capsule generated and verified","",
+                 "Revision: "+revision_id,"Source SHA-256: "+source_sha,
+                 "Capsule SHA-256: "+checked["capsule_sha256"],
+                 "Capsule bytes: "+str(pathlib.Path(output).stat().st_size),
+                 "Cached artifacts: "+str(checked["artifact_count"]),
+                 "Cached artifact bytes: "+str(checked["artifact_bytes"]),
+                 "Gradle distribution ZIP is included and SHA-256 verified inside the capsule.",
+                 "B2 admission/read-back is still pending; this is not a Build Center acceptance."]
+          with pathlib.Path(summary).open("a",encoding="utf-8") as f: f.write("\\n".join(lines)+"\\n")
+          print(json.dumps({"ok":True,"capsule_sha256":checked["capsule_sha256"],
+                            "artifact_count":checked["artifact_count"],"artifact_bytes":checked["artifact_bytes"],
+                            "revision_id":revision_id},sort_keys=True))
+          PY
             python3 - "$resolver_output" "$GITHUB_STEP_SUMMARY" <<'PY'
           import json,pathlib,sys
           root=pathlib.Path(sys.argv[1])

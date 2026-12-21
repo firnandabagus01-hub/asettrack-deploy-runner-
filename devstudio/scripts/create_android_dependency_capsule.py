@@ -3,7 +3,7 @@
 import argparse, hashlib, json, os, re, stat, tempfile, zipfile
 from pathlib import Path, PurePosixPath
 
-MAX_BYTES = 512 * 1024 * 1024
+MAX_BYTES = 1280 * 1024 * 1024
 MAX_FILES = 50000
 HEX = re.compile(r"^[a-f0-9]{64}$")
 
@@ -20,7 +20,7 @@ def safe_relative(value):
         raise ValueError("capsule_input_path_rejected")
     return value
 
-def build(resolver_dir, source_sha, revision_id, agp, kotlin, repositories, output):
+def build(resolver_dir, source_sha, revision_id, agp, kotlin, repositories, gradle_distribution_path, output):
     if not HEX.fullmatch(source_sha or ""):
         raise ValueError("capsule_source_digest_rejected")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",revision_id or ""):
@@ -54,6 +54,13 @@ def build(resolver_dir, source_sha, revision_id, agp, kotlin, repositories, outp
         if u.hostname.lower() in hosts:
             raise ValueError("capsule_repository_duplicate")
         hosts.append(u.hostname.lower())
+    gradle_dist=Path(gradle_distribution_path)
+    if not gradle_dist.is_file() or gradle_dist.is_symlink() or digest(gradle_dist)!=gradle_sha:
+        raise ValueError("capsule_gradle_distribution_digest_mismatch")
+    gradle_dist_size=gradle_dist.stat().st_size
+    if gradle_dist_size<1 or gradle_dist_size>250*1024*1024:
+        raise ValueError("capsule_gradle_distribution_size_rejected")
+    gradle_dist_name=f"gradle-distribution/gradle-{gradle_url.rsplit('gradle-',1)[1]}"
     lock=root/"gradle.lockfile"
     metadata=root/"gradle"/"verification-metadata.xml"
     cache=root/"gradle-home"/"caches"
@@ -78,7 +85,7 @@ def build(resolver_dir, source_sha, revision_id, agp, kotlin, repositories, outp
             raise ValueError("capsule_cache_empty_file_rejected")
         cache_count+=1
         cache_bytes+=size
-        if cache_count>MAX_FILES or cache_bytes>480*1024*1024:
+        if cache_count>MAX_FILES or cache_bytes>960*1024*1024:
             raise ValueError("capsule_cache_limits_exceeded")
         sources.append((rel,p))
     if cache_count<1:
@@ -89,7 +96,7 @@ def build(resolver_dir, source_sha, revision_id, agp, kotlin, repositories, outp
     manifest={
       "format_version":1,"project_slug":"asettrack-android","revision_id":revision_id,
       "target":"android-group","source_sha256":source_sha,
-      "gradle_distribution":{"url":gradle_url,"version":gradle_url.rsplit("gradle-",1)[1].split("-bin.zip",1)[0],"sha256":gradle_sha},
+      "gradle_distribution":{"url":gradle_url,"version":gradle_url.rsplit("gradle-",1)[1].split("-bin.zip",1)[0],"sha256":gradle_sha,"path":gradle_dist_name,"size":gradle_dist_size},
       "android_gradle_plugin":agp,"kotlin_plugin":kotlin,
       "lockfiles":[{"path":"source/gradle.lockfile","sha256":digest(lock)}],
       "verification_metadata":{"path":"source/gradle/verification-metadata.xml","sha256":digest(metadata)},
@@ -103,6 +110,7 @@ def build(resolver_dir, source_sha, revision_id, agp, kotlin, repositories, outp
     try:
         with zipfile.ZipFile(tmp,"w",allowZip64=False) as z:
             z.writestr("capsule-manifest.json",json.dumps(manifest,sort_keys=True,separators=(",",":"))+"\n",compress_type=zipfile.ZIP_DEFLATED)
+            z.write(gradle_dist,gradle_dist_name,compress_type=zipfile.ZIP_STORED)
             for rel,p in sources:
                 z.write(p,rel,compress_type=zipfile.ZIP_STORED)
         if Path(tmp).stat().st_size>MAX_BYTES:
@@ -119,11 +127,11 @@ def main():
     p.add_argument("--resolver-dir",required=True); p.add_argument("--source-sha256",required=True)
     p.add_argument("--revision-id",required=True); p.add_argument("--android-gradle-plugin",required=True)
     p.add_argument("--kotlin-plugin",required=True); p.add_argument("--repository",action="append",required=True)
-    p.add_argument("--output",required=True)
+    p.add_argument("--gradle-distribution",required=True); p.add_argument("--output",required=True)
     a=p.parse_args()
     try:
         print(json.dumps(build(a.resolver_dir,a.source_sha256,a.revision_id,a.android_gradle_plugin,
-                               a.kotlin_plugin,a.repository,a.output),sort_keys=True)); return 0
+                               a.kotlin_plugin,a.repository,a.gradle_distribution,a.output),sort_keys=True)); return 0
     except (OSError,ValueError,KeyError,TypeError,json.JSONDecodeError) as e:
         print(json.dumps({"ok":False,"reason":str(e) or "capsule_generation_failed"},sort_keys=True)); return 1
 if __name__=="__main__": raise SystemExit(main())

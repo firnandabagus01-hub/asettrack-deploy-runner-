@@ -18,7 +18,7 @@ PLUGIN = re.compile(r"^[A-Za-z0-9_.-]+$")
 CONFIG = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
 MAX_PLAN = 2 * 1024 * 1024
 MAX_DIST = 250 * 1024 * 1024
-MAX_CACHE_BYTES = 480 * 1024 * 1024
+MAX_CACHE_BYTES = 960 * 1024 * 1024
 MAX_CACHE_FILES = 50000
 
 def sha256(path):

@@ -1640,6 +1640,98 @@ const androidVerifyOidc=async({token,expected})=>({
   value:androidClaims
 });
 
+test("Android capsule read-back streams the exact finishing B2 object to its OIDC-bound source-verification run", async () => {
+  const bytes=new Uint8Array([1,2,3,4,5]);
+  const capsule={
+    capsule_id:"44444444-4444-4444-8444-444444444444",
+    project_id:"project-asettrack-android",revision_id:"b2-android-revision",
+    source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
+    b2_file_id:"4_z-capsule-file",capsule_sha256:"c".repeat(64),
+    expected_bytes:5,part_count:1,status:"uploading",
+    repository_id:claims.repositoryId,owner_id:claims.ownerId,
+    workflow_sha:claims.workflowSha,workflow_ref:claims.ref,environment:claims.environment
+  };
+  let finishedArgs=null,downloadArgs=null,transitioned=false;
+  const db={
+    prepare(sql) {
+      return {bind(...args) {
+        return {
+          first:async()=>{
+            if(sql.includes("SELECT * FROM android_dependency_capsules")) return capsule;
+            if(sql.includes("SELECT status FROM android_dependency_capsules")) return {status:"finishing"};
+            if(sql.includes("FROM android_dependency_capsule_part_reservations")) return {count:1,verified_count:1};
+            return null;
+          },
+          all:async()=>({results:[{part_number:1,content_length:5,sha1:"d".repeat(40),b2_file_id:capsule.b2_file_id}]}),
+          run:async()=>{transitioned=true;return {success:true,meta:{changes:1}};}
+        };
+      }};
+    }
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-capsule-readback",{
+      body:{capsule_id:capsule.capsule_id}
+    }),
+    env:{...env,DB:db},verifyOidc,
+    artifactVaultFactory:async()=>({
+      finishLargeFile:async args=>{finishedArgs=args;},
+      downloadLargeFile:async args=>{
+        downloadArgs=args;
+        return {body:new ReadableStream({start(controller){controller.enqueue(bytes);controller.close();}}),contentLength:5};
+      }
+    })
+  });
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("x-capsule-id"),capsule.capsule_id);
+  assert.equal(response.headers.get("x-capsule-sha256"),capsule.capsule_sha256);
+  assert.equal(response.headers.get("content-length"),"5");
+  assert.equal(transitioned,true);
+  assert.equal(finishedArgs.fileId,capsule.b2_file_id);
+  assert.equal(downloadArgs.fileId,capsule.b2_file_id);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()),bytes);
+});
+
+test("Android capsule finalization only records the runner-computed exact SHA-256 and byte length", async () => {
+  const capsule={
+    capsule_id:"44444444-4444-4444-8444-444444444444",
+    run_id:claims.runId,run_attempt:1,repository_id:claims.repositoryId,
+    owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+    workflow_ref:claims.ref,environment:claims.environment,
+    status:"finishing",revision_id:"b2-android-revision",
+    object_key:"devstudio/artifacts/android/capsule.zip",
+    capsule_sha256:"c".repeat(64),expected_bytes:5,part_count:1,
+    b2_file_id:"4_z-capsule-file"
+  };
+  const db={
+    prepare(sql) {
+      return {bind(...args) {
+        return {
+          first:async()=>{
+            if(sql.includes("SELECT * FROM android_dependency_capsules")) return capsule;
+            if(sql.includes("FROM android_dependency_capsule_part_reservations")) return {count:1,verified_count:1};
+            if(sql.includes("SELECT status,readback_verified_at")) return {status:"verified",readback_verified_at:args[1]};
+            return null;
+          },
+          all:async()=>({results:[{part_number:1,content_length:5,sha1:"d".repeat(40),b2_file_id:capsule.b2_file_id}]}),
+          run:async()=>({success:true,meta:{changes:1}})
+        };
+      }};
+    }
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-capsule-finalize",{
+      body:{capsule_id:capsule.capsule_id,readback_sha256:"c".repeat(64),readback_bytes:5}
+    }),
+    env:{...env,DB:db},verifyOidc
+  });
+  const value=await response.json();
+  assert.equal(response.status,201,JSON.stringify(value));
+  assert.equal(value.status,"verified");
+  assert.equal(value.readback_verified,true);
+  assert.equal(value.sha256,capsule.capsule_sha256);
+  assert.equal(value.byte_length,capsule.expected_bytes);
+});
+
 test("Android queue exposes only jobs with exact attested source and read-back-verified B2 capsule", async () => {
   let sqlSeen="";
   const db=dbWith({first:async sql=>{

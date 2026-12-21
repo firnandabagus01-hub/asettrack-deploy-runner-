@@ -1591,3 +1591,42 @@ test("Android Build Center receipt is returned only for a succeeded read-back-ve
   assert.equal(payload.sha256,expectedSha);
   assert.equal(payload.byte_length,123456);
 });
+
+test("Android dependency capsule session is bound to the exact attested B2 revision and source-verification run", async () => {
+  const events=[];
+  const capsuleId="44444444-4444-4444-8444-444444444444";
+  const db=dbWith({first:async(sql,args)=>{
+    events.push({sql,args});
+    if(sql.includes("FROM source_vault_registrations s")) return {
+      project_id:"project-asettrack-android",revision_id:"b2-android-revision",
+      source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
+      revision_source_sha256:"a".repeat(64),revision_manifest_sha256:"b".repeat(64)
+    };
+    if(sql.includes("SELECT capsule_id FROM android_dependency_capsules")) return {capsule_id:capsuleId};
+    return null;
+  }});
+  let startArgs;
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-capsule-sessions",{
+      body:{revision_id:"b2-android-revision",expected_sha256:"c".repeat(64),
+        expected_bytes:10*1024*1024,part_count:1}
+    }),
+    env:{...env,DB:db},verifyOidc,
+    artifactVaultFactory:async()=>({
+      startLargeFile:async args=>{
+        startArgs=args;
+        return {fileId:"4_z-capsule-file",objectName:args.objectName,expectedBytes:args.expectedBytes};
+      }
+    })
+  });
+  const payload=await response.json();
+  assert.equal(response.status,201,JSON.stringify(payload));
+  assert.equal(payload.status,"uploading");
+  assert.equal(payload.capsule_id,capsuleId);
+  assert.equal(payload.capsule_sha256,"c".repeat(64));
+  assert.equal(startArgs.contentType,"application/zip");
+  assert.equal(startArgs.expectedBytes,10*1024*1024);
+  assert.match(startArgs.objectName,/dependency-capsules/);
+  assert.match(startArgs.objectName,/b2-android-revision/);
+  assert.ok(events.some(x=>x.sql.includes("revision_verifications")));
+});

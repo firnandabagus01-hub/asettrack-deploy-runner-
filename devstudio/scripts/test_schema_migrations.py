@@ -534,6 +534,249 @@ def main():
         "UPDATE audit_events SET action='tampered' WHERE event_id='event-1'",
         label="audit mutation",
     )
+    # Android large artifacts use a separate B2 multipart ledger; Website's
+    # 50 MiB artifact row and admission contract remain unchanged.
+    db.execute(
+        "INSERT INTO environments(environment_id,project_id,name) VALUES(?,?,?)",
+        ("android-stage", "p3", "staging"),
+    )
+    db.execute(
+        """INSERT INTO jobs
+           (job_id,project_id,revision_id,environment_id,target,status,requested_by)
+           VALUES(?,?,?,?,?,'queued',?)""",
+        ("android-multipart-job", "p3", "b2-android", "android-stage", "android-group", "operator"),
+    )
+    db.execute(
+        "UPDATE jobs SET status='running',runner_run_id=? WHERE job_id=?",
+        ("100000000099", "android-multipart-job"),
+    )
+    db.execute(
+        """INSERT INTO b2_revision_build_tickets
+           (ticket_id,ticket_sha256,ticket_kind,project_id,revision_id,job_id,target,
+            source_sha256,manifest_sha256,repository_id,owner_id,workflow_sha,
+            workflow_ref,environment,run_id,run_attempt,expires_at)
+           VALUES(?,?,'artifact-upload',?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,
+            '2099-12-31T23:59:59.000Z')""",
+        ("android-artifact-ticket", "1" * 64, "p3", "b2-android",
+         "android-multipart-job", "android-group", "a" * 64, "b" * 64,
+         "1488826638", "352497178", "e" * 40, "100000000099"),
+    )
+    db.execute(
+        "UPDATE b2_revision_build_tickets SET consumed_at='2026-12-21T00:00:00.000Z' WHERE ticket_id=?",
+        ("android-artifact-ticket",),
+    )
+    db.execute(
+        """INSERT INTO android_b2_artifact_uploads
+           (upload_id,job_id,project_id,revision_id,ticket_id,b2_file_id,object_key,
+            file_name,content_type,expected_sha256,expected_bytes,part_count,
+            run_id,run_attempt,status)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,'uploading')""",
+        ("android-upload-1", "android-multipart-job", "p3", "b2-android",
+         "android-artifact-ticket", "4_z-upload-file-id",
+         "devstudio/artifacts/android-group/android-multipart-job/build.apk",
+         "build.apk", "application/vnd.android.package-archive", "c" * 64,
+         10 * 1024 * 1024, 2, "100000000099"),
+    )
+    db.execute(
+        """INSERT INTO android_b2_artifact_upload_parts
+           (upload_id,part_number,content_length,sha1,b2_file_id)
+           VALUES(?,1,?,?,?)""",
+        ("android-upload-1", 5 * 1024 * 1024, "d" * 40, "4_z-upload-file-id"),
+    )
+    rejected(
+        db,
+        """UPDATE android_b2_artifact_uploads
+           SET status='verified',readback_verified_at='2026-12-21T00:00:30.000Z'
+           WHERE upload_id='android-upload-1'""",
+        label="multipart verification that bypasses the finishing state",
+    )
+    rejected(
+        db,
+        """UPDATE android_b2_artifact_uploads SET status='finishing'
+           WHERE upload_id='android-upload-1'""",
+        label="multipart finish with missing part",
+    )
+    db.execute(
+        """INSERT INTO android_b2_artifact_upload_parts
+           (upload_id,part_number,content_length,sha1,b2_file_id)
+           VALUES(?,2,?,?,?)""",
+        ("android-upload-1", 5 * 1024 * 1024, "e" * 40, "4_z-upload-file-id"),
+    )
+    # Part reservations serialize concurrent attempts before any B2 part overwrite.
+    db.execute(
+        """INSERT INTO android_b2_artifact_part_reservations
+           (upload_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
+           VALUES(?,?,?,?,?,'uploading')""",
+        ("android-upload-1", 1, "reservation-android-part-0001",
+         5 * 1024 * 1024, "d" * 40),
+    )
+    rejected(
+        db,
+        """INSERT INTO android_b2_artifact_part_reservations
+           (upload_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
+           VALUES(?,?,?,?,?,'uploading')""",
+        ("android-upload-1", 1, "reservation-android-part-0002",
+         5 * 1024 * 1024, "d" * 40),
+        "concurrent duplicate Android part reservation",
+    )
+    db.execute(
+        """UPDATE android_b2_artifact_part_reservations
+           SET status='verified',completed_at='2026-12-21T00:00:20.000Z'
+           WHERE upload_id='android-upload-1' AND part_number=1"""
+    )
+    rejected(
+        db,
+        """UPDATE android_b2_artifact_part_reservations
+           SET expected_sha1=? WHERE upload_id='android-upload-1' AND part_number=1""",
+        ("e" * 40,),
+        "Android part reservation identity mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM android_b2_artifact_part_reservations WHERE upload_id='android-upload-1'",
+        label="Android part reservation deletion",
+    )
+    db.execute(
+        "UPDATE android_b2_artifact_uploads SET status='finishing' WHERE upload_id='android-upload-1'"
+    )
+    db.execute(
+        """UPDATE android_b2_artifact_uploads
+           SET status='verified',readback_verified_at='2026-12-21T00:02:00.000Z'
+           WHERE upload_id='android-upload-1'"""
+    )
+    rejected(
+        db,
+        "UPDATE android_b2_artifact_uploads SET expected_bytes=? WHERE upload_id='android-upload-1'",
+        (1,),
+        "Android multipart upload identity mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM android_b2_artifact_upload_parts WHERE upload_id='android-upload-1'",
+        label="Android multipart part receipt deletion",
+    )
+    assert db.execute(
+        "SELECT COUNT(*) FROM android_b2_artifact_uploads WHERE status='verified'"
+    ).fetchone()[0] == 1
+
+    # The dependency capsule is a separate immutable B2 object and cannot be
+    # confused with the final APK artifact or complete an Android build job.
+    db.execute(
+        """INSERT INTO android_dependency_capsules
+           (capsule_id,project_id,revision_id,source_sha256,manifest_sha256,b2_file_id,
+            object_key,capsule_sha256,expected_bytes,part_count,repository_id,owner_id,
+            workflow_sha,workflow_ref,environment,run_id,run_attempt,status)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'refs/heads/main','staging',?,1,'uploading')""",
+        ("android-capsule-1","p3","b2-android","a"*64,"b"*64,"4_z-capsule-file",
+         "devstudio/artifacts/p3/dependency-capsules/b2-android-capsule.zip",
+         "c"*64,10*1024*1024,2,"1488826638","352497178","e"*40,"100000000099"),
+    )
+    db.execute(
+        """INSERT INTO android_dependency_capsule_part_reservations
+           (capsule_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
+           VALUES(?,1,?,?,?,'uploading')""",
+        ("android-capsule-1","capsule-reservation-0001",5*1024*1024,"d"*40),
+    )
+    db.execute(
+        """INSERT INTO android_dependency_capsule_parts
+           (capsule_id,part_number,content_length,sha1,b2_file_id)
+           VALUES(?,1,?,?,?)""",
+        ("android-capsule-1",5*1024*1024,"d"*40,"4_z-capsule-file"),
+    )
+    rejected(
+        db,
+        """UPDATE android_dependency_capsules SET status='finishing'
+           WHERE capsule_id='android-capsule-1'""",
+        label="capsule finish with missing part and unverified reservation",
+    )
+    db.execute(
+        """INSERT INTO android_dependency_capsule_part_reservations
+           (capsule_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
+           VALUES(?,2,?,?,?,'uploading')""",
+        ("android-capsule-1","capsule-reservation-0002",5*1024*1024,"e"*40),
+    )
+    db.execute(
+        """INSERT INTO android_dependency_capsule_parts
+           (capsule_id,part_number,content_length,sha1,b2_file_id)
+           VALUES(?,2,?,?,?)""",
+        ("android-capsule-1",5*1024*1024,"e"*40,"4_z-capsule-file"),
+    )
+    rejected(
+        db,
+        """INSERT INTO android_dependency_capsule_part_reservations
+           (capsule_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
+           VALUES(?,1,?,?,?,'uploading')""",
+        ("android-capsule-1","capsule-reservation-0003",5*1024*1024,"d"*40),
+        "duplicate dependency capsule part reservation",
+    )
+    db.execute(
+        """UPDATE android_dependency_capsule_part_reservations
+           SET status='verified',completed_at='2026-12-21T00:00:20.000Z'
+           WHERE capsule_id='android-capsule-1'"""
+    )
+    rejected(
+        db,
+        """UPDATE android_dependency_capsule_part_reservations SET expected_sha1=?
+           WHERE capsule_id='android-capsule-1' AND part_number=1""",
+        ("f"*40,),
+        "dependency capsule reservation identity mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM android_dependency_capsule_parts WHERE capsule_id='android-capsule-1'",
+        label="dependency capsule part receipt deletion",
+    )
+    db.execute(
+        "UPDATE android_dependency_capsules SET status='finishing' WHERE capsule_id='android-capsule-1'"
+    )
+    db.execute(
+        """UPDATE android_dependency_capsules
+           SET status='verified',readback_verified_at='2026-12-21T00:02:00.000Z'
+           WHERE capsule_id='android-capsule-1'"""
+    )
+    rejected(
+        db,
+        "UPDATE android_dependency_capsules SET capsule_sha256=? WHERE capsule_id='android-capsule-1'",
+        ("f"*64,),
+        "dependency capsule identity mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM android_dependency_capsules WHERE capsule_id='android-capsule-1'",
+        label="dependency capsule ledger deletion",
+    )
+    assert db.execute(
+        "SELECT COUNT(*) FROM android_dependency_capsules WHERE status='verified'"
+    ).fetchone()[0] == 1
+
+    # Only the exact pinned, synthetic-validated Android sandbox image can
+    # unlock Android job admission. Its validation receipt is append-only.
+    image_ref = "ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea"
+    image_digest = "sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea"
+    db.execute(
+        """INSERT INTO android_sandbox_image_attestations
+           (attestation_id,project_id,image_ref,image_digest,platform,jdk_major,android_platform,
+            build_tools_version,repository_id,owner_id,workflow_sha,workflow_ref,
+            environment,run_id,run_attempt,status,verified_at)
+           VALUES(?,?,?,?, 'linux/amd64',21,36,'36.0.0','1488826638','352497178',?,
+                  'refs/heads/main','staging',?,1,'verified','2026-12-21T00:03:00.000Z')""",
+        ("android-image-attestation-1","p3",image_ref,image_digest,"e"*40,"100000000100"),
+    )
+    rejected(
+        db,
+        "UPDATE android_sandbox_image_attestations SET status='failed' WHERE attestation_id='android-image-attestation-1'",
+        label="Android sandbox image attestation mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM android_sandbox_image_attestations WHERE attestation_id='android-image-attestation-1'",
+        label="Android sandbox image attestation deletion",
+    )
+    assert db.execute(
+        "SELECT COUNT(*) FROM android_sandbox_image_attestations WHERE status='verified' AND image_digest=?",
+        (image_digest,),
+    ).fetchone()[0] == 1
+
     db.close()
     print("PASS: migration applies to SQLite-compatible D1 schema")
     print("PASS: immutable verified-revision attestation and exact source/manifest hash binding")

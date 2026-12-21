@@ -480,6 +480,21 @@ async function listProjectRevisions(request, session, env, slug) {
               CASE WHEN v.verification_id IS NULL THEN 0 ELSE 1 END AS verified,
               v.verified_at,
               CASE WHEN s.registration_id IS NULL AND d.delta_id IS NULL THEN 0 ELSE 1 END AS source_validated,
+              CASE WHEN EXISTS (
+                SELECT 1 FROM android_dependency_capsules c
+                WHERE c.project_id=r.project_id AND c.revision_id=r.revision_id
+                  AND c.status='verified' AND c.readback_verified_at IS NOT NULL
+                  AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256
+              ) THEN 1 ELSE 0 END AS android_capsule_verified,
+              CASE WHEN EXISTS (
+                SELECT 1 FROM android_sandbox_image_attestations i
+                WHERE i.project_id=p.project_id AND i.status='verified'
+                  AND i.image_digest='sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea'
+                  AND i.repository_id='1488826638' AND i.owner_id='352497178'
+                  AND i.workflow_ref='refs/heads/main' AND i.environment='staging'
+                  AND i.platform='linux/amd64' AND i.jdk_major=21
+                  AND i.android_platform=36 AND i.build_tools_version='36.0.0'
+              ) THEN 1 ELSE 0 END AS android_sandbox_image_verified,
               CASE WHEN d.delta_id IS NOT NULL THEN 'approved_patch_delta' ELSE s.validation_level END AS validation_level,
               COALESCE(d.created_at,s.registered_at) AS registered_at
        FROM projects p
@@ -506,6 +521,8 @@ async function listProjectRevisions(request, session, env, slug) {
       verified: row.verified === 1,
       verified_at: row.verified_at || null,
       source_validated: row.source_validated === 1,
+      android_capsule_verified: row.android_capsule_verified === 1,
+      android_sandbox_image_verified: row.android_sandbox_image_verified === 1,
       source_validation_level: row.validation_level || null,
       source_registered_at: row.registered_at || null,
       created_at: row.created_at
@@ -568,7 +585,7 @@ async function createProjectJob(request, session, env, config, slug) {
     return forbidden();
   if (!["operator", "admin"].includes(session.role)) return forbidden();
   // Build Center has its own narrow feature flag; never require or enable the
-  // global private API switch just to admit an audited Website Staging request.
+  // global private API switch just to admit audited B2-native staging requests.
   if (env.DEVSTUDIO_BUILD_CENTER_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER ||
       typeof env.DB.batch !== "function") return unavailable();
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json"))
@@ -586,7 +603,7 @@ async function createProjectJob(request, session, env, config, slug) {
       body.revision_id.length > 128 ||
       typeof body.target !== "string" || typeof body.environment !== "string")
     return json({ error: "invalid_build_request" }, 400);
-  if (body.target !== "website" || body.environment !== "staging")
+  if (!["website","android-group"].includes(body.target) || body.environment !== "staging")
     return json({ error: "build_target_not_available" }, 409);
   try {
     const ip = request.headers.get("cf-connecting-ip");
@@ -615,14 +632,33 @@ async function createProjectJob(request, session, env, config, slug) {
         AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256
        WHERE p.slug=? AND p.status='active'
          AND s.validation_level='archive_safety_required_paths'
+         AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256
+         AND r.source_object_key=s.container_object_key AND r.manifest_object_key=s.manifest_object_key
        LIMIT 1`
     ).bind(session.uid,body.revision_id,slug).first();
     if (b2Registration?.registration_id) {
-      // The only B2-native build runner currently implemented is Website Staging.
-      // Reject other project slugs before creating a job so Android revisions can
-      // never become orphaned Website-target jobs in the polling queue.
-      if (slug !== "asettrack-website")
-        return json({ error: "b2_website_staging_project_required" }, 409);
+      const target=body.target;
+      const isWebsiteB2=slug==="asettrack-website" && target==="website";
+      const isAndroidB2=slug==="asettrack-android" && target==="android-group";
+      if (!isWebsiteB2 && !isAndroidB2)
+        return json({ error: "b2_staging_target_project_mismatch" }, 409);
+      if (isAndroidB2) {
+        const prerequisites=await env.DB.prepare(
+          "SELECT c.capsule_id,c.capsule_sha256,i.attestation_id "+
+          "FROM android_dependency_capsules c "+
+          "INNER JOIN android_sandbox_image_attestations i ON i.project_id=c.project_id "+
+          "AND i.status='verified' AND i.image_digest='sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea' "+
+          "AND i.platform='linux/amd64' AND i.jdk_major=21 AND i.android_platform=36 "+
+          "AND i.build_tools_version='36.0.0' AND i.repository_id='1488826638' "+
+          "AND i.owner_id='352497178' AND i.workflow_ref='refs/heads/main' AND i.environment='staging' "+
+          "WHERE c.project_id=? AND c.revision_id=? AND c.status='verified' "+
+          "AND c.readback_verified_at IS NOT NULL AND c.source_sha256=? AND c.manifest_sha256=? "+
+          "ORDER BY c.readback_verified_at DESC LIMIT 1"
+        ).bind(b2Registration.project_id,b2Registration.revision_id,
+          b2Registration.source_sha256,b2Registration.manifest_sha256).first();
+        if (!prerequisites?.capsule_id || !prerequisites?.attestation_id)
+          return json({ error: "android_staging_prerequisites_not_verified" }, 409);
+      }
       // Never queue a B2-native job unless the matching runner and private
       // artifact read-back path are explicitly enabled on the Worker.
       if (env.B2_REVISION_RUNNER_ENABLED!=="true" ||
@@ -633,9 +669,21 @@ async function createProjectJob(request, session, env, config, slug) {
           !env.B2_ARTIFACT_EXPECTED_BUCKET_ID || !env.B2_ARTIFACT_EXPECTED_BUCKET_NAME)
         return unavailable();
       const jobId=crypto.randomUUID();
+      const androidPrerequisiteJoin=isAndroidB2
+        ? "INNER JOIN (SELECT DISTINCT project_id,revision_id,source_sha256,manifest_sha256 "+
+          "FROM android_dependency_capsules WHERE status='verified' AND readback_verified_at IS NOT NULL) c "+
+          "ON c.project_id=r.project_id AND c.revision_id=r.revision_id "+
+          "AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256 "+
+          "INNER JOIN (SELECT DISTINCT project_id FROM android_sandbox_image_attestations "+
+          "WHERE status='verified' AND image_digest='sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea' "+
+          "AND repository_id='1488826638' AND owner_id='352497178' "+
+          "AND workflow_ref='refs/heads/main' AND environment='staging' "+
+          "AND platform='linux/amd64' AND jdk_major=21 AND android_platform=36 "+
+          "AND build_tools_version='36.0.0') i ON i.project_id=p.project_id "
+        : "";
       const insertJob=env.DB.prepare(
         `INSERT INTO jobs (job_id,project_id,revision_id,environment_id,target,status,requested_by)
-         SELECT ?,p.project_id,r.revision_id,e.environment_id,'website','queued',?
+         SELECT ?,p.project_id,r.revision_id,e.environment_id,?,'queued',?
          FROM projects p
          INNER JOIN project_memberships m ON m.project_id=p.project_id AND m.user_id=?
          INNER JOIN revisions r ON r.project_id=p.project_id AND r.revision_id=?
@@ -646,27 +694,43 @@ async function createProjectJob(request, session, env, config, slug) {
           AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256
          INNER JOIN environments e
            ON e.project_id=p.project_id AND e.name='staging' AND e.approval_required=1
+         ${androidPrerequisiteJoin}
          WHERE p.slug=? AND p.status='active' AND m.role IN ('operator','admin')
-           AND s.validation_level='archive_safety_required_paths'`
-      ).bind(jobId,session.uid,session.uid,body.revision_id,b2Registration.registration_id,slug);
+           AND s.validation_level='archive_safety_required_paths'
+           AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256
+           AND r.source_object_key=s.container_object_key AND r.manifest_object_key=s.manifest_object_key`
+      ).bind(jobId,target,session.uid,session.uid,body.revision_id,b2Registration.registration_id,slug);
+      const auditAction=isAndroidB2?"build.b2_android_staging.requested":"build.b2_website_staging.requested";
       const audit=env.DB.prepare(
         `INSERT INTO audit_events (event_id,project_id,actor_id,action,resource_type,resource_id,details_json)
-         SELECT ?,j.project_id,?,'build.b2_website_staging.requested','job',j.job_id,?
+         SELECT ?,j.project_id,?,?,'job',j.job_id,?
          FROM jobs j WHERE j.job_id=? AND j.requested_by=?`
-      ).bind(crypto.randomUUID(),session.uid,JSON.stringify({
-        target:"website",environment:"staging",revision_id:body.revision_id,
+      ).bind(crypto.randomUUID(),session.uid,auditAction,JSON.stringify({
+        target,environment:"staging",revision_id:body.revision_id,
         source:"b2",registration_id:b2Registration.registration_id,
         source_sha256:b2Registration.source_sha256,manifest_sha256:b2Registration.manifest_sha256
       }),jobId,session.uid);
       const results=await env.DB.batch([insertJob,audit]);
-      if (Number(results?.[0]?.meta?.changes??0)!==1 ||
-          Number(results?.[1]?.meta?.changes??0)!==1)
+      if (!Array.isArray(results) || results.length!==2 || results.some(result=>result?.success===false))
         return json({error:"verified_b2_revision_or_staging_environment_not_found"},409);
-      return json({job:{job_id:jobId,revision_id:body.revision_id,target:"website",
+      const persisted=await env.DB.prepare(
+        "SELECT job_id,revision_id,target,status FROM jobs "+
+        "WHERE job_id=? AND requested_by=? AND target=? AND status='queued'"
+      ).bind(jobId,session.uid,target).first();
+      const auditPersisted=await env.DB.prepare(
+        "SELECT event_id FROM audit_events WHERE resource_id=? AND action=?"
+      ).bind(jobId,auditAction).first();
+      if (!persisted || persisted.job_id!==jobId || persisted.revision_id!==body.revision_id ||
+          persisted.target!==target || persisted.status!=="queued" || !auditPersisted?.event_id)
+        return json({error:"verified_b2_job_persistence_failed"},503);
+      return json({job:{job_id:jobId,revision_id:body.revision_id,target,
         environment:"staging",status:"queued"},source:"b2",
         dispatch:"queued_for_runner_poll",
-        workflow:"devstudio-b2-website-staging.yml"},202);
+        workflow:isAndroidB2?"devstudio-b2-android-staging.yml":"devstudio-b2-website-staging.yml"},202);
     }
+
+    if (slug==="asettrack-android" || body.target!=="website")
+      return json({error:"android_b2_source_registration_required"},409);
 
     const claim = await env.DB.prepare(
       `SELECT c.claim_id
@@ -1000,9 +1064,23 @@ export default {
       return handleVaultReconciliationRequest({ request, env });
     if (url.pathname === "/internal/b2-revision-runner/reconcile-stale-build" ||
         url.pathname === "/internal/b2-revision-runner/next-job" ||
+        url.pathname === "/internal/b2-revision-runner/android-sandbox-image-attestations" ||
+        url.pathname === "/internal/b2-revision-runner/android-next-job" ||
+        url.pathname === "/internal/b2-revision-runner/android-build-tickets" ||
+        url.pathname === "/internal/b2-revision-runner/android-build-source-bundle" ||
+        url.pathname === "/internal/b2-revision-runner/android-job-failure" ||
+        url.pathname === "/internal/b2-revision-runner/android-capsule-download" ||
+        url.pathname === "/internal/b2-revision-runner/android-capsule-sessions" ||
+        url.pathname === "/internal/b2-revision-runner/android-capsule-parts" ||
+        url.pathname === "/internal/b2-revision-runner/android-capsule-finalize" ||
         url.pathname === "/internal/b2-revision-runner/result-tickets" ||
+        url.pathname === "/internal/b2-revision-runner/android-result-tickets" ||
         url.pathname === "/internal/b2-revision-runner/artifact-upload" ||
         url.pathname === "/internal/b2-revision-runner/artifact-receipt" ||
+        url.pathname === "/internal/b2-revision-runner/android-artifact-receipt" ||
+        url.pathname === "/internal/b2-revision-runner/android-artifact-sessions" ||
+        url.pathname === "/internal/b2-revision-runner/android-artifact-parts" ||
+        url.pathname === "/internal/b2-revision-runner/android-artifact-finalize" ||
         url.pathname === "/internal/b2-revision-runner/job-failure" ||
         url.pathname === "/internal/b2-revision-runner/build-source-bundle" ||
         url.pathname === "/internal/b2-revision-runner/build-tickets" ||

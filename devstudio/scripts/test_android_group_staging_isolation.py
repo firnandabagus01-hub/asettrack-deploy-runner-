@@ -7,12 +7,12 @@ import sys
 contract = Path("devstudio/ANDROID_GROUP_STAGING_ISOLATION.md").read_text(encoding="utf-8")
 build_contract = Path("devstudio/STAGING_BUILD_ARTIFACT_CONTRACT.md").read_text(encoding="utf-8")
 workflow_dir = Path(".github/workflows")
-android_workflows = sorted(
-    path for path in workflow_dir.glob("*android*staging*.yml")
-    if path.name != "devstudio-android-staging.yml"
-)
-if android_workflows:
-    raise SystemExit("FAIL: unexpected Android staging workflow name; review it explicitly")
+android_workflow_path = workflow_dir / "devstudio-b2-android-staging.yml"
+image_workflow_path = workflow_dir / "devstudio-android-sandbox-image-validation.yml"
+if not android_workflow_path.is_file() or not image_workflow_path.is_file():
+    raise SystemExit("FAIL: isolated Android staging and sandbox-image validation workflows are required")
+android_workflow = android_workflow_path.read_text(encoding="utf-8")
+image_workflow = image_workflow_path.read_text(encoding="utf-8")
 
 required = {
     "exact Group application ID": "com.palapa.toserba.group",
@@ -49,8 +49,63 @@ if "offline dependency capsule" not in build_contract:
 if "ANDROID_GROUP_STAGING_ISOLATION.md" not in build_contract:
     raise SystemExit("FAIL: build contract must link the dedicated Android isolation contract")
 
-# The absence of an Android workflow is intentional until a verified dependency
-# capsule and independently reviewed Android sandbox image exist.
-if (workflow_dir / "devstudio-android-staging.yml").exists():
-    raise SystemExit("FAIL: Android workflow exists before the offline readiness gate is implemented")
-print("PASS: Android Group remains fail-closed; no workflow can run before the offline dependency capsule and sandbox gates are satisfied")
+android_required = (
+    "workflow_dispatch:", "schedule:", "environment: staging", "id-token: write",
+    "/internal/b2-revision-runner/android-next-job",
+    "/internal/b2-revision-runner/android-build-tickets",
+    "/internal/b2-revision-runner/android-build-source-bundle",
+    "/internal/b2-revision-runner/android-capsule-download",
+    "verify_android_dependency_capsule.py", "verify_source_bundle.py",
+    "--offline --no-daemon --no-build-cache --dependency-verification=strict",
+    ":app:lintRelease", ":app:testReleaseUnitTest", ":app:assembleRelease",
+    ":app:lintGroupRelease", ":app:testGroupReleaseUnitTest", ":app:assembleGroupRelease",
+    "No unambiguous Group-only release variant is available",
+    "--network=none", "--read-only", "--cap-drop=ALL",
+    "--security-opt no-new-privileges:true", "--user=1000:1000",
+    "/internal/b2-revision-runner/android-result-tickets",
+    "/internal/b2-revision-runner/android-artifact-sessions",
+    "/internal/b2-revision-runner/android-artifact-parts",
+    "/internal/b2-revision-runner/android-artifact-finalize",
+    "/internal/b2-revision-runner/android-job-failure",
+)
+for needle in android_required:
+    if needle not in android_workflow:
+        raise SystemExit("FAIL: Android staging workflow missing gate: "+needle)
+if "pull_request:" in android_workflow.split("permissions:",1)[0] or "workflow_run:" in android_workflow.split("permissions:",1)[0]:
+    raise SystemExit("FAIL: Android build workflow has an unsafe trigger")
+if re.search(r"(?i)secrets\.",android_workflow) or "actions/cache" in android_workflow or "actions/upload-artifact" in android_workflow:
+    raise SystemExit("FAIL: Android build workflow must not export secrets, use Actions cache, or hand off build artifacts")
+if re.search(r"--network=(?:bridge|host)",android_workflow):
+    raise SystemExit("FAIL: Android project build must never use a networked container")
+if "android_sandbox_image_attestations" not in Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8"):
+    raise SystemExit("FAIL: Android queue must require an immutable sandbox image attestation")
+if "android_dependency_capsules c" not in Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8"):
+    raise SystemExit("FAIL: Android queue must require a verified B2 dependency capsule")
+
+image_required = (
+    "ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",
+    "--network=none", "--read-only", "--cap-drop=ALL",
+    "--security-opt no-new-privileges:true", "--user=1000:1000",
+    "ANDROID_HOME/platforms/android-36", "build-tools/36.0.0",
+    "build-tools/36.0.0/apksigner", "build-tools/36.0.0/aapt",
+    "/internal/b2-revision-runner/android-sandbox-image-attestations",
+    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
+)
+for needle in image_required:
+    if needle not in image_workflow:
+        raise SystemExit("FAIL: synthetic Android image validation missing: "+needle)
+if "actions/checkout" in image_workflow or re.search(r"(?i)secrets\.",image_workflow):
+    raise SystemExit("FAIL: Android sandbox image validation must remain source-free and secret-free")
+if "android-capsule-download" not in android_workflow or "c.status='verified'" not in Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8"):
+    raise SystemExit("FAIL: Android build must consume only a verified revision-bound B2 capsule")
+artifact_download=Path("devstudio/worker/src/project-artifact-download-handler.js").read_text(encoding="utf-8")
+if "downloadLargeFile" not in artifact_download or "MAX_ANDROID_ARTIFACT_BYTES" not in artifact_download:
+    raise SystemExit("FAIL: Android APK download must stream from B2 without buffering large artifacts in Worker memory")
+if "upload_ticket_consumed_at" not in artifact_download or "readback_verified_at" not in artifact_download:
+    raise SystemExit("FAIL: Android APK download must require the consumed artifact ticket and independent B2 read-back receipt")
+ui=Path("devstudio/pages/app.js").read_text(encoding="utf-8")
+if "Unduh APK Staging · unsigned" not in ui or 'if(job.target==="android-group")' not in ui:
+    raise SystemExit("FAIL: Build Center must stream APK downloads rather than buffer large blobs")
+if "APK staging belum ditandatangani; perlu proses signing terpisah sebelum instalasi." not in ui:
+    raise SystemExit("FAIL: Build Center must disclose that staging APK is unsigned")
+print("PASS: Android Group staging is present but fail-closed until exact B2 capsule and image attestations are deployed and verified")

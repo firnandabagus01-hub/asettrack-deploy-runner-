@@ -92,14 +92,19 @@ test("Website Staging queues a verified B2 revision or safely falls back to lega
   assert.ok(auditInsert);
 });
 
-test("Android Group and Development remain locked until their dedicated workflows are accepted", async () => {
-  for (const [target, environment] of [["android-group", "staging"], ["website", "development"]]) {
-    const db = makeDb();
-    const response = await submit(environment, db, {}, target);
-    assert.equal(response.status, 409);
-    assert.deepEqual(await response.json(), { error: "build_target_not_available" });
-    assert.deepEqual(db.statements, []);
-  }
+test("Android requires a B2 source registration and Development remains unavailable", async () => {
+  const androidDb=makeDb();
+  const android=await submit("staging",androidDb,{},"android-group");
+  assert.equal(android.status,409);
+  assert.deepEqual(await android.json(),{error:"android_b2_source_registration_required"});
+  assert.equal(androidDb.statements.length,1);
+  assert.match(androidDb.statements[0].sql,/source_vault_registrations/);
+
+  const developmentDb=makeDb();
+  const development=await submit("development",developmentDb,{},"website");
+  assert.equal(development.status,409);
+  assert.deepEqual(await development.json(),{error:"build_target_not_available"});
+  assert.deepEqual(developmentDb.statements,[]);
 });
 
 test("Production is rejected before any database write or dispatch", async () => {

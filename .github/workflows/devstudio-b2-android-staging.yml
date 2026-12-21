@@ -1,0 +1,520 @@
+name: DevStudio B2 Android Staging
+
+run-name: DevStudio Android Group Staging queue poll
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/5 * * * *"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/devstudio-b2-android-staging.yml"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: devstudio-b2-android-staging-queue
+  cancel-in-progress: false
+
+jobs:
+  android-staging:
+    name: Build verified Android Group revision offline and admit APK to B2
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 90
+    env:
+      WORKER_ORIGIN: https://palapa-devstudio.firnanda-bagus01.workers.dev
+      OIDC_AUDIENCE: palapa-devstudio-staging
+      ANDROID_SANDBOX_IMAGE: ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea
+    steps:
+      - name: Checkout trusted DevStudio verifiers
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Resolve one Worker-admitted Android staging job
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/devstudio-b2-android-$GITHUB_RUN_ID"
+          install -d -m 0700 "$work"
+          echo "DEVSTUDIO_ANDROID_WORK=$work" >> "$GITHUB_ENV"
+          get_oidc() {
+            local response token
+            response="$(curl --fail --silent --show-error --max-time 20 \
+              -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
+            token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+            unset response
+            echo "::add-mask::$token"
+            printf '%s' "$token"
+          }
+          token="$(get_oidc)"
+          status="$(curl --silent --show-error --max-time 30 --output "$work/next-job.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" "$WORKER_ORIGIN/internal/b2-revision-runner/android-next-job")"
+          unset token
+          if [[ "$status" == "204" ]]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No verified Android Group staging job is queued."
+            exit 0
+          fi
+          if [[ "$status" != "200" ]]; then
+            echo "::error::Android staging queue poll failed (HTTP $status)."
+            exit 1
+          fi
+          python3 - "$work/next-job.json" "$GITHUB_OUTPUT" <<'PY'
+          import json,pathlib,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("target")!="android-group":
+              raise SystemExit("Worker returned a non-Android build target.")
+          job=value.get("job_id",""); revision=value.get("revision_id","")
+          import re
+          if not re.fullmatch(r"[A-Za-z0-9-]{16,64}",job) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",revision):
+              raise SystemExit("Worker returned an invalid Android job identity.")
+          with pathlib.Path(sys.argv[2]).open("a",encoding="utf-8") as f:
+              f.write("found=true\njob_id="+job+"\nrevision_id="+revision+"\n")
+          print("Admitted queue candidate:",job,revision)
+          PY
+
+      - name: Atomically claim Android job and receive separate source/failure tickets
+        id: admit
+        if: steps.resolve.outputs.found == 'true'
+        shell: bash
+        env:
+          JOB_ID: ${{ steps.resolve.outputs.job_id }}
+          REVISION_ID: ${{ steps.resolve.outputs.revision_id }}
+        run: |
+          set -euo pipefail
+          work="$DEVSTUDIO_ANDROID_WORK"
+          get_oidc() {
+            local response token
+            response="$(curl --fail --silent --show-error --max-time 20 \
+              -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
+            token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+            unset response
+            echo "::add-mask::$token"
+            printf '%s' "$token"
+          }
+          body="$(JOB_ID="$JOB_ID" REVISION_ID="$REVISION_ID" python3 -c \
+            'import json,os; print(json.dumps({"job_id":os.environ["JOB_ID"],"revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')"
+          token="$(get_oidc)"
+          status="$(curl --silent --show-error --max-time 45 --output "$work/admission.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-build-tickets")"
+          unset token body
+          if [[ "$status" != "201" ]]; then
+            echo "::error::Android staging job admission rejected (HTTP $status)."
+            python3 - "$work/admission.json" <<'PY'
+          import json,pathlib,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              print("Worker diagnostic:",str(value.get("error","unavailable"))[:120])
+          except Exception: print("Worker diagnostic: non_json_response")
+          PY
+            exit 1
+          fi
+          python3 - "$work/admission.json" "$JOB_ID" "$REVISION_ID" <<'PY'
+          import json,pathlib,re,sys,os
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("job_id")!=sys.argv[2] or value.get("revision_id")!=sys.argv[3] or value.get("target")!="android-group":
+              raise SystemExit("Android admission identity mismatch.")
+          for key in ("source_sha256","manifest_sha256","capsule_sha256"):
+              if not re.fullmatch(r"[a-f0-9]{64}",str(value.get(key,""))):
+                  raise SystemExit("Android admission digest missing: "+key)
+          if int(value.get("capsule_bytes",0))<1:
+              raise SystemExit("Android verified capsule size missing.")
+          for name,key in (("source-ticket","ticket"),("failure-ticket","failure_ticket")):
+              token=value.get(key,"")
+              if not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):
+                  raise SystemExit("Android "+name+" missing or invalid.")
+              path=pathlib.Path(os.environ["DEVSTUDIO_ANDROID_WORK"])/name
+              path.write_text(token,encoding="ascii")
+              path.chmod(0o600)
+          print("ANDROID_JOB_ADMITTED=PASS")
+          PY
+          echo "admitted=true" >> "$GITHUB_OUTPUT"
+
+      - name: Download exact B2 source and verified dependency capsule
+        if: steps.admit.outputs.admitted == 'true'
+        shell: bash
+        env:
+          JOB_ID: ${{ steps.resolve.outputs.job_id }}
+          REVISION_ID: ${{ steps.resolve.outputs.revision_id }}
+        run: |
+          set -euo pipefail
+          work="$DEVSTUDIO_ANDROID_WORK"
+          get_oidc() {
+            local response token
+            response="$(curl --fail --silent --show-error --max-time 20 \
+              -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
+            token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+            unset response
+            echo "::add-mask::$token"
+            printf '%s' "$token"
+          }
+          source_ticket="$(cat "$work/source-ticket")"
+          token="$(get_oidc)"
+          status="$(curl --silent --show-error --max-time 120 --dump-header "$work/source.headers" \
+            --output "$work/source.zip" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" -H "x-b2-revision-ticket: $source_ticket" \
+            "$WORKER_ORIGIN/internal/b2-revision-runner/android-build-source-bundle")"
+          unset token source_ticket
+          [[ "$status" == "200" ]] || { echo "::error::Android B2 source download failed (HTTP $status)."; exit 1; }
+          token="$(get_oidc)"
+          body="$(JOB_ID="$JOB_ID" REVISION_ID="$REVISION_ID" python3 -c \
+            'import json,os; print(json.dumps({"job_id":os.environ["JOB_ID"],"revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')"
+          status="$(curl --silent --show-error --max-time 600 --dump-header "$work/capsule.headers" \
+            --output "$work/android-dependency-capsule.zip" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-capsule-download")"
+          unset token body
+          [[ "$status" == "200" ]] || { echo "::error::Verified B2 dependency capsule download failed (HTTP $status)."; exit 1; }
+          python3 - "$work/admission.json" "$work/source.headers" "$work/capsule.headers" "$work/source.zip" "$work/android-dependency-capsule.zip" <<'PY'
+          import hashlib,json,pathlib,re,sys
+          admission=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          def headers(path):
+              out={}
+              for line in pathlib.Path(path).read_text(encoding="latin1").splitlines():
+                  if ":" in line:
+                      k,v=line.split(":",1); out[k.strip().lower()]=v.strip()
+              return out
+          source=headers(sys.argv[2]); capsule=headers(sys.argv[3])
+          for key,expected in (("x-source-sha256",admission["source_sha256"]),
+                               ("x-manifest-sha256",admission["manifest_sha256"])):
+              if source.get(key)!=expected: raise SystemExit("B2 source response header mismatch: "+key)
+          for key,expected in (("x-capsule-sha256",admission["capsule_sha256"]),
+                               ("x-source-sha256",admission["source_sha256"]),
+                               ("x-manifest-sha256",admission["manifest_sha256"])):
+              if capsule.get(key)!=expected: raise SystemExit("B2 capsule response header mismatch: "+key)
+          for path,expected in ((sys.argv[4],admission["source_sha256"]),
+                                (sys.argv[5],admission["capsule_sha256"])):
+              h=hashlib.sha256()
+              with open(path,"rb") as f:
+                  for block in iter(lambda:f.read(1024*1024),b""): h.update(block)
+              if h.hexdigest()!=expected: raise SystemExit("Downloaded immutable B2 object SHA-256 mismatch.")
+          if pathlib.Path(sys.argv[5]).stat().st_size!=int(admission["capsule_bytes"]):
+              raise SystemExit("Downloaded dependency capsule byte length mismatch.")
+          print("ANDROID_B2_SOURCE_AND_CAPSULE_DIGESTS=PASS")
+          PY
+
+      - name: Verify source and capsule, then prepare offline build inputs
+        if: steps.admit.outputs.admitted == 'true'
+        shell: bash
+        env:
+          REVISION_ID: ${{ steps.resolve.outputs.revision_id }}
+        run: |
+          set -euo pipefail
+          work="$DEVSTUDIO_ANDROID_WORK"
+          python3 - "$work/source.headers" "$work/manifest.json" "$work/admission.json" <<'PY'
+          import base64,json,pathlib,sys
+          headers={}
+          for line in pathlib.Path(sys.argv[1]).read_text(encoding="latin1").splitlines():
+              if ":" in line:
+                  k,v=line.split(":",1); headers[k.strip().lower()]=v.strip()
+          raw=headers.get("x-palapa-manifest","")
+          if not raw: raise SystemExit("B2 source manifest header missing.")
+          data=base64.urlsafe_b64decode(raw+"="*((4-len(raw)%4)%4))
+          pathlib.Path(sys.argv[2]).write_bytes(data)
+          admission=json.loads(pathlib.Path(sys.argv[3]).read_text(encoding="utf-8"))
+          if headers.get("x-source-sha256")!=admission["source_sha256"] or headers.get("x-manifest-sha256")!=admission["manifest_sha256"]:
+              raise SystemExit("B2 source manifest identity mismatch.")
+          PY
+          python3 devstudio/scripts/verify_android_dependency_capsule.py \
+            --capsule "$work/android-dependency-capsule.zip" \
+            --source-sha256 "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_sha256"])' "$work/admission.json")" \
+            > "$work/capsule-verification.json"
+          python3 - "$work/capsule-verification.json" "$REVISION_ID" "$work/capsule-manifest.json" "$work/android-dependency-capsule.zip" <<'PY'
+          import json,pathlib,sys,zipfile
+          report=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if report.get("ok") is not True or report.get("revision_id")!=sys.argv[2]:
+              raise SystemExit("Android dependency capsule verifier rejected revision binding.")
+          with zipfile.ZipFile(sys.argv[4]) as z:
+              manifest=json.loads(z.read("capsule-manifest.json"))
+          if manifest.get("revision_id")!=sys.argv[2] or manifest.get("target")!="android-group":
+              raise SystemExit("Capsule manifest target/revision mismatch.")
+          pathlib.Path(sys.argv[3]).write_text(json.dumps(manifest,sort_keys=True),encoding="utf-8")
+          PY
+          gradle_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["gradle_distribution"]["sha256"])' "$work/capsule-manifest.json")"
+          source_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_sha256"])' "$work/admission.json")"
+          manifest_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest_sha256"])' "$work/admission.json")"
+          python3 devstudio/scripts/verify_source_bundle.py \
+            --archive "$work/source.zip" --manifest "$work/manifest.json" \
+            --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" \
+            --workspace "$work/source" --report "$work/source-verification.json" \
+            --gradle-distribution-sha256 "$gradle_sha"
+          unzip -q "$work/android-dependency-capsule.zip" -d "$work/capsule"
+          build_source="$work/source/ANDROID/04_PRODUCTION_WORK"
+          [[ -d "$build_source" ]] || { echo "::error::Verified Android Group source directory missing."; exit 1; }
+          cp -a "$build_source" "$work/build"
+          cp "$work/capsule/source/gradle.lockfile" "$work/build/gradle.lockfile"
+          install -d "$work/build/gradle"
+          cp "$work/capsule/source/gradle/verification-metadata.xml" "$work/build/gradle/verification-metadata.xml"
+          gradle_path="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["gradle_distribution"]["path"])' "$work/capsule-manifest.json")"
+          install -d "$work/gradle-dist" "$work/gradle-home" "$work/output"
+          unzip -q "$work/capsule/$gradle_path" -d "$work/gradle-dist"
+          cp -a "$work/capsule/gradle-home/." "$work/gradle-home/"
+          cat > "$work/build/.devstudio-offline-locking.init.gradle" <<'GRADLE'
+          gradle.projectsLoaded {
+              rootProject.allprojects {
+                  dependencyLocking {
+                      lockAllConfigurations()
+                  }
+              }
+          }
+          GRADLE
+          sudo chown -R 1000:1000 "$work/build" "$work/gradle-home" "$work/output"
+          chmod -R u+rwX "$work/build" "$work/gradle-home" "$work/output"
+          echo "ANDROID_SOURCE_AND_CAPSULE_VERIFICATION=PASS"
+
+      - name: Build only Group release APK inside pinned offline sandbox
+        id: build
+        if: steps.admit.outputs.admitted == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$DEVSTUDIO_ANDROID_WORK"
+          docker pull --platform linux/amd64 "$ANDROID_SANDBOX_IMAGE"
+          docker run --rm --platform linux/amd64 \
+            --network=none --read-only --cap-drop=ALL \
+            --security-opt no-new-privileges:true --user=1000:1000 \
+            --memory=5g --cpus=4 --pids-limit=256 \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m,uid=1000,gid=1000 \
+            --mount "type=bind,src=$work/build,dst=/workspace" \
+            --mount "type=bind,src=$work/gradle-home,dst=/gradle-home" \
+            --mount "type=bind,src=$work/gradle-dist,dst=/gradle-dist,readonly" \
+            --mount "type=bind,src=$work/output,dst=/output" \
+            --env ANDROID_HOME=/opt/android-sdk-linux \
+            --env GRADLE_USER_HOME=/gradle-home \
+            --env HOME=/tmp/home --workdir /workspace \
+            --entrypoint /bin/bash "$ANDROID_SANDBOX_IMAGE" -euo pipefail -c "$(cat <<'ANDROID_BUILD_SCRIPT'
+              mkdir -p "$HOME"
+              gradle_bin="$(find /gradle-dist -type f -path "*/bin/gradle" -print -quit)"
+              [[ -x "$gradle_bin" ]] || { echo "Pinned Gradle distribution executable missing."; exit 1; }
+              task_list="$("$gradle_bin" --offline --no-daemon --no-build-cache --dependency-verification=strict \
+                --init-script /workspace/.devstudio-offline-locking.init.gradle \
+                --max-workers=2 --console=plain :app:tasks --all)"
+              variants="$(printf '%s\n' "$task_list" | grep -E '^assemble[A-Za-z0-9]*Release -' | sed 's/ -.*//' || true)"
+              if printf '%s\n' "$variants" | grep -qx "assembleGroupRelease"; then
+                build_tasks=":app:lintGroupRelease :app:testGroupReleaseUnitTest :app:assembleGroupRelease"
+              elif [[ "$variants" == "assembleRelease" ]]; then
+                build_tasks=":app:lintRelease :app:testReleaseUnitTest :app:assembleRelease"
+              else
+                echo "No unambiguous Group-only release variant is available; refusing to build alternate flavors."
+                printf '%s\n' "$variants"
+                exit 1
+              fi
+              # Word splitting is intentional: build_tasks contains only the three fixed task names above.
+              # shellcheck disable=SC2086
+              "$gradle_bin" --offline --no-daemon --no-build-cache --dependency-verification=strict \
+                --init-script /workspace/.devstudio-offline-locking.init.gradle \
+                --max-workers=2 --console=plain $build_tasks
+              mapfile -t apks < <(find app/build/outputs/apk -type f -name "*.apk" ! -path "*/androidTest/*" -print)
+              [[ "${#apks[@]}" -eq 1 ]] || { echo "Expected exactly one Group release APK."; exit 1; }
+              if find app/build/outputs/apk -type f -name "*.apk" \( -path "*/debug/*" -o -path "*/staging/*" \) -print -quit | grep -q .; then
+                echo "Unexpected debug or staging APK output."; exit 1
+              fi
+              "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "${apks[0]}" | grep -Eq "^package: name=.com\\.palapa\\.toserba\\.group.[[:space:]]"
+              zipinfo -t "${apks[0]}"
+              if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "${apks[0]}" >/tmp/apk-signature-check.txt 2>&1; then
+                echo "Signed APK output is prohibited in Android staging."; exit 1
+              fi
+              cp "${apks[0]}" /output/release.apk
+              sha256sum /output/release.apk > /output/release.apk.sha256
+              stat -c '%s' /output/release.apk > /output/release.apk.bytes
+              echo "ANDROID_GROUP_RELEASE_APK_BUILD=PASS"
+          ANDROID_BUILD_SCRIPT
+          )"
+          test -s "$work/output/release.apk"
+          sha="$(sha256sum "$work/output/release.apk" | cut -d' ' -f1)"
+          bytes="$(stat -c '%s' "$work/output/release.apk")"
+          echo "apk_sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "apk_bytes=$bytes" >> "$GITHUB_OUTPUT"
+          echo "ANDROID_GROUP_RELEASE_APK_SHA256=$sha"
+          echo "ANDROID_GROUP_RELEASE_APK_BYTES=$bytes"
+
+      - name: Issue one-time Android artifact-upload ticket
+        id: artifact_ticket
+        if: steps.build.outputs.apk_sha256 != ''
+        shell: bash
+        env:
+          JOB_ID: ${{ steps.resolve.outputs.job_id }}
+          REVISION_ID: ${{ steps.resolve.outputs.revision_id }}
+        run: |
+          set -euo pipefail
+          work="$DEVSTUDIO_ANDROID_WORK"
+          get_oidc() {
+            local response token
+            response="$(curl --fail --silent --show-error --max-time 20 \
+              -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
+            token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+            unset response
+            echo "::add-mask::$token"
+            printf '%s' "$token"
+          }
+          body="$(JOB_ID="$JOB_ID" REVISION_ID="$REVISION_ID" python3 -c \
+            'import json,os; print(json.dumps({"job_id":os.environ["JOB_ID"],"revision_id":os.environ["REVISION_ID"],"ticket_kind":"artifact-upload"},separators=(",",":")))')"
+          token="$(get_oidc)"
+          status="$(curl --silent --show-error --max-time 45 --output "$work/artifact-ticket.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-result-tickets")"
+          unset token body
+          [[ "$status" == "201" ]] || { echo "::error::Android artifact ticket rejected (HTTP $status)."; exit 1; }
+          python3 - "$work/artifact-ticket.json" <<'PY'
+          import json,pathlib,sys,re,os
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          token=value.get("ticket","")
+          if value.get("ticket_kind")!="artifact-upload" or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):
+              raise SystemExit("Android artifact-upload ticket invalid.")
+          path=pathlib.Path(os.environ["DEVSTUDIO_ANDROID_WORK"])/"artifact-ticket"
+          path.write_text(token,encoding="ascii"); path.chmod(0o600)
+          print("ANDROID_ARTIFACT_UPLOAD_TICKET=ISSUED")
+          PY
+
+      - name: Upload APK through B2 multipart and verify immutable read-back
+        id: upload
+        if: steps.artifact_ticket.outcome == 'success'
+        shell: bash
+        env:
+          JOB_ID: ${{ steps.resolve.outputs.job_id }}
+          REVISION_ID: ${{ steps.resolve.outputs.revision_id }}
+          APK_SHA256: ${{ steps.build.outputs.apk_sha256 }}
+          APK_BYTES: ${{ steps.build.outputs.apk_bytes }}
+        run: |
+          set -euo pipefail
+          work="$DEVSTUDIO_ANDROID_WORK"
+          apk="$work/output/release.apk"
+          part_size=$((64*1024*1024))
+          part_count=$(( (APK_BYTES+part_size-1)/part_size ))
+          get_oidc() {
+            local response token
+            response="$(curl --fail --silent --show-error --max-time 20 \
+              -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
+            token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+            unset response
+            echo "::add-mask::$token"
+            printf '%s' "$token"
+          }
+          ticket="$(cat "$work/artifact-ticket")"
+          body="$(JOB_ID="$JOB_ID" REVISION_ID="$REVISION_ID" SHA="$APK_SHA256" SIZE="$APK_BYTES" COUNT="$part_count" python3 -c \
+            'import json,os; print(json.dumps({"job_id":os.environ["JOB_ID"],"revision_id":os.environ["REVISION_ID"],"content_type":"application/vnd.android.package-archive","file_name":"release.apk","expected_sha256":os.environ["SHA"],"expected_bytes":int(os.environ["SIZE"]),"part_count":int(os.environ["COUNT"])},separators=(",",":")))')"
+          token="$(get_oidc)"
+          status="$(curl --silent --show-error --max-time 45 --output "$work/artifact-session.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" -H "x-b2-build-ticket: $ticket" \
+            -H "Content-Type: application/json" --data "$body" \
+            "$WORKER_ORIGIN/internal/b2-revision-runner/android-artifact-sessions")"
+          unset token ticket body
+          [[ "$status" == "201" ]] || { echo "::error::Android artifact B2 session rejected (HTTP $status)."; exit 1; }
+          upload_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["upload_id"])' "$work/artifact-session.json")"
+          for ((part=1; part<=part_count; part++)); do
+            offset=$(( (part-1)*part_size ))
+            remaining=$(( APK_BYTES-offset ))
+            chunk_size=$(( remaining<part_size ? remaining : part_size ))
+            part_file="$work/apk-part-$part.bin"
+            dd if="$apk" of="$part_file" bs=1M skip=$((offset/1048576)) count=$(((chunk_size+1048575)/1048576)) status=none
+            if [[ "$(stat -c '%s' "$part_file")" -gt "$chunk_size" ]]; then truncate -s "$chunk_size" "$part_file"; fi
+            part_sha1="$(sha1sum "$part_file" | cut -d' ' -f1)"
+            token="$(get_oidc)"
+            status="$(curl --silent --show-error --max-time 180 --output "$work/apk-part-response.json" --write-out '%{http_code}' \
+              -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
+              -H "x-b2-upload-id: $upload_id" -H "x-b2-part-number: $part" \
+              -H "x-b2-part-sha1: $part_sha1" --data-binary "@$part_file" \
+              "$WORKER_ORIGIN/internal/b2-revision-runner/android-artifact-parts")"
+            unset token
+            rm -f "$part_file"
+            if [[ "$status" != "201" && "$status" != "200" ]]; then
+              echo "::error::Android APK part $part rejected (HTTP $status)."
+              python3 - "$work/apk-part-response.json" <<'PY'
+          import json,pathlib,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              print("Worker diagnostic:",str(value.get("diagnostic_code") or value.get("error") or "unavailable")[:120])
+          except Exception: print("Worker diagnostic: non_json_response")
+          PY
+              exit 1
+            fi
+            python3 - "$work/apk-part-response.json" "$part" "$part_sha1" <<'PY'
+          import json,pathlib,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("status")!="verified" or int(value.get("part_number",0))!=int(sys.argv[2]) or value.get("sha1")!=sys.argv[3]:
+              raise SystemExit("Android APK part receipt mismatch.")
+          PY
+          done
+          body="$(UPLOAD_ID="$upload_id" python3 -c 'import json,os; print(json.dumps({"upload_id":os.environ["UPLOAD_ID"]},separators=(",",":")))')"
+          token="$(get_oidc)"
+          status="$(curl --silent --show-error --max-time 600 --output "$work/artifact-finalize.json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-artifact-finalize")"
+          unset token body
+          if [[ "$status" != "201" && "$status" != "200" ]]; then
+            echo "::error::Android APK B2 finalization/read-back failed (HTTP $status)."
+            python3 - "$work/artifact-finalize.json" <<'PY'
+          import json,pathlib,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              print("Worker diagnostic:",str(value.get("diagnostic_code") or value.get("error") or "unavailable")[:120])
+          except Exception: print("Worker diagnostic: non_json_response")
+          PY
+            exit 1
+          fi
+          python3 - "$work/artifact-finalize.json" "$APK_SHA256" "$APK_BYTES" "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json,pathlib,sys
+          value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if value.get("status")!="verified" or value.get("readback_verified") is not True:
+              raise SystemExit("Android APK did not receive independent B2 read-back verification.")
+          if value.get("sha256")!=sys.argv[2] or int(value.get("byte_length",0))!=int(sys.argv[3]):
+              raise SystemExit("Android APK receipt digest or byte length mismatch.")
+          lines=["## Android Group Staging APK admitted to private B2","",
+                 "Job: "+str(value["job_id"]),
+                 "Revision: "+str(value["revision_id"]),
+                 "B2 object: "+str(value["object_key"]),
+                 "APK SHA-256: "+str(value["sha256"]),
+                 "APK bytes: "+str(value["byte_length"]),
+                 "APK signing: **UNSIGNED** — production signing keys were not used; a separate approved signing step is required before installation.",
+                 "Independent B2 read-back: **PASS**",
+                 "Build Center job status: **succeeded**",
+                 "Production release/deployment: **not performed**"]
+          with pathlib.Path(sys.argv[4]).open("a",encoding="utf-8") as f: f.write("\\n".join(lines)+"\\n")
+          print("ANDROID_GROUP_STAGING_B2_ARTIFACT_READBACK=PASS")
+          PY
+          echo "finalized=true" >> "$GITHUB_OUTPUT"
+
+      - name: Report Android staging failure using the separate one-time ticket
+        if: (failure() || cancelled()) && steps.admit.outputs.admitted == 'true' && steps.upload.outputs.finalized != 'true'
+        shell: bash
+        env:
+          JOB_ID: ${{ steps.resolve.outputs.job_id }}
+        run: |
+          set -euo pipefail
+          work="$DEVSTUDIO_ANDROID_WORK"
+          [[ -s "$work/failure-ticket" ]] || exit 0
+          ticket="$(cat "$work/failure-ticket")"
+          token_response="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
+          token="$(printf '%s' "$token_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          unset token_response
+          echo "::add-mask::$ticket"
+          echo "::add-mask::$token"
+          body='{"reason_code":"android_staging_workflow_failed"}'
+          curl --fail --silent --show-error --max-time 45 \
+            -H "Authorization: Bearer $token" -H "x-b2-build-ticket: $ticket" \
+            -H "Content-Type: application/json" --data "$body" \
+            "$WORKER_ORIGIN/internal/b2-revision-runner/android-job-failure"
+          unset token ticket body
+          echo "ANDROID_STAGING_FAILURE_RECORDED=PASS"
+
+      - name: Delete ephemeral Android source, capsule, caches, APK and tickets
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set +e
+          work="$RUNNER_TEMP/devstudio-b2-android-$GITHUB_RUN_ID"
+          if [[ -d "$work" ]]; then sudo rm -rf "$work"; fi

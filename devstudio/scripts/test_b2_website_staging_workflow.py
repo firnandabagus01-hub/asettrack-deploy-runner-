@@ -108,7 +108,7 @@ receipt_trigger=receipt.split("permissions:",1)[0]
 receipt_push=receipt_trigger.split("push:",1)[1].split("workflow_dispatch:",1)[0]
 if "branches: [main]" not in receipt_push or ".github/workflows/devstudio-b2-artifact-receipt-check.yml" not in receipt_push:
     raise SystemExit("FAIL: receipt-check push trigger must be scoped to its workflow file on main")
-if "/internal/b2-revision-runner/artifact-receipt" not in receipt or "id-token: write" not in receipt:
+if 'receipt_path="artifact-receipt"' not in receipt or '$WORKER_ORIGIN/internal/b2-revision-runner/$receipt_path' not in receipt or "id-token: write" not in receipt:
     raise SystemExit("FAIL: artifact receipt check must use the OIDC-protected Worker endpoint")
 if re.search(r"(?i)secrets\.",receipt):
     raise SystemExit("FAIL: artifact receipt check must not receive secrets")
@@ -116,10 +116,26 @@ worker=Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(enco
 index_worker=Path("devstudio/worker/src/index.js").read_text(encoding="utf-8")
 if 'url.pathname === "/internal/b2-revision-runner/artifact-receipt"' not in index_worker:
     raise SystemExit("FAIL: artifact receipt endpoint must be routed through the Worker entrypoint")
+if 'url.pathname === "/internal/b2-revision-runner/android-artifact-receipt"' not in index_worker:
+    raise SystemExit("FAIL: Android artifact receipt endpoint must be routed through the Worker entrypoint")
+if 'url.pathname === "/internal/b2-revision-runner/android-artifact-parts"' not in index_worker or 'url.pathname === "/internal/b2-revision-runner/android-artifact-finalize"' not in index_worker:
+    raise SystemExit("FAIL: Android multipart endpoints must be routed through the Worker entrypoint")
+if "android-artifact-receipt" not in receipt or "android-group" not in receipt:
+    raise SystemExit("FAIL: receipt workflow must support Android Build Center receipt verification")
 if "devstudio-b2-artifact-receipt-check.yml" not in worker or "build.artifact.readback_verified" not in worker:
     raise SystemExit("FAIL: Worker receipt endpoint must bind the exact OIDC workflow and immutable read-back audit")
 if "Number(inserted?.meta?.changes)!==1" in worker:
     raise SystemExit("FAIL: artifact receipt persistence must use durable D1 read-back")
+android_source_workflow=Path(".github/workflows/devstudio-b2-source-verification.yml").read_text(encoding="utf-8")
+for route in ("android-capsule-sessions","android-capsule-parts","android-capsule-finalize"):
+    if route not in android_source_workflow or route not in worker or route not in index_worker:
+        raise SystemExit("FAIL: revision-bound Android dependency capsule B2 lifecycle is incomplete: "+route)
+if "ANDROID_DEPENDENCY_CAPSULE_B2_READBACK=PASS" not in android_source_workflow:
+    raise SystemExit("FAIL: Android capsule workflow must require independent B2 read-back before acceptance")
+if "INNER JOIN android_dependency_capsules c" not in worker or "c.status='verified'" not in worker:
+    raise SystemExit("FAIL: Android build admission must require the exact read-back-verified dependency capsule")
+if "android-capsule-download" not in worker or "android-capsule-download" not in index_worker:
+    raise SystemExit("FAIL: Android staging must retrieve the immutable verified capsule from B2")
 
 print("PASS: B2 Website staging supports manual dispatch, five-minute polling, and exact main-workflow push polling")
 print("PASS: only the seven public Firebase web configuration values enter the offline build sandbox")
@@ -129,3 +145,77 @@ print("PASS: source is read from B2 and verified before isolated offline executi
 print("PASS: no runner credentials or network are exposed to project code")
 print("PASS: artifacts require B2 upload and Worker-side SHA-256 read-back")
 print("DEVSTUDIO_B2_WEBSITE_STAGING_WORKFLOW_ACCEPTANCE=PASS")
+
+android_workflow=Path(".github/workflows/devstudio-b2-android-staging.yml").read_text(encoding="utf-8")
+android_trigger=android_workflow.split("permissions:",1)[0]
+if "workflow_dispatch:" not in android_trigger or "schedule:" not in android_trigger:
+    raise SystemExit("FAIL: Android staging must support manual and scheduled queue polling")
+for forbidden in ("pull_request:","workflow_run:","release:"):
+    if forbidden in android_trigger:
+        raise SystemExit("FAIL: Android staging has an unsafe automatic trigger: "+forbidden)
+android_required={
+    "Android queue endpoint":"/internal/b2-revision-runner/android-next-job",
+    "Android build admission ticket":"/internal/b2-revision-runner/android-build-tickets",
+    "Android immutable B2 source":"/internal/b2-revision-runner/android-build-source-bundle",
+    "verified B2 dependency capsule":"/internal/b2-revision-runner/android-capsule-download",
+    "offline capsule verifier":"verify_android_dependency_capsule.py",
+    "offline source verifier":"verify_source_bundle.py",
+    "offline Gradle execution":"--offline --no-daemon --no-build-cache --dependency-verification=strict",
+    "Group release assembly":":app:assembleRelease",
+    "explicit Group flavor":":app:assembleGroupRelease",
+    "no alternate release flavors":"No unambiguous Group-only release variant is available",
+    "release lint":":app:lintRelease",
+    "release unit tests":":app:testReleaseUnitTest",
+    "pinned Android image":"ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",
+    "no container network":"--network=none",
+    "read-only container root":"--read-only",
+    "dropped container capabilities":"--cap-drop=ALL",
+    "no privilege escalation":"--security-opt no-new-privileges:true",
+    "unprivileged container UID":"--user=1000:1000",
+    "Android artifact ticket":"/internal/b2-revision-runner/android-result-tickets",
+    "Android multipart session":"/internal/b2-revision-runner/android-artifact-sessions",
+    "Android multipart parts":"/internal/b2-revision-runner/android-artifact-parts",
+    "Android independent B2 finalization":"/internal/b2-revision-runner/android-artifact-finalize",
+    "separate failure ticket callback":"/internal/b2-revision-runner/android-job-failure",
+    "ephemeral cleanup":'if: ${{ always() }}',
+}
+for label,needle in android_required.items():
+    if needle not in android_workflow:
+        raise SystemExit("FAIL: Android staging "+label+" missing")
+if "id-token: write" not in android_workflow or "environment: staging" not in android_workflow:
+    raise SystemExit("FAIL: Android staging OIDC/environment boundary missing")
+if re.search(r"(?i)secrets\.",android_workflow):
+    raise SystemExit("FAIL: Android staging must not receive repository secrets or signing material")
+for label,pattern in {
+    "GitHub Actions cache":r"actions/cache",
+    "GitHub artifact handoff":r"actions/upload-artifact|actions/download-artifact",
+    "host Gradle execution":r"(^|[ \t])\./gradlew",
+    "host-network container":r"--network=(?:bridge|host)",
+    "production release publication":r"publishRelease|playstore|firebase deploy|wrangler deploy",
+}.items():
+    if re.search(pattern,android_workflow,re.IGNORECASE):
+        raise SystemExit("FAIL: Android staging forbidden behavior: "+label)
+android_order=[
+    "/internal/b2-revision-runner/android-next-job",
+    "/internal/b2-revision-runner/android-build-tickets",
+    "/internal/b2-revision-runner/android-build-source-bundle",
+    "/internal/b2-revision-runner/android-capsule-download",
+    ":app:assembleRelease",
+    "/internal/b2-revision-runner/android-result-tickets",
+    "/internal/b2-revision-runner/android-artifact-sessions",
+    "/internal/b2-revision-runner/android-artifact-parts",
+    "/internal/b2-revision-runner/android-artifact-finalize",
+]
+if [android_workflow.index(item) for item in android_order] != sorted(android_workflow.index(item) for item in android_order):
+    raise SystemExit("FAIL: Android staging phases are not ordered source -> capsule -> offline build -> B2 APK receipt")
+android_source_workflow=Path(".github/workflows/devstudio-b2-source-verification.yml").read_text(encoding="utf-8")
+if android_source_workflow.index("Submit the offline verification report") > android_source_workflow.index("Admit verified Android dependency capsule"):
+    raise SystemExit("FAIL: Android dependency capsule must be admitted only after immutable source attestation")
+image_workflow=Path(".github/workflows/devstudio-android-sandbox-image-validation.yml").read_text(encoding="utf-8")
+image_ref="ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea"
+for item in (image_ref,"--network=none","--read-only","--cap-drop=ALL","--security-opt no-new-privileges:true","--user=1000:1000","ANDROID_HOME/platforms/android-36","build-tools/36.0.0"):
+    if item not in image_workflow:
+        raise SystemExit("FAIL: Android sandbox image synthetic validation missing "+item)
+if "actions/checkout" in image_workflow or re.search(r"(?i)secrets\.",image_workflow):
+    raise SystemExit("FAIL: Android image validation must remain source-free and secret-free")
+print("PASS: Android staging is OIDC-bound, B2-source/capsule-bound, offline, digest-pinned, and isolated from production")

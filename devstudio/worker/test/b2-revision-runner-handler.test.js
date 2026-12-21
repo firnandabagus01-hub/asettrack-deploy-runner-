@@ -1296,3 +1296,465 @@ test("read-only Android preflight bundle consumes its isolated ticket and return
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()),archiveBytes);
   assert.ok(consumedAt);
 });
+
+
+test("Android result ticket is isolated to Android OIDC and exact verified staging job", async () => {
+  let expectedOidc;
+  let insertedSql = "";
+  let insertedArgs = [];
+  const db = dbWith({
+    first: async (sql,args) => {
+      if (sql.includes("FROM jobs j")) {
+        assert.match(sql,/j\.target='android-group'/);
+        assert.match(sql,/p\.slug='asettrack-android'/);
+        assert.match(sql,/revision_verifications/);
+        assert.deepEqual(args,["android-job-12345678","b2-android-revision",claims.runId]);
+        return {
+          job_id:args[0],project_id:"project-asettrack-android",
+          revision_id:args[1],target:"android-group",status:"running",
+          runner_run_id:claims.runId,source_sha256:"a".repeat(64),
+          manifest_sha256:"b".repeat(64)
+        };
+      }
+      if (sql.includes("SELECT ticket_id FROM b2_revision_build_tickets"))
+        return {ticket_id:args[0]};
+      return null;
+    }
+  });
+  const originalPrepare=db.prepare.bind(db);
+  db.prepare=sql=>{
+    const statement=originalPrepare(sql);
+    const originalBind=statement.bind;
+    statement.bind=(...args)=>{
+      if(sql.includes("INSERT INTO b2_revision_build_tickets")){
+        insertedSql=sql;
+        insertedArgs=args;
+      }
+      return originalBind(...args);
+    };
+    return statement;
+  };
+  const verifier=async({token,expected})=>{
+    expectedOidc=expected;
+    return {ok:token===OIDC_TOKEN,value:{
+      ...claims,
+      workflowRef:"firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-android-staging.yml@refs/heads/main"
+    }};
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-result-tickets",{
+      body:{job_id:"android-job-12345678",revision_id:"b2-android-revision",ticket_kind:"artifact-upload"}
+    }),
+    env:{...env,DB:db},verifyOidc:verifier
+  });
+  assert.equal(response.status,201);
+  const payload=await response.json();
+  assert.equal(payload.target,"android-group");
+  assert.equal(payload.ticket_kind,"artifact-upload");
+  assert.match(payload.ticket,/^[A-Za-z0-9_-]{43}$/);
+  assert.equal(expectedOidc.workflowRef,
+    "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-android-staging.yml@refs/heads/main");
+  assert.deepEqual(expectedOidc.eventNames,["workflow_dispatch","push"]);
+  assert.match(insertedSql,/INSERT INTO b2_revision_build_tickets/);
+  assert.equal(insertedArgs[6],"android-group");
+  assert.equal(insertedArgs[9],claims.repositoryId);
+  assert.equal(insertedArgs[10],claims.ownerId);
+  assert.equal(insertedArgs[12],"refs/heads/main");
+  assert.equal(insertedArgs[13],claims.runId);
+  assert.equal(insertedArgs[14],Number(claims.runAttempt));
+});
+
+test("Android multipart session binds the consumed ticket to the exact staging run", async () => {
+  const ticket="t".repeat(43);
+  const uploadId="upload-android-123";
+  let startedArgs;
+  let batchSql=[];
+  const db=dbWith({
+    first:async(sql,args)=>{
+      if(sql.includes("FROM b2_revision_build_tickets t INNER JOIN jobs j")) {
+        assert.match(sql,/t\.ticket_kind='artifact-upload'/);
+        return {
+          ticket_id:"ticket-android-123",project_id:"project-asettrack-android",
+          revision_id:"b2-android-revision",job_id:"android-job-12345678",
+          target:"android-group",source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
+          repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+          workflow_ref:claims.ref,environment:"staging",run_id:claims.runId,run_attempt:1,
+          job_status:"running",runner_run_id:claims.runId,
+          revision_source_sha256:"a".repeat(64),revision_manifest_sha256:"b".repeat(64),
+          verified_source_sha256:"a".repeat(64),verified_manifest_sha256:"b".repeat(64)
+        };
+      }
+      if(sql.includes("SELECT upload_id FROM android_b2_artifact_uploads"))
+        return {upload_id:args[0]};
+      return null;
+    },
+    batch:async statements=>{
+      batchSql=statements.map(s=>s.sql);
+      return statements.map(()=>({success:true,meta:{changes:1}}));
+    }
+  });
+  const req=new Request("https://devstudio.invalid/internal/b2-revision-runner/android-artifact-sessions",{
+    method:"POST",
+    headers:{authorization:"Bearer "+OIDC_TOKEN,"content-type":"application/json",
+      "cf-connecting-ip":"192.0.2.10","x-b2-build-ticket":ticket},
+    body:JSON.stringify({
+      job_id:"android-job-12345678",revision_id:"b2-android-revision",
+      content_type:"application/vnd.android.package-archive",file_name:"release.apk",
+      expected_sha256:"c".repeat(64),expected_bytes:1024*1024,part_count:1
+    })
+  });
+  const response=await handleB2RevisionRunnerRequest({
+    request:req,env:{...env,DB:db},verifyOidc,
+    artifactVaultFactory:async()=>({
+      startLargeFile:async args=>{
+        startedArgs=args;
+        return {fileId:"4_z-android-large-file",objectName:args.objectName};
+      }
+    })
+  });
+  const payload=await response.json();
+  assert.equal(response.status,201,`Android multipart session rejected: ${JSON.stringify(payload)}`);
+  assert.equal(payload.status,"uploading");
+  assert.equal(payload.part_count,1);
+  assert.equal(startedArgs.contentType,"application/vnd.android.package-archive");
+  assert.equal(startedArgs.expectedBytes,1024*1024);
+  assert.match(startedArgs.objectName,/\.apk$/);
+  assert.equal(batchSql.length,2);
+  assert.match(batchSql[0],/UPDATE b2_revision_build_tickets SET consumed_at/);
+  assert.match(batchSql[1],/INSERT INTO android_b2_artifact_uploads/);
+});
+
+test("Android result ticket rejects non-artifact ticket kinds", async () => {
+  let verifierCalled=false;
+  const verifier=async()=>{verifierCalled=true;return {ok:true,value:claims};};
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-result-tickets",{
+      body:{job_id:"android-job-12345678",revision_id:"b2-android-revision",ticket_kind:"job-failure"}
+    }),
+    env:{...env,DB:dbWith()},verifyOidc:verifier
+  });
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"invalid_android_result_ticket_request");
+  assert.equal(verifierCalled,true);
+});
+
+test("Android multipart part endpoint reserves a unique part before B2 upload and persists its receipt", async () => {
+  const bytes=new Uint8Array([7,8,9,10]);
+  const digest=await crypto.subtle.digest("SHA-1",bytes);
+  const sha1=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+  const uploadId="11111111-1111-4111-8111-111111111111";
+  let persistedReservationId;
+  const seen=[];
+  const db=dbWith({
+    first:async(sql,args)=>{
+      seen.push({kind:"first",sql,args});
+      if(sql.includes("SELECT p.part_number,content_length,sha1")) return null;
+      if(sql.includes("SELECT reservation_id,expected_bytes")) return {
+        reservation_id:persistedReservationId,expected_bytes:bytes.byteLength,expected_sha1:sha1,status:"uploading"
+      };
+      if(sql.includes("SELECT p.part_number,p.content_length,p.sha1")) return {
+        part_number:1,content_length:bytes.byteLength,sha1
+      };
+      if(sql.includes("SELECT u.upload_id,u.job_id")) return {
+        upload_id:uploadId,job_id:"android-job-12345678",project_id:"project-asettrack-android",
+        revision_id:"b2-android-revision",b2_file_id:"4_z-android-large-file",expected_bytes:4,
+        part_count:1,run_id:claims.runId,run_attempt:1,status:"uploading",
+        job_status:"running",runner_run_id:claims.runId,
+        repository_id:claims.repositoryId,owner_id:claims.ownerId,
+        workflow_sha:claims.workflowSha,workflow_ref:claims.ref,environment:claims.environment
+      };
+      return null;
+    }
+  });
+  const originalPrepare=db.prepare.bind(db);
+  db.prepare=sql=>{
+    const st=originalPrepare(sql),bind=st.bind;
+    st.bind=(...args)=>{seen.push({kind:"bind",sql,args});if(sql.includes("INSERT INTO android_b2_artifact_part_reservations"))persistedReservationId=args[2];return bind(...args);};
+    return st;
+  };
+  const req=new Request("https://devstudio.invalid/internal/b2-revision-runner/android-artifact-parts",{
+    method:"POST",headers:{
+      authorization:"Bearer "+OIDC_TOKEN,"content-type":"application/octet-stream",
+      "content-length":String(bytes.byteLength),"cf-connecting-ip":"192.0.2.10",
+      "x-b2-upload-id":uploadId,"x-b2-part-number":"1","x-b2-part-sha1":sha1
+    },body:bytes
+  });
+  let b2Args;
+  const response=await handleB2RevisionRunnerRequest({
+    request:req,env:{...env,DB:db},verifyOidc,
+    artifactVaultFactory:async()=>({uploadLargeFilePart:async args=>{
+      b2Args={...args,bytes:undefined};
+      return {fileId:"4_z-android-large-file",partNumber:1,contentLength:4,contentSha1:sha1};
+    }})
+  });
+  const payload=await response.json();
+  assert.equal(response.status,201,JSON.stringify(payload));
+  assert.equal(payload.status,"verified");
+  assert.equal(payload.sha1,sha1);
+  assert.equal(b2Args.fileId,"4_z-android-large-file");
+  assert.equal(b2Args.partNumber,1);
+  assert.ok(seen.find(x=>x.sql?.includes("INSERT INTO android_b2_artifact_part_reservations")));
+  assert.ok(seen.find(x=>x.sql?.includes("INSERT INTO android_b2_artifact_upload_parts")));
+  assert.ok(seen.find(x=>x.sql?.includes("SET status='verified',completed_at")));
+});
+
+test("Android multipart finalize requires every verified part and independent B2 SHA-256 read-back", async () => {
+  const uploadId="22222222-2222-4222-8222-222222222222";
+  const expectedSha="c".repeat(64);
+  const upload={
+    upload_id:uploadId,job_id:"android-job-12345678",project_id:"project-asettrack-android",
+    revision_id:"b2-android-revision",target:"android-group",ticket_id:"ticket-android-1",
+    b2_file_id:"4_z-android-large-file",object_key:"devstudio/artifacts/project-asettrack-android/job-android/release.apk",
+    file_name:"release.apk",content_type:"application/vnd.android.package-archive",
+    expected_sha256:expectedSha,expected_bytes:4,part_count:1,run_id:claims.runId,run_attempt:1,
+    status:"uploading",job_status:"running",runner_run_id:claims.runId,
+    repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+    workflow_ref:claims.ref,environment:claims.environment
+  };
+  const seen=[];
+  const db={
+    prepare(sql){
+      return {bind(...args){
+        return {
+          sql,args,
+          first:async()=>{
+            seen.push(sql);
+            if(sql.includes("SELECT u.*,j.status"))return upload;
+            if(sql.includes("SELECT status FROM android_b2_artifact_uploads"))return {status:"finishing"};
+            if(sql.includes("SELECT COUNT(*) AS count"))return {count:1,verified_count:1};
+            if(sql.includes("SELECT u.status,u.readback_verified_at"))return {status:"verified",readback_verified_at:"2026-12-21T15:00:00.000Z",job_status:"succeeded",artifact_object_key:"devstudio/artifacts/project-asettrack-android/job-android/release.apk",artifact_sha256:expectedSha};
+            return null;
+          },
+          all:async()=>({results:[{part_number:1,content_length:4,sha1:"d".repeat(40),b2_file_id:upload.b2_file_id}]}),
+          run:async()=>{seen.push(sql);return {success:true,meta:{changes:1}};}
+        };
+      }};
+    },
+    batch:async statements=>{for(const statement of statements)seen.push(statement.sql);return statements.map(()=>({success:true,meta:{changes:1}}));}
+  };
+  let readbackArgs,finishCalled=false;
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-artifact-finalize",{
+      body:{upload_id:uploadId}
+    }),
+    env:{...env,DB:db},verifyOidc,
+    artifactVaultFactory:async()=>({
+      readbackLargeFileParts:async args=>{
+        readbackArgs=args;
+        return {readbackVerified:true,verifiedBytes:4,sha256:expectedSha};
+      },
+      finishLargeFile:async()=>{finishCalled=true;throw new Error("should_not_finish_if_already_readable");}
+    })
+  });
+  const payload=await response.json();
+  assert.equal(response.status,201,JSON.stringify(payload));
+  assert.equal(payload.status,"verified");
+  assert.equal(payload.readback_verified,true);
+  assert.equal(payload.sha256,expectedSha);
+  assert.equal(readbackArgs.fileId,upload.b2_file_id);
+  assert.equal(readbackArgs.parts[0].partNumber,1);
+  assert.equal(readbackArgs.expectedBytes,4);
+  assert.equal(readbackArgs.expectedSha256,expectedSha);
+  assert.equal(finishCalled,false);
+  assert.ok(seen.some(sql=>sql.includes("SET status='finishing'")));
+  assert.ok(seen.some(sql=>sql.includes("SET status='verified'")));
+});
+
+test("Android Build Center receipt is returned only for a succeeded read-back-verified staging artifact", async () => {
+  const expectedSha="c".repeat(64);
+  const db=dbWith({first:async(sql,args)=>{
+    assert.match(sql,/android_b2_artifact_uploads/);
+    assert.match(sql,/u\.status='verified'/);
+    assert.match(sql,/j\.status='succeeded'/);
+    assert.match(sql,/build\.android_b2_artifact\.readback_verified/);
+    assert.deepEqual(args,["android-job-12345678","b2-android-revision",claims.runId,1]);
+    return {
+      upload_id:"33333333-3333-4333-8333-333333333333",
+      object_key:"devstudio/artifacts/project-asettrack-android/android-job/release.apk",
+      expected_sha256:expectedSha,expected_bytes:123456,content_type:"application/vnd.android.package-archive",
+      file_name:"release.apk",run_id:claims.runId,run_attempt:1,
+      readback_verified_at:"2026-12-21T15:30:00.000Z"
+    };
+  }});
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-artifact-receipt",{
+      body:{job_id:"android-job-12345678",revision_id:"b2-android-revision",
+        artifact_run_id:claims.runId,artifact_run_attempt:"1"}
+    }),
+    env:{...env,DB:db},verifyOidc
+  });
+  const payload=await response.json();
+  assert.equal(response.status,200,JSON.stringify(payload));
+  assert.equal(payload.status,"succeeded");
+  assert.equal(payload.readback_verified,true);
+  assert.equal(payload.immutable,true);
+  assert.equal(payload.sha256,expectedSha);
+  assert.equal(payload.byte_length,123456);
+});
+
+test("Android dependency capsule session is bound to the exact attested B2 revision and source-verification run", async () => {
+  const events=[];
+  const capsuleId="44444444-4444-4444-8444-444444444444";
+  const db=dbWith({first:async(sql,args)=>{
+    events.push({sql,args});
+    if(sql.includes("FROM source_vault_registrations s")) return {
+      project_id:"project-asettrack-android",revision_id:"b2-android-revision",
+      source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
+      revision_source_sha256:"a".repeat(64),revision_manifest_sha256:"b".repeat(64)
+    };
+    if(sql.includes("SELECT capsule_id FROM android_dependency_capsules")) return {capsule_id:args[0]};
+    return null;
+  }});
+  let startArgs;
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-capsule-sessions",{
+      body:{revision_id:"b2-android-revision",expected_sha256:"c".repeat(64),
+        expected_bytes:10*1024*1024,part_count:1}
+    }),
+    env:{...env,DB:db},verifyOidc,
+    artifactVaultFactory:async()=>({
+      startLargeFile:async args=>{
+        startArgs=args;
+        return {fileId:"4_z-capsule-file",objectName:args.objectName,expectedBytes:args.expectedBytes};
+      }
+    })
+  });
+  const payload=await response.json();
+  assert.equal(response.status,201,JSON.stringify(payload));
+  assert.equal(payload.status,"uploading");
+  assert.match(payload.capsule_id,/^[0-9a-f-]{36}$/);
+  assert.equal(payload.capsule_sha256,"c".repeat(64));
+  assert.equal(startArgs.contentType,"application/zip");
+  assert.equal(startArgs.expectedBytes,10*1024*1024);
+  assert.match(startArgs.objectName,/dependency-capsules/);
+  assert.match(startArgs.objectName,/b2-android-revision/);
+  assert.ok(events.some(x=>x.sql.includes("revision_verifications")));
+});
+
+const androidClaims={
+  ...claims,
+  workflowRef:"firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-android-staging.yml@refs/heads/main"
+};
+const androidVerifyOidc=async({token,expected})=>({
+  ok:token===OIDC_TOKEN && expected.audience===env.DEVSTUDIO_OIDC_AUDIENCE,
+  value:androidClaims
+});
+
+test("Android queue exposes only jobs with exact attested source and read-back-verified B2 capsule", async () => {
+  let sqlSeen="";
+  const db=dbWith({first:async sql=>{
+    sqlSeen=sql;
+    return {job_id:"android-job-12345678",revision_id:"b2-android-revision",target:"android-group"};
+  }});
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-next-job",{method:"GET"}),
+    env:{...env,DB:db},verifyOidc:androidVerifyOidc
+  });
+  const payload=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(payload.target,"android-group");
+  assert.match(sqlSeen,/INNER JOIN android_dependency_capsules c/);
+  assert.match(sqlSeen,/c\.status='verified'/);
+  assert.match(sqlSeen,/android_sandbox_image_attestations/);
+  assert.match(sqlSeen,/s\.archive_sha256=r\.source_sha256/);
+});
+
+test("Android build admission atomically issues one-time source and failure tickets only with verified capsule", async () => {
+  let admissionSql="",persistedArgs=[];
+  const db=dbWith({first:async(sql,args)=>{
+    if(sql.includes("SELECT j.job_id,j.project_id,j.revision_id")) { admissionSql=sql; return {
+      job_id:"android-job-12345678",project_id:"project-asettrack-android",
+      revision_id:"b2-android-revision",target:"android-group",
+      source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
+      capsule_sha256:"c".repeat(64),capsule_bytes:123456,
+      capsule_object_key:"devstudio/artifacts/project-asettrack-android/dependency-capsules/capsule.zip"
+    }; }
+    if(sql.includes("SELECT t.ticket_id,f.ticket_id AS failure_ticket_id")) {
+      persistedArgs=args;
+      return {ticket_id:args[0],failure_ticket_id:args[2],status:"running",runner_run_id:androidClaims.runId};
+    }
+    return null;
+  }});
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-build-tickets",{
+      body:{job_id:"android-job-12345678",revision_id:"b2-android-revision"}
+    }),
+    env:{...env,DB:db},verifyOidc:androidVerifyOidc
+  });
+  const payload=await response.json();
+  assert.equal(response.status,201,JSON.stringify(payload));
+  assert.equal(payload.target,"android-group");
+  assert.equal(payload.ticket_kind,"build-download");
+  assert.match(payload.ticket,/^[A-Za-z0-9_-]{43}$/);
+  assert.match(payload.failure_ticket,/^[A-Za-z0-9_-]{43}$/);
+  assert.equal(payload.capsule_sha256,"c".repeat(64));
+  assert.equal(payload.capsule_bytes,123456);
+  assert.match(admissionSql,/INNER JOIN android_dependency_capsules c/);
+  assert.match(admissionSql,/c\.status='verified'/);
+  assert.match(admissionSql,/android_sandbox_image_attestations/);
+  assert.equal(persistedArgs.length,12);
+});
+
+const imageClaims={
+  ...claims,
+  workflowRef:"firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-android-sandbox-image-validation.yml@refs/heads/main"
+};
+const imageVerifyOidc=async({token,expected})=>({
+  ok:token===OIDC_TOKEN && expected.audience===env.DEVSTUDIO_OIDC_AUDIENCE,
+  value:imageClaims
+});
+test("Android sandbox image attestation accepts only the immutable published digest and exact toolchain", async () => {
+  const db=dbWith({first:async(sql,args)=>{
+    if(sql.includes("SELECT project_id FROM projects")) return {project_id:"project-asettrack-android"};
+    assert.match(sql,/android_sandbox_image_attestations/);
+    assert.equal(args[1],"sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea");
+    return {attestation_id:"55555555-5555-4555-8555-555555555555",
+      project_id:"project-asettrack-android",image_digest:args[1],
+      status:"verified",verified_at:"2026-12-21T16:00:00.000Z"};
+  }});
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-sandbox-image-attestations",{
+      body:{image_ref:"ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",
+        image_digest:"sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",
+        platform:"linux/amd64",jdk_major:21,android_platform:36,build_tools_version:"36.0.0"}
+    }),
+    env:{...env,DB:db},verifyOidc:imageVerifyOidc
+  });
+  const payload=await response.json();
+  assert.equal(response.status,201,JSON.stringify(payload));
+  assert.equal(payload.status,"verified");
+  assert.equal(payload.platform,"linux/amd64");
+  assert.equal(payload.jdk_major,21);
+  assert.equal(payload.android_platform,36);
+  assert.equal(payload.build_tools_version,"36.0.0");
+});
+
+test("Android artifact finalize returns the verified receipt idempotently after job success", async () => {
+  const uploadId="66666666-6666-4666-8666-666666666666";
+  const db=dbWith({first:async(sql,args)=>{
+    assert.match(sql,/android_b2_artifact_uploads/);
+    assert.deepEqual(args,[uploadId,claims.runId,1]);
+    return {
+      upload_id:uploadId,job_id:"android-job-12345678",project_id:"project-asettrack-android",
+      revision_id:"b2-android-revision",object_key:"devstudio/artifacts/project-asettrack-android/android-job/release.apk",
+      expected_sha256:"d".repeat(64),expected_bytes:123456,part_count:1,
+      status:"verified",job_status:"succeeded",runner_run_id:claims.runId,
+      repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+      workflow_ref:claims.ref,environment:claims.environment,readback_verified_at:"2026-12-21T16:45:00.000Z"
+    };
+  }});
+  let batchCalled=false;
+  db.batch=async()=>{batchCalled=true;throw new Error("verified Android finalization must not repeat B2 writes");};
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-artifact-finalize",{
+      body:{upload_id:uploadId}
+    }),
+    env:{...env,DB:db},verifyOidc
+  });
+  const payload=await response.json();
+  assert.equal(response.status,200,JSON.stringify(payload));
+  assert.equal(payload.status,"verified");
+  assert.equal(payload.idempotent,true);
+  assert.equal(payload.readback_verified,true);
+  assert.equal(batchCalled,false);
+});

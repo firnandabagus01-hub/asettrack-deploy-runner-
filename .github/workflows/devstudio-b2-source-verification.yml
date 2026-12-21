@@ -783,8 +783,6 @@ jobs:
           PY
             exit 1
           fi
-          readback_sha="$sha"
-          readback_bytes="$size"
           python3 - "$work/capsule-finalize.json" "$sha" "$size" "$GITHUB_STEP_SUMMARY" <<'PY'
           import json,pathlib,sys
           value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))

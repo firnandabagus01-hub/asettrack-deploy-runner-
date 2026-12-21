@@ -65,6 +65,32 @@ function dbWith({ first, batch } = {}) {
       statements.map(() => ({ success: true, meta: { changes: 1 } }))
   };
 }
+test("Android capsule bounded reader rejects an oversized declared Content-Length before allocation", async () => {
+  let databaseTouched = false;
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  const req = new Request("https://devstudio.invalid/internal/b2-revision-runner/android-capsule-parts", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + OIDC_TOKEN,
+      "content-type": "application/octet-stream",
+      "cf-connecting-ip": "192.0.2.10",
+      "x-b2-capsule-id": "11111111-1111-4111-8111-111111111111",
+      "x-b2-part-number": "1",
+      "x-b2-part-sha1": "0".repeat(40)
+    },
+    body: bytes
+  });
+  req.headers.set("content-length", String(100 * 1024 * 1024 + 1));
+  const response = await handleB2RevisionRunnerRequest({
+    request: req,
+    env: { ...env, DB: dbWith({ first: async () => { databaseTouched = true; return null; } }) },
+    verifyOidc
+  });
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).error, "content_length_exceeds_limit");
+  assert.equal(databaseTouched, false);
+});
+
 test("B2-native runner remains closed unless its independent gates are enabled", async () => {
   const response = await handleB2RevisionRunnerRequest({
     request: request("/internal/b2-revision-runner/tickets", { body: { revision_id: "r1", target: "website" } }),

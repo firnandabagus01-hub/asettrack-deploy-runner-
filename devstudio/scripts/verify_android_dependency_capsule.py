@@ -114,6 +114,8 @@ def verify(path, expected_source):
             expected.add(p)
             source_entries.append(x)
         for x in source_entries:
+            if x["path"] not in names:
+                reject("capsule_source_input_digest_mismatch")
             info=z.getinfo(x["path"])
             if info.file_size>16*1024*1024 or hashlib.sha256(z.read(info)).hexdigest()!=x["sha256"]:
                 reject("capsule_source_input_digest_mismatch")

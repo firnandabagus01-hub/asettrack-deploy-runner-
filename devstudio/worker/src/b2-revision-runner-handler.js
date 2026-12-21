@@ -986,6 +986,14 @@ export async function handleB2RevisionRunnerRequest({
       return json(201,{status:"verified",upload_id:uploadId,part_number:partNumber,
         content_length:bytes.byteLength,sha1:expectedSha1,idempotent:false});
     } catch(error) {
+      // A reservation is terminally failed if its B2 write cannot be confirmed.
+      // Never silently retry the same part number against a possibly accepted B2 write.
+      try {
+        await env.DB.prepare(
+          "UPDATE android_b2_artifact_part_reservations SET status='failed',completed_at=? "+
+          "WHERE upload_id=? AND part_number=? AND reservation_id=? AND status='uploading'"
+        ).bind(new Date().toISOString(),uploadId,partNumber,reservationId).run();
+      } catch {}
       const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_artifact_part_upload_failed";
       console.error("[DevStudio Android artifact part]",JSON.stringify({errorCode:reason}));
       return json(503,{error:"android_artifact_part_unavailable",diagnostic_code:reason});

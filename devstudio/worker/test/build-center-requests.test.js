@@ -237,6 +237,85 @@ test("Build Center queues a verified B2-native Website revision without a legacy
   assert.match(calls[2].values[3],/b2-registration-01/);
 });
 
+
+test("Build Center queues Android Group only with the exact verified B2 capsule and sandbox image attestation", async () => {
+  const calls=[];
+  const DB={
+    prepare(sql){
+      const call={sql,values:[]};calls.push(call);
+      return {bind(...values){call.values=values;return {sql,values,async first(){
+        if(sql.includes("source_vault_registrations")) return {
+          registration_id:"b2-android-registration",project_id:"project-android",
+          revision_id:body.revision_id,source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64)
+        };
+        if(sql.includes("FROM android_dependency_capsules c")) return {
+          capsule_id:"android-capsule-verified",capsule_sha256:"c".repeat(64),
+          attestation_id:"android-image-attestation"
+        };
+        if(sql.includes("SELECT job_id,revision_id,target,status FROM jobs"))
+          return {job_id:values[0],revision_id:body.revision_id,target:"android-group",status:"queued"};
+        if(sql.includes("SELECT event_id FROM audit_events")) return {event_id:"android-build-audit"};
+        return null;
+      }};}};
+    },
+    async batch(statements){
+      assert.equal(statements.length,2);
+      return [{success:true},{success:true}];
+    }
+  };
+  const e=enabled(DB);
+  Object.assign(e,{
+    B2_REVISION_RUNNER_ENABLED:"true",SOURCE_REVISION_ACCESS_TICKETS_READY:"true",
+    SOURCE_VAULT_DECRYPT_CHECK_ENABLED:"true",B2_ARTIFACT_UPLOAD_ENABLED:"true",
+    B2_ARTIFACT_APPLICATION_KEY_ID:"artifact-key-id",B2_ARTIFACT_APPLICATION_KEY:"artifact-key-secret",
+    B2_ARTIFACT_READ_APPLICATION_KEY_ID:"artifact-reader-key-id",
+    B2_ARTIFACT_READ_APPLICATION_KEY:"artifact-reader-key-secret",
+    B2_ARTIFACT_EXPECTED_BUCKET_ID:"14e9650daea37a5dad2a021d",
+    B2_ARTIFACT_EXPECTED_BUCKET_NAME:"palapa-devstudio-vault"
+  });
+  const response=await worker.fetch(
+    request({...body,target:"android-group"},{cookie:await cookie()},"asettrack-android"),e
+  );
+  assert.equal(response.status,202);
+  const value=await response.json();
+  assert.equal(value.job.target,"android-group");
+  assert.equal(value.workflow,"devstudio-b2-android-staging.yml");
+  assert.equal(value.dispatch,"queued_for_runner_poll");
+  assert.match(calls[2].sql,/android_dependency_capsules/);
+  assert.match(calls[2].sql,/android_sandbox_image_attestations/);
+  assert.equal(calls[3].values[2],"build.b2_android_staging.requested");
+});
+
+test("Build Center keeps Android locked if either verified capsule or sandbox image attestation is missing", async () => {
+  let batchCalled=false;
+  const DB={
+    prepare(sql){return {bind(...values){return {sql,values,async first(){
+      if(sql.includes("source_vault_registrations")) return {
+        registration_id:"b2-android-registration",project_id:"project-android",
+        revision_id:body.revision_id,source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64)
+      };
+      return null;
+    }};}};},
+    async batch(){batchCalled=true;throw new Error("must not queue Android job without both prerequisites");}
+  };
+  const e=enabled(DB);
+  Object.assign(e,{
+    B2_REVISION_RUNNER_ENABLED:"true",SOURCE_REVISION_ACCESS_TICKETS_READY:"true",
+    SOURCE_VAULT_DECRYPT_CHECK_ENABLED:"true",B2_ARTIFACT_UPLOAD_ENABLED:"true",
+    B2_ARTIFACT_APPLICATION_KEY_ID:"artifact-key-id",B2_ARTIFACT_APPLICATION_KEY:"artifact-key-secret",
+    B2_ARTIFACT_READ_APPLICATION_KEY_ID:"artifact-reader-key-id",
+    B2_ARTIFACT_READ_APPLICATION_KEY:"artifact-reader-key-secret",
+    B2_ARTIFACT_EXPECTED_BUCKET_ID:"14e9650daea37a5dad2a021d",
+    B2_ARTIFACT_EXPECTED_BUCKET_NAME:"palapa-devstudio-vault"
+  });
+  const response=await worker.fetch(
+    request({...body,target:"android-group"},{cookie:await cookie()},"asettrack-android"),e
+  );
+  assert.equal(response.status,409);
+  assert.deepEqual(await response.json(),{error:"android_staging_prerequisites_not_verified"});
+  assert.equal(batchCalled,false);
+});
+
 test("Build Center rejects B2 Website runner admission on a non-Website project slug", async () => {
   let batchCalled = false;
   const DB = {

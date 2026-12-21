@@ -231,7 +231,7 @@ def main():
             project.mkdir()
             (project/"settings.gradle").write_text("rootProject.name = 'devstudio-trusted-dependency-resolver'\n",encoding="utf-8")
             (project/"build.gradle").write_text(gradle_build(plan,plugins),encoding="utf-8")
-            command=[str(gradle_home),"--no-daemon","--no-configuration-cache","--stacktrace",
+            command=[str(gradle_home),"--no-daemon","--no-configuration-cache","--stacktrace","--info",
                      "--max-workers=2","--write-locks","--write-verification-metadata","sha256","resolveTrustedPlan"]
             result=subprocess.run(command,cwd=project,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                                   text=True,timeout=900,check=False,env={**os.environ,"GRADLE_USER_HOME":str(root/"gradle-user-home")})
@@ -239,8 +239,8 @@ def main():
                 print(json.dumps({
                     "ok":False,
                     "reason":"trusted_dependency_resolution_failed",
-                    "gradle_output_head":result.stdout[:8000],
-                    "gradle_output_tail":result.stdout[-8000:],
+                    "gradle_output_head":result.stdout[:24000],
+                    "gradle_output_tail":result.stdout[-24000:],
                     "source_gradle_scripts_executed":False
                 },sort_keys=True))
                 return 2

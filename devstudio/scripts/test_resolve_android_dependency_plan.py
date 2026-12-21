@@ -1,5 +1,12 @@
+import importlib.util
 import unittest
-from resolve_android_dependency_plan import gradle_build, validate_plan
+from pathlib import Path
+
+SCRIPT=Path(__file__).with_name('resolve_android_dependency_plan.py')
+SPEC=importlib.util.spec_from_file_location('resolve_android_dependency_plan',SCRIPT)
+MODULE=importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(MODULE)
+gradle_build=MODULE.gradle_build
+validate_plan=MODULE.validate_plan
 
 class TrustedAndroidResolverTests(unittest.TestCase):
     def plan(self):

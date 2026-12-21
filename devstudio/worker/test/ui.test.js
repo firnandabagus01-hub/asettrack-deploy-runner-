@@ -26,3 +26,8 @@ test("Build Center downloads verified Android APKs as direct B2 streams rather t
   assert.ok(app.includes('link.href=artifactUrl'));
   assert.ok(app.includes('link.download="palapa-android-group-"+job.job_id+".apk"'));
 });
+
+test("Build Center labels Android Group jobs and APKs without exposing the raw target slug",()=>{
+  assert.ok(app.includes('target==="android-group"?"Android Group"'));
+  assert.ok(app.includes('Unduh "+targetLabel(job.target)'));
+});

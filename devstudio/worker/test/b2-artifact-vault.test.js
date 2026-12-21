@@ -94,6 +94,38 @@ test("B2 artifact vault supports one combined key for upload, listing and read-b
 });
 
 
+test("B2 capsule part writer skips reader authorization but rejects read operations",async()=>{
+  const bytes=new Uint8Array([1,2,3,4]);
+  const sha1=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1",bytes)),
+    b=>b.toString(16).padStart(2,"0")).join("");
+  const calls=[];
+  const fetchImpl=async(url,options={})=>{
+    const target=String(url);
+    calls.push({target,options});
+    if(target.includes("b2_authorize_account")) {
+      assert.equal(options.headers.authorization,"Basic "+btoa("writer-key-id:artifact-key-secret"));
+      return Response.json(writerAuthPayload);
+    }
+    if(target.includes("b2_get_upload_part_url"))
+      return Response.json({uploadUrl:"https://pod-123.backblazeb2.com",authorizationToken:"part-upload-token"});
+    if(target.startsWith("https://pod-123.backblazeb2.com/"))
+      return Response.json({fileId:"4_z-large-file-123",partNumber:1,
+        contentLength:bytes.byteLength,contentSha1:sha1});
+    throw new Error("unexpected_b2_request:"+target);
+  };
+  const vault=await createB2ArtifactVault({
+    applicationKeyId:"writer-key-id",applicationKey:"artifact-key-secret",
+    expectedBucketId:bucketId,expectedBucketName:bucketName,fetchImpl,readerAccess:false
+  });
+  const receipt=await vault.uploadLargeFilePart({
+    fileId:"4_z-large-file-123",partNumber:1,bytes,expectedSha1:sha1
+  });
+  assert.equal(receipt.contentSha1,sha1);
+  assert.equal(calls.filter(call=>call.target.includes("b2_authorize_account")).length,1);
+  await assert.rejects(()=>vault.probe(),/b2_artifact_reader_access_required/);
+  assert.equal(calls.filter(call=>call.target.includes("b2_authorize_account")).length,1);
+});
+
 test("B2 artifact vault uploads Android large files through ordered native multipart calls",async()=>{
   const bytes=new Uint8Array([1,2,3,4,5,6]);
   const partSha=async value=>{

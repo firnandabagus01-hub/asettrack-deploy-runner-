@@ -162,6 +162,8 @@ android_required={
     "offline source verifier":"verify_source_bundle.py",
     "offline Gradle execution":"--offline --no-daemon --no-build-cache --dependency-verification=strict",
     "Group release assembly":":app:assembleRelease",
+    "explicit Group flavor":":app:assembleGroupRelease",
+    "no alternate release flavors":"No unambiguous Group-only release variant is available",
     "release lint":":app:lintRelease",
     "release unit tests":":app:testReleaseUnitTest",
     "pinned Android image":"ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",

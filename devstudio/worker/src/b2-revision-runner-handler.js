@@ -1670,9 +1670,11 @@ export async function handleB2RevisionRunnerRequest({
     }
   }
 
-  if (url.pathname === BUNDLE_PATH) {
+  if (url.pathname === BUNDLE_PATH || url.pathname === ANDROID_BUILD_BUNDLE_PATH) {
     if (request.method !== "GET") return reject("method_not_allowed", 405);
-    const auth = await authenticate(request, env, verifyOidc);
+    const androidBuildDownload=url.pathname===ANDROID_BUILD_BUNDLE_PATH;
+    const auth = await authenticate(request, env, verifyOidc,
+      androidBuildDownload ? expectedOidc(env,"devstudio-b2-android-staging.yml") : undefined);
     if (auth.response) return auth.response;
     const ticket = ticketBearer(request);
     if (!ticket) return reject("unauthorized", 401);
@@ -1702,12 +1704,30 @@ export async function handleB2RevisionRunnerRequest({
         "WHERE t.ticket_sha256=? AND t.ticket_kind='verify-download' AND t.consumed_at IS NULL "+
         "AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
       ).bind(ticketHash).first();
+      if (!row) row = await env.DB.prepare(
+        "SELECT t.ticket_id,t.ticket_kind,t.project_id,t.revision_id,t.target,"+
+        "s.container_object_key,s.container_sha256,s.container_bytes,t.source_sha256,s.archive_bytes,"+
+        "s.manifest_object_key,t.manifest_sha256,t.repository_id,t.owner_id,t.workflow_sha,t.workflow_ref,"+
+        "t.environment,t.run_id,t.run_attempt,t.expires_at,s.validation_level,p.slug "+
+        "FROM b2_revision_build_tickets t "+
+        "INNER JOIN source_vault_registrations s ON s.project_id=t.project_id AND s.revision_id=t.revision_id "+
+        "INNER JOIN projects p ON p.project_id=t.project_id "+
+        "INNER JOIN jobs j ON j.job_id=t.job_id AND j.project_id=t.project_id AND j.revision_id=t.revision_id "+
+        "WHERE t.ticket_sha256=? AND t.ticket_kind='build-download' AND t.target='android-group' "+
+        "AND t.consumed_at IS NULL AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now') "+
+        "AND j.target='android-group' AND j.status='running' AND j.runner_run_id=t.run_id"
+      ).bind(ticketHash).first();
       if (!row) return reject("b2_revision_ticket_not_found_or_expired", 404);
       if (row.repository_id !== claims.repositoryId || row.owner_id !== claims.ownerId ||
           row.workflow_sha !== claims.workflowSha || row.workflow_ref !== claims.ref ||
           row.environment !== claims.environment || row.run_id !== claims.runId ||
           Number(row.run_attempt) !== Number(claims.runAttempt))
         return reject("b2_revision_ticket_workflow_identity_mismatch", 403);
+      if (androidBuildDownload && (row.ticket_kind!=="build-download" ||
+          row.target!=="android-group" || row.slug!=="asettrack-android"))
+        return reject("android_build_source_ticket_target_mismatch",409);
+      if (!androidBuildDownload && row.ticket_kind==="build-download")
+        return reject("android_build_source_ticket_wrong_endpoint",403);
       if (row.validation_level !== "archive_safety_required_paths")
         return reject("b2_revision_registration_validation_level_mismatch", 409);
       if (TARGETS[row.target]?.slug !== row.slug)
@@ -1771,7 +1791,8 @@ export async function handleB2RevisionRunnerRequest({
 
       const consumedAt = new Date().toISOString();
       const ticketTable=row.ticket_kind==="android-dependency-preflight-download"
-        ?"android_dependency_preflight_tickets":"source_revision_access_tickets";
+        ?"android_dependency_preflight_tickets"
+        :row.ticket_kind==="build-download"?"b2_revision_build_tickets":"source_revision_access_tickets";
       await env.DB.prepare(
         "UPDATE "+ticketTable+" SET consumed_at=? "+
         "WHERE ticket_id=? AND ticket_sha256=? AND consumed_at IS NULL "+

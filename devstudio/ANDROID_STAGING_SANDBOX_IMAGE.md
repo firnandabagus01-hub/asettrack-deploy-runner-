@@ -1,6 +1,6 @@
 # Android Staging sandbox image pin
 
-Status: **immutable image candidate identified; synthetic policy validation pending**. This pin does not authorize source transfer, a live Android build, Worker deployment, signing, or production release.
+Status: **immutable image candidate identified; synthetic policy validation pending**. The synthetic image-validation workflow and OIDC-protected Worker attestation path are implemented in draft PR #531. This pin does not authorize source transfer, a live Android build, Worker deployment, signing, or production release.
 
 ## Exact image
 
@@ -36,4 +36,4 @@ No host Docker socket, OIDC token, GitHub token, B2 credentials, host home, host
 
 ## Readiness condition
 
-This image pin becomes an approved build input only after the dedicated synthetic validation workflow passes all checks. That workflow must not receive project source, must not run Gradle against project source, and must not create or publish an APK. The Android Build Center gate remains closed until the B2 capsule ledger, this image validation, the Worker/D1 deployment and synthetic multipart lifecycle, and the offline Group build acceptance all pass.
+This image pin becomes an approved build input only after the dedicated synthetic validation workflow passes all checks and the OIDC-protected Worker route persists its immutable D1 attestation. That workflow must not receive project source, must not run Gradle against project source, and must not create or publish an APK. The Android queue and build-ticket endpoints require that persisted attestation. The Android Build Center gate remains closed until the B2 capsule ledger, this image validation, the Worker/D1 deployment and synthetic multipart lifecycle, and the offline Group build acceptance all pass.

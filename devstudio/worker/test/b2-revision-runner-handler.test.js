@@ -1527,7 +1527,7 @@ test("Android multipart finalize requires every verified part and independent B2
             return null;
           },
           all:async()=>({results:[{part_number:1,content_length:4,sha1:"d".repeat(40),b2_file_id:upload.b2_file_id}]}),
-          run:async()=>({success:true,meta:{changes:1}})
+          run:async()=>{seen.push(sql);return {success:true,meta:{changes:1}};}
         };
       }};
     },

@@ -319,7 +319,7 @@ export async function handleB2RevisionRunnerRequest({
       const failureTicketId=crypto.randomUUID();
       const failureTicketHash=await sha256Hex(new TextEncoder().encode(failureTicket));
       const expiresAt=new Date(Date.now()+10*60*1000).toISOString();
-      const failureExpiresAt=new Date(Date.now()+60*60*1000).toISOString();
+      const failureExpiresAt=new Date(Date.now()+2*60*60*1000).toISOString();
       const results=await env.DB.batch([
         env.DB.prepare(
           "INSERT INTO b2_revision_build_tickets "+

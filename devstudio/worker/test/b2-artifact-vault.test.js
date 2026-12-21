@@ -123,6 +123,11 @@ test("B2 artifact vault uploads Android large files through ordered native multi
       return Response.json({fileId:"4_z-large-file-123",fileName:objectName,
         contentLength:bytes.byteLength,contentType:"application/vnd.android.package-archive"});
     }
+    if(target.includes("b2_download_file_by_id")) {
+      assert.equal(options.headers.authorization,"reader-token");
+      assert.equal(options.headers.range,"bytes=0-"+(bytes.byteLength-1));
+      return new Response(bytes,{status:206,headers:{"content-length":String(bytes.byteLength)}});
+    }
     throw new Error("unexpected_b2_request:"+target);
   };
   const vault=await createB2ArtifactVault({
@@ -137,6 +142,10 @@ test("B2 artifact vault uploads Android large files through ordered native multi
   const finished=await vault.finishLargeFile({fileId:started.fileId,parts:[part],expectedBytes:bytes.byteLength,expectedPartCount:1});
   assert.equal(finished.finished,true);
   assert.equal(finished.readbackVerified,false);
+  const readback=await vault.readbackLargeFileParts({fileId:started.fileId,parts:[part],expectedBytes:bytes.byteLength});
+  assert.equal(readback.readbackVerified,true);
+  assert.equal(readback.verifiedBytes,bytes.byteLength);
+  assert.equal(readback.verification,"independent-b2-range-readback-per-part-sha1");
   assert.equal(calls.filter(call=>call.url.includes("b2_start_large_file")).length,1);
   assert.equal(calls.filter(call=>call.url.includes("b2_get_upload_part_url")).length,1);
   assert.equal(calls.filter(call=>call.url.includes("b2_finish_large_file")).length,1);

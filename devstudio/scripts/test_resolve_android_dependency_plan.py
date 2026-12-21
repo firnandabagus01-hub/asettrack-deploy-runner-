@@ -11,6 +11,7 @@ MODULE=importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(MODULE)
 gradle_build=MODULE.gradle_build
 validate_plan=MODULE.validate_plan
 parse_bom_pom=MODULE.parse_bom_pom
+is_ignorable_gradle_cache_marker=MODULE.is_ignorable_gradle_cache_marker
 
 class TrustedAndroidResolverTests(unittest.TestCase):
     def plan(self):
@@ -92,6 +93,13 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('json.dumps(manifest,sort_keys=True,indent=2)+"\\n"',source)
         self.assertNotIn('json.dumps(manifest,sort_keys=True,indent=2)+"\\\\n"',source)
 
+
+    def test_ignores_only_empty_root_gradle_gc_properties_marker(self):
+        from pathlib import PurePosixPath
+        self.assertTrue(is_ignorable_gradle_cache_marker(PurePosixPath("gc.properties"),0))
+        self.assertFalse(is_ignorable_gradle_cache_marker(PurePosixPath("gc.properties"),1))
+        self.assertFalse(is_ignorable_gradle_cache_marker(PurePosixPath("files-2.1/gc.properties"),0))
+        self.assertFalse(is_ignorable_gradle_cache_marker(PurePosixPath("files-2.1/g:a:1.jar"),0))
 
     def test_resolver_preserves_bounded_gradle_dependency_cache(self):
         source=SCRIPT.read_text(encoding="utf-8")

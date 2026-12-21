@@ -21,6 +21,10 @@ MAX_DIST = 250 * 1024 * 1024
 MAX_CACHE_BYTES = 960 * 1024 * 1024
 MAX_CACHE_FILES = 50000
 
+def is_ignorable_gradle_cache_marker(relative, size):
+    """Recognize only Gradle modules-2 root gc.properties when it is empty."""
+    return relative.as_posix() == "gc.properties" and size == 0
+
 def sha256(path):
     digest=hashlib.sha256()
     with open(path,"rb") as stream:
@@ -279,6 +283,12 @@ def main():
                 if any(part in ("",".","..") for part in relative.parts):
                     raise ValueError("trusted_dependency_cache_path_rejected")
                 size=item.stat().st_size
+                # Gradle creates this empty modules-2 bookkeeping marker; it is
+                # not a dependency artifact and is not needed by offline resolution.
+                # Exclude only this exact root-relative path. Empty dependency files
+                # and nested files remain fail-closed.
+                if is_ignorable_gradle_cache_marker(relative,size):
+                    continue
                 cache_bytes+=size
                 cache_files+=1
                 if size<1:

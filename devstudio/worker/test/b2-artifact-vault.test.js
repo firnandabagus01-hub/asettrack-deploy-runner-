@@ -159,6 +159,32 @@ test("B2 artifact vault uploads Android large files through ordered native multi
   assert.equal(upload.options.headers["x-bz-content-sha1"],sha1);
 });
 
+test("B2 artifact vault streams a large immutable object when content-length is numeric",async()=>{
+  const bytes=new Uint8Array([7,8,9,10,11]);
+  const calls=[];
+  const fetchImpl=async(url,options={})=>{
+    calls.push({url:String(url),options});
+    if(String(url).includes("b2_authorize_account"))
+      return Response.json(options.headers.authorization==="Basic "+btoa("writer-key-id:artifact-key-secret")
+        ? writerAuthPayload : readerAuthPayload);
+    if(String(url).includes("b2_download_file_by_id")) {
+      assert.equal(options.headers.authorization,"reader-token");
+      assert.equal(new URL(String(url)).searchParams.get("fileId"),"4_z-large-file-123");
+      return new Response(bytes,{status:200,headers:{"content-length":String(bytes.byteLength)}});
+    }
+    throw new Error("unexpected_b2_request:"+String(url));
+  };
+  const vault=await createB2ArtifactVault({
+    applicationKeyId:"writer-key-id",applicationKey:"artifact-key-secret",
+    readerApplicationKeyId:"reader-key-id",readerApplicationKey:"reader-secret",
+    expectedBucketId:bucketId,expectedBucketName:bucketName,fetchImpl
+  });
+  const downloaded=await vault.downloadLargeFile({fileId:"4_z-large-file-123",maximumBytes:10});
+  assert.equal(downloaded.contentLength,bytes.byteLength);
+  assert.deepEqual(new Uint8Array(await new Response(downloaded.body).arrayBuffer()),bytes);
+  assert.equal(calls.filter(call=>call.url.includes("b2_download_file_by_id")).length,1);
+});
+
 test("B2 multipart vault rejects incomplete, unordered, or size-mismatched part receipts",async()=>{
   const fetchImpl=async(url,options={})=>{
     if(String(url).includes("b2_authorize_account"))

@@ -805,6 +805,8 @@ export async function handleB2RevisionRunnerRequest({
         !/^[a-f0-9]{64}$/.test(body.expected_sha256 || "") ||
         !Number.isSafeInteger(body.expected_bytes) || body.expected_bytes<1 || body.expected_bytes>1342177280 ||
         !Number.isSafeInteger(body.part_count) || body.part_count<1 || body.part_count>10000 ||
+        body.expected_bytes < (body.part_count-1)*5*1024*1024+1 ||
+        body.expected_bytes > body.part_count*100*1024*1024 ||
         !["application/zip","application/vnd.android.package-archive"].includes(body.content_type) ||
         typeof body.file_name!=="string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,159}\.(apk|zip)$/.test(body.file_name))
       return reject("invalid_android_artifact_session_request");

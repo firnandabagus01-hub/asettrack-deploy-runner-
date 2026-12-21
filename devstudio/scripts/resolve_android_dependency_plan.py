@@ -133,14 +133,10 @@ def gradle_build(plan,plugins):
       # leave those POM-derived variants unchanged, so normalize this exact
       # module explicitly before applying the general neutral-variant rule.
       'dependencies { components { withModule("com.google.guava:guava") { details -> details.allVariants { variant ->',
-      '  def variantName = variant.name.toLowerCase()',
-      '  if (variantName.startsWith("android")) {',
-      '    variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',
-      '  }',
+      '  variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',
       '} } } }',
       'dependencies { components { all { details -> details.allVariants { variant ->',
-      '  def variantName = variant.name.toLowerCase()',
-      '  if (!variant.attributes.keySet().contains(kotlinPlatformAttribute) && !variantName.contains("jre") && !variantName.contains("awt") && !variantName.contains("desktop")) {',
+      '  if (!variant.attributes.keySet().contains(kotlinPlatformAttribute)) {',
       '    variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',
       '  }',
       '} } } }',

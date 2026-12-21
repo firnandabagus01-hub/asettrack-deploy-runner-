@@ -749,6 +749,34 @@ def main():
         "SELECT COUNT(*) FROM android_dependency_capsules WHERE status='verified'"
     ).fetchone()[0] == 1
 
+    # Only the exact pinned, synthetic-validated Android sandbox image can
+    # unlock Android job admission. Its validation receipt is append-only.
+    image_ref = "ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea"
+    image_digest = "sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea"
+    db.execute(
+        """INSERT INTO android_sandbox_image_attestations
+           (attestation_id,image_ref,image_digest,platform,jdk_major,android_platform,
+            build_tools_version,repository_id,owner_id,workflow_sha,workflow_ref,
+            environment,run_id,run_attempt,status,verified_at)
+           VALUES(?,?,?,'linux/amd64',21,36,'36.0.0','1488826638','352497178',?,
+                  'refs/heads/main','staging',?,1,'verified','2026-12-21T00:03:00.000Z')""",
+        ("android-image-attestation-1",image_ref,image_digest,"e"*40,"100000000100"),
+    )
+    rejected(
+        db,
+        "UPDATE android_sandbox_image_attestations SET status='failed' WHERE attestation_id='android-image-attestation-1'",
+        label="Android sandbox image attestation mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM android_sandbox_image_attestations WHERE attestation_id='android-image-attestation-1'",
+        label="Android sandbox image attestation deletion",
+    )
+    assert db.execute(
+        "SELECT COUNT(*) FROM android_sandbox_image_attestations WHERE status='verified' AND image_digest=?",
+        (image_digest,),
+    ).fetchone()[0] == 1
+
     db.close()
     print("PASS: migration applies to SQLite-compatible D1 schema")
     print("PASS: immutable verified-revision attestation and exact source/manifest hash binding")

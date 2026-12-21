@@ -1000,6 +1000,9 @@ export default {
       return handleVaultReconciliationRequest({ request, env });
     if (url.pathname === "/internal/b2-revision-runner/reconcile-stale-build" ||
         url.pathname === "/internal/b2-revision-runner/next-job" ||
+        url.pathname === "/internal/b2-revision-runner/android-next-job" ||
+        url.pathname === "/internal/b2-revision-runner/android-build-tickets" ||
+        url.pathname === "/internal/b2-revision-runner/android-build-source-bundle" ||
         url.pathname === "/internal/b2-revision-runner/result-tickets" ||
         url.pathname === "/internal/b2-revision-runner/android-result-tickets" ||
         url.pathname === "/internal/b2-revision-runner/artifact-upload" ||

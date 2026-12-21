@@ -157,7 +157,7 @@ test("streams a B2 read-back-verified Android APK without buffering it in Worker
     ...row,target:"android-group",revision_id:"revision-1",runner_run_id:"987654",artifact_object_key:androidKey,
     upload_id:"33333333-3333-4333-8333-333333333333",upload_project_id:"project-1",
     upload_revision_id:"revision-1",upload_target:"android-group",upload_run_id:"987654",run_attempt:1,
-    upload_ticket_kind:"artifact-upload",ticket_run_id:"987654",ticket_run_attempt:1,
+    upload_ticket_kind:"artifact-upload",ticket_run_id:"987654",ticket_run_attempt:1,upload_ticket_consumed_at:"2026-12-21T16:29:00.000Z",
     b2_file_id:"4_z-androidfile",upload_object_key:androidKey,
     upload_sha256:sha,expected_bytes:bytes.byteLength,upload_status:"verified",
     readback_verified_at:"2026-12-21T16:30:00.000Z"

@@ -494,7 +494,25 @@ jobs:
           kotlin=kotlin_versions[0] if len(kotlin_versions)==1 else None
           if not agp or not kotlin or agp not in plugins.values() or kotlin not in [v for k,v in plugins.items() if isinstance(k,str) and k.startswith("org.jetbrains.kotlin.")]:
               raise SystemExit("capsule_plugin_versions_not_bound_to_static_plan")
-          created=gen.build(resolver_dir,source_sha,revision_id,agp,kotlin,repositories,output)
+          resolver_manifest=json.loads((pathlib.Path(resolver_dir)/"resolver-manifest.json").read_text(encoding="utf-8"))
+          gradle_url=resolver_manifest.get("gradle_distribution_url")
+          gradle_sha=resolver_manifest.get("gradle_distribution_sha256")
+          if not isinstance(gradle_url,str) or not isinstance(gradle_sha,str):
+              raise SystemExit("capsule_gradle_distribution_metadata_missing")
+          gradle_path=pathlib.Path(output).with_name("gradle-distribution.zip")
+          import hashlib,urllib.request
+          request=urllib.request.Request(gradle_url,headers={"User-Agent":"PALAPA-DevStudio-Capsule/1"})
+          total=0
+          with urllib.request.urlopen(request,timeout=90) as response, gradle_path.open("wb") as stream:
+              while True:
+                  block=response.read(1024*1024)
+                  if not block: break
+                  total+=len(block)
+                  if total>250*1024*1024: raise SystemExit("capsule_gradle_distribution_size_rejected")
+                  stream.write(block)
+          if hashlib.sha256(gradle_path.read_bytes()).hexdigest()!=gradle_sha:
+              raise SystemExit("capsule_gradle_distribution_digest_mismatch")
+          created=gen.build(resolver_dir,source_sha,revision_id,agp,kotlin,repositories,str(gradle_path),output)
           checked=verify.verify(output,source_sha)
           if not created.get("ok") or not checked.get("ok") or checked.get("revision_id")!=revision_id:
               raise SystemExit("capsule_post_generation_verification_failed")
@@ -504,7 +522,7 @@ jobs:
                  "Capsule bytes: "+str(pathlib.Path(output).stat().st_size),
                  "Cached artifacts: "+str(checked["artifact_count"]),
                  "Cached artifact bytes: "+str(checked["artifact_bytes"]),
-                 "Gradle distribution remains separately SHA-256 pinned for offline runner provisioning.",
+                 "Gradle distribution ZIP is included and SHA-256 verified inside the capsule.",
                  "B2 admission/read-back is still pending; this is not a Build Center acceptance."]
           with pathlib.Path(summary).open("a",encoding="utf-8") as f: f.write("\\n".join(lines)+"\\n")
           print(json.dumps({"ok":True,"capsule_sha256":checked["capsule_sha256"],

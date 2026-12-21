@@ -89,7 +89,7 @@ image_required = (
     "ANDROID_HOME/platforms/android-36", "build-tools/36.0.0",
     "build-tools/36.0.0/apksigner", "build-tools/36.0.0/aapt",
     "/internal/b2-revision-runner/android-sandbox-image-attestations",
-    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
+    "(github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'",
 )
 for needle in image_required:
     if needle not in image_workflow:

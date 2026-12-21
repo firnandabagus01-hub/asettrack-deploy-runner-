@@ -263,10 +263,10 @@ def main():
             (out/"gradle").mkdir(exist_ok=True)
             shutil.copy2(metadata,out/"gradle"/"verification-metadata.xml")
             # Preserve only the bounded trusted dependency cache for later offline capsule assembly.
-            cache_source=gradle_user_home/"caches"
+            cache_source=gradle_user_home/"caches"/"modules-2"
             if not cache_source.is_dir() or cache_source.is_symlink():
                 raise ValueError("trusted_dependency_cache_missing")
-            cache_target=out/"gradle-home"/"caches"
+            cache_target=out/"gradle-home"/"caches"/"modules-2"
             cache_target.mkdir(parents=True,exist_ok=True)
             cache_bytes=0
             cache_files=0

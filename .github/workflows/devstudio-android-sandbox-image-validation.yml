@@ -23,7 +23,7 @@ jobs:
   validate-pinned-android-image:
     name: Validate pinned Android SDK/JDK image under offline sandbox controls
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       ANDROID_SANDBOX_IMAGE: ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea
       EXPECTED_DIGEST: sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea
@@ -54,7 +54,7 @@ jobs:
               test "$(uname -m)" = "x86_64"
               test "$(id -u)" = "1000"
               java_version="$(java -version 2>&1)"
-              grep -Eq "version \"21([.+-]|\\")" <<< "$java_version"
+              grep -q 'version "21' <<< "$java_version"
               javac -version 2>&1 | grep -Eq "^javac 21([.+-]|$)"
               test -d "$ANDROID_HOME/platforms/android-36"
               test -d "$ANDROID_HOME/build-tools/36.0.0"

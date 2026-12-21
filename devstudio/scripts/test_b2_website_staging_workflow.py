@@ -206,6 +206,7 @@ android_order=[
 ]
 if [android_workflow.index(item) for item in android_order] != sorted(android_workflow.index(item) for item in android_order):
     raise SystemExit("FAIL: Android staging phases are not ordered source -> capsule -> offline build -> B2 APK receipt")
+android_source_workflow=Path(".github/workflows/devstudio-b2-source-verification.yml").read_text(encoding="utf-8")
 if android_source_workflow.index("Submit the offline verification report") > android_source_workflow.index("Admit verified Android dependency capsule"):
     raise SystemExit("FAIL: Android dependency capsule must be admitted only after immutable source attestation")
 image_workflow=Path(".github/workflows/devstudio-android-sandbox-image-validation.yml").read_text(encoding="utf-8")

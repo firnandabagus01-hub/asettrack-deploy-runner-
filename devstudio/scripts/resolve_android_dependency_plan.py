@@ -166,7 +166,7 @@ def main():
             (project/"settings.gradle").write_text("rootProject.name = 'devstudio-trusted-dependency-resolver'\n",encoding="utf-8")
             (project/"build.gradle").write_text(gradle_build(plan,plugins),encoding="utf-8")
             command=[str(gradle_home),"--no-daemon","--no-configuration-cache","--stacktrace",
-                     "--write-locks","--write-verification-metadata","sha256","resolveTrustedPlan"]
+                     "--max-workers=2","--write-locks","--write-verification-metadata","sha256","resolveTrustedPlan"]
             result=subprocess.run(command,cwd=project,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                                   text=True,timeout=900,check=False,env={**os.environ,"GRADLE_USER_HOME":str(root/"gradle-user-home")})
             if result.returncode:

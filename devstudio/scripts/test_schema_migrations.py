@@ -755,12 +755,12 @@ def main():
     image_digest = "sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea"
     db.execute(
         """INSERT INTO android_sandbox_image_attestations
-           (attestation_id,image_ref,image_digest,platform,jdk_major,android_platform,
+           (attestation_id,project_id,image_ref,image_digest,platform,jdk_major,android_platform,
             build_tools_version,repository_id,owner_id,workflow_sha,workflow_ref,
             environment,run_id,run_attempt,status,verified_at)
-           VALUES(?,?,?,'linux/amd64',21,36,'36.0.0','1488826638','352497178',?,
+           VALUES(?,?,?,?, 'linux/amd64',21,36,'36.0.0','1488826638','352497178',?,
                   'refs/heads/main','staging',?,1,'verified','2026-12-21T00:03:00.000Z')""",
-        ("android-image-attestation-1",image_ref,image_digest,"e"*40,"100000000100"),
+        ("android-image-attestation-1","p3",image_ref,image_digest,"e"*40,"100000000100"),
     )
     rejected(
         db,

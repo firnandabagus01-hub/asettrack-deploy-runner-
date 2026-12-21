@@ -94,4 +94,12 @@ if "actions/checkout" in image_workflow or re.search(r"(?i)secrets\.",image_work
     raise SystemExit("FAIL: Android sandbox image validation must remain source-free and secret-free")
 if "android-capsule-download" not in android_workflow or "c.status='verified'" not in Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8"):
     raise SystemExit("FAIL: Android build must consume only a verified revision-bound B2 capsule")
+artifact_download=Path("devstudio/worker/src/project-artifact-download-handler.js").read_text(encoding="utf-8")
+if "downloadLargeFile" not in artifact_download or "MAX_ANDROID_ARTIFACT_BYTES" not in artifact_download:
+    raise SystemExit("FAIL: Android APK download must stream from B2 without buffering large artifacts in Worker memory")
+if "upload_ticket_consumed_at" not in artifact_download or "readback_verified_at" not in artifact_download:
+    raise SystemExit("FAIL: Android APK download must require the consumed artifact ticket and independent B2 read-back receipt")
+ui=Path("devstudio/pages/app.js").read_text(encoding="utf-8")
+if "Unduh APK · streaming B2" not in ui or 'if(job.target==="android-group")' not in ui:
+    raise SystemExit("FAIL: Build Center must stream APK downloads rather than buffer large blobs")
 print("PASS: Android Group staging is present but fail-closed until exact B2 capsule and image attestations are deployed and verified")

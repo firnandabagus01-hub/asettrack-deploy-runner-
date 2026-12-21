@@ -128,9 +128,9 @@ export async function createB2ArtifactVault({
           readerAllowed.buckets[0]?.id !== expectedBucketId || readerAllowed.buckets[0]?.name !== expectedBucketName ||
           readerAllowed.namePrefix !== KEY_PREFIX)
         throw new Error("b2_artifact_reader_scope_or_capabilities_rejected");
-      let readerApiBase = apiOrigin(readerStorage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
-      let readerDownloadBase = apiOrigin(readerStorage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
-      let readerToken = readerAuth.authorizationToken;
+      readerApiBase = apiOrigin(readerStorage.apiUrl, /^api[0-9]+\.backblazeb2\.com$/i);
+      readerDownloadBase = apiOrigin(readerStorage.downloadUrl, /^f[0-9]+\.backblazeb2\.com$/i);
+      readerToken = readerAuth.authorizationToken;
   }
 
   async function apiJson(endpoint, body, readOnly = false) {

@@ -1667,6 +1667,7 @@ test("Android capsule read-back streams the exact finishing B2 object to its OID
         };
       }};
     }
+    batch:async statements=>statements.map(()=>({success:true,meta:{changes:1}})),
   };
   const response=await handleB2RevisionRunnerRequest({
     request:request("/internal/b2-revision-runner/android-capsule-readback",{
@@ -1717,6 +1718,7 @@ test("Android capsule finalization only records the runner-computed exact SHA-25
         };
       }};
     }
+    batch:async statements=>statements.map(()=>({success:true,meta:{changes:1}})),
   };
   const response=await handleB2RevisionRunnerRequest({
     request:request("/internal/b2-revision-runner/android-capsule-finalize",{

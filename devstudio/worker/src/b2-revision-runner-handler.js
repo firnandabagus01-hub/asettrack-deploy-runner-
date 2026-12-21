@@ -175,7 +175,7 @@ async function readBoundedJson(request, maximum) {
 }
 async function readBoundedBytes(request, maximum) {
   const declared = request.headers.get("content-length");
-  const validLength = declared !== null && /^\\d+$/.test(declared) &&
+  const validLength = declared !== null && /^\d+$/.test(declared) &&
     Number.isSafeInteger(Number(declared));
   const expected = validLength ? Number(declared) : null;
   if (expected !== null && expected > maximum)

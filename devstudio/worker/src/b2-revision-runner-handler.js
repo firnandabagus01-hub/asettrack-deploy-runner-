@@ -956,7 +956,8 @@ export async function handleB2RevisionRunnerRequest({
     if (auth.response) return auth.response;
     const body=await readBoundedJson(request,2048);
     if (!body || typeof body!=="object" || Array.isArray(body) ||
-        Object.keys(body).join(",")!=="revision_id" ||
+        Object.keys(body).sort().join(",")!=="job_id,revision_id" ||
+        typeof body.job_id!=="string" || !/^[A-Za-z0-9-]{16,64}$/.test(body.job_id) ||
         typeof body.revision_id!=="string" ||
         !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id))
       return reject("invalid_android_capsule_download_request");
@@ -970,11 +971,16 @@ export async function handleB2RevisionRunnerRequest({
         "INNER JOIN revisions r ON r.project_id=c.project_id AND r.revision_id=c.revision_id "+
         "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
         "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
-        "WHERE c.revision_id=? AND c.status='verified' AND c.readback_verified_at IS NOT NULL "+
-        "AND p.slug='asettrack-android' AND p.status='active' "+
+        "INNER JOIN jobs j ON j.project_id=c.project_id AND j.revision_id=c.revision_id "+
+        "INNER JOIN b2_revision_build_tickets t ON t.job_id=j.job_id AND t.revision_id=j.revision_id "+
+        "AND t.ticket_kind='build-download' AND t.run_id=? AND t.run_attempt=? AND t.consumed_at IS NOT NULL "+
+        "WHERE c.revision_id=? AND j.job_id=? AND j.target='android-group' "+
+        "AND j.status='running' AND j.runner_run_id=? AND c.status='verified' "+
+        "AND c.readback_verified_at IS NOT NULL AND p.slug='asettrack-android' AND p.status='active' "+
         "AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256 "+
         "ORDER BY c.readback_verified_at DESC,c.capsule_id DESC LIMIT 1"
-      ).bind(body.revision_id).first();
+      ).bind(auth.claims.runId,Number(auth.claims.runAttempt),body.revision_id,
+        body.job_id,auth.claims.runId).first();
       if (!capsule || capsule.source_sha256!==capsule.revision_source_sha256 ||
           capsule.manifest_sha256!==capsule.revision_manifest_sha256)
         return reject("verified_android_dependency_capsule_not_found",404);

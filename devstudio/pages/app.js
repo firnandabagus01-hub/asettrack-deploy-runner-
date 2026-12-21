@@ -585,30 +585,40 @@ function renderWorkspaceData(){
       const card=element("article","live-row");
       card.append(element("b","","Unduh "+job.target.toUpperCase()+" · "+job.job_id));
       card.append(element("span","","SHA-256: "+job.artifact_sha256));
-      const button=element("button","button-primary","Unduh artefak");
-      button.type="button";
-      button.addEventListener("click",async()=>{
-        button.disabled=true;button.textContent="Memverifikasi dan mengunduh…";
-        try{
-          const response=await fetch("/api/v1/projects/"+encodeURIComponent(job.project_slug)+
-            "/jobs/"+encodeURIComponent(job.job_id)+"/artifact",{credentials:"same-origin",cache:"no-store",headers:{accept:"application/octet-stream"}});
-          if(response.status===401){location.replace("/login");throw Error("Sesi berakhir. Silakan masuk kembali.")}
-          if(!response.ok)throw Error("Unduhan ditolak ("+response.status+"). Artefak belum tersedia atau pemeriksaan keamanan gagal.");
-          const digest=response.headers.get("x-artifact-sha256");
-          if(digest!==job.artifact_sha256)throw Error("Checksum respons tidak cocok dengan metadata job; file tidak disimpan.");
-          const blob=await response.blob();
-          if(!blob.size)throw Error("Artefak kosong; file tidak disimpan.");
-          const objectUrl=URL.createObjectURL(blob);
-          const link=element("a");
-          link.href=objectUrl;
-          link.download="palapa-"+job.target+"-"+job.job_id+(job.target==="android-group"?".apk":".zip");
-          document.body.append(link);link.click();link.remove();
-          setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
-          toast("Checksum cocok. Unduhan dimulai.");
-        }catch(error){toast(String(error?.message||"Unduhan gagal."))}
-        finally{button.disabled=false;button.textContent="Unduh artefak"}
-      });
-      card.append(button);artifacts.append(card);
+      const artifactUrl="/api/v1/projects/"+encodeURIComponent(job.project_slug)+
+        "/jobs/"+encodeURIComponent(job.job_id)+"/artifact";
+      if(job.target==="android-group"){
+        const link=element("a","button-primary","Unduh APK · streaming B2");
+        link.href=artifactUrl;
+        link.download="palapa-android-group-"+job.job_id+".apk";
+        link.title="Worker mengirim APK langsung dari B2 setelah memeriksa receipt read-back SHA-256.";
+        card.append(link);
+      }else{
+        const button=element("button","button-primary","Unduh artefak");
+        button.type="button";
+        button.addEventListener("click",async()=>{
+          button.disabled=true;button.textContent="Memverifikasi dan mengunduh…";
+          try{
+            const response=await fetch(artifactUrl,{credentials:"same-origin",cache:"no-store",headers:{accept:"application/octet-stream"}});
+            if(response.status===401){location.replace("/login");throw Error("Sesi berakhir. Silakan masuk kembali.")}
+            if(!response.ok)throw Error("Unduhan ditolak ("+response.status+"). Artefak belum tersedia atau pemeriksaan keamanan gagal.");
+            const digest=response.headers.get("x-artifact-sha256");
+            if(digest!==job.artifact_sha256)throw Error("Checksum respons tidak cocok dengan metadata job; file tidak disimpan.");
+            const blob=await response.blob();
+            if(!blob.size)throw Error("Artefak kosong; file tidak disimpan.");
+            const objectUrl=URL.createObjectURL(blob);
+            const link=element("a");
+            link.href=objectUrl;
+            link.download="palapa-website-"+job.job_id+".zip";
+            document.body.append(link);link.click();link.remove();
+            setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
+            toast("Checksum cocok. Unduhan dimulai.");
+          }catch(error){toast(String(error?.message||"Unduhan gagal."))}
+          finally{button.disabled=false;button.textContent="Unduh artefak"}
+        });
+        card.append(button);
+      }
+      artifacts.append(card);
     }
     buildPanel.append(artifacts);
   }

@@ -1676,7 +1676,7 @@ test("Android build admission atomically issues one-time source and failure tick
     return null;
   }});
   const response=await handleB2RevisionRunnerRequest({
-    request("/internal/b2-revision-runner/android-build-tickets",{
+    request:request("/internal/b2-revision-runner/android-build-tickets",{
       body:{job_id:"android-job-12345678",revision_id:"b2-android-revision"}
     }),
     env:{...env,DB:db},verifyOidc:androidVerifyOidc

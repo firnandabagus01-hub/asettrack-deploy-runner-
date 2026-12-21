@@ -1357,10 +1357,11 @@ test("Android result ticket is isolated to Android OIDC and exact verified stagi
   assert.deepEqual(expectedOidc.eventNames,["workflow_dispatch","push"]);
   assert.match(insertedSql,/INSERT INTO b2_revision_build_tickets/);
   assert.equal(insertedArgs[6],"android-group");
-  assert.equal(insertedArgs[13],claims.repositoryId);
-  assert.equal(insertedArgs[14],claims.ownerId);
-  assert.equal(insertedArgs[16],"refs/heads/main");
-  assert.equal(insertedArgs[17],"staging");
+  assert.equal(insertedArgs[9],claims.repositoryId);
+  assert.equal(insertedArgs[10],claims.ownerId);
+  assert.equal(insertedArgs[12],"refs/heads/main");
+  assert.equal(insertedArgs[13],claims.runId);
+  assert.equal(insertedArgs[14],Number(claims.runAttempt));
 });
 
 test("Android result ticket rejects non-artifact ticket kinds", async () => {

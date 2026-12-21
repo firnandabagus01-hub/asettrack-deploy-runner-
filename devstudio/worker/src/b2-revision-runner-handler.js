@@ -2133,9 +2133,7 @@ export async function handleB2RevisionRunnerRequest({
         return reject("b2_build_ticket_already_consumed",409);
       const headers = new Headers({
         "content-type":"application/zip","content-length":String(archive.byteLength),
-        "content-disposition":androidBuildDownload
-          ? 'attachment; filename="android-source.zip"'
-          : 'attachment; filename="website-source.zip"',
+        "content-disposition":'attachment; filename="website-source.zip"',
         "x-source-sha256":row.source_sha256,"x-manifest-sha256":row.manifest_sha256,
         "x-palapa-manifest":base64url(manifest.bytes),"x-b2-build-ticket-id":row.ticket_id,
         "cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"

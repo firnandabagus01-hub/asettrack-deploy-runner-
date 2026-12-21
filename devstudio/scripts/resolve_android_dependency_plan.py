@@ -25,6 +25,10 @@ def sha256(path):
             digest.update(block)
     return digest.hexdigest()
 
+def safe_version(value):
+    return (isinstance(value,str) and bool(re.fullmatch(r"[A-Za-z0-9_.-]+",value))
+            and not value.startswith("latest.") and value.lower() not in ("latest","release","integration"))
+
 def validate_plan(plan):
     if not isinstance(plan,dict) or plan.get("ok") is not True:
         raise ValueError("dependency_plan_not_ready")
@@ -49,19 +53,19 @@ def validate_plan(plan):
         if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9_.-]+",name):
             raise ValueError("dependency_plan_name_rejected")
         if item.get("platform") is True:
-            if not isinstance(version,str) or not re.fullmatch(r"[A-Za-z0-9_.+_-]+",version):
+            if not safe_version(version):
                 raise ValueError("dependency_plan_bom_version_missing")
         elif item.get("version_managed_by_bom") is True:
             if not isinstance(item.get("bom_coordinate"),str) or not COORD.fullmatch(item["bom_coordinate"]):
                 raise ValueError("dependency_plan_bom_binding_invalid")
-        elif not isinstance(version,str) or not re.fullmatch(r"[A-Za-z0-9_.+_-]+",version):
+        elif not safe_version(version):
             raise ValueError("dependency_plan_version_missing")
     plugins=[]
     for item in plan.get("plugin_aliases",[])+plan.get("direct_plugins",[]):
         plugin_id,version=item.get("id"),item.get("version")
         if not isinstance(plugin_id,str) or not PLUGIN.fullmatch(plugin_id):
             raise ValueError("dependency_plan_plugin_id_rejected")
-        if not isinstance(version,str) or not re.fullmatch(r"[A-Za-z0-9_.+_-]+",version):
+        if not safe_version(version):
             raise ValueError("dependency_plan_plugin_version_rejected")
         plugins.append((plugin_id,version))
     if not plugins:

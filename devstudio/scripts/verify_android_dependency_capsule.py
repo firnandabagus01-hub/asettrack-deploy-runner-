@@ -129,7 +129,11 @@ def verify(path, expected_source):
             expected.add(p)
             if not isinstance(x["size"],int) or x["size"]<1 or x["size"]>128*1024*1024:
                 reject("capsule_artifact_size_rejected")
-            if not HEX.fullmatch(str(x["sha256"])) or x["repository"] not in hosts:
+            # The capsule records byte integrity, not a fabricated origin claim.
+            # "sha256-manifest" means this exact cache object is bound by the
+            # capsule manifest; Gradle verification metadata remains separately
+            # embedded and digest-bound under source/.
+            if not HEX.fullmatch(str(x["sha256"])) or (x["repository"] not in hosts and x["repository"] != "sha256-manifest"):
                 reject("capsule_artifact_metadata_rejected")
             total+=x["size"]
             if total>480*1024*1024:

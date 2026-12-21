@@ -95,7 +95,7 @@ class TrustedAndroidResolverTests(unittest.TestCase):
 
     def test_resolver_preserves_bounded_gradle_dependency_cache(self):
         source=SCRIPT.read_text(encoding="utf-8")
-        self.assertIn("MAX_CACHE_BYTES = 480 * 1024 * 1024",source)
+        self.assertIn("MAX_CACHE_BYTES = 960 * 1024 * 1024",source)
         self.assertIn("MAX_CACHE_FILES = 50000",source)
         self.assertIn('cache_source=gradle_user_home/"caches"/"modules-2"',source)
         self.assertIn('cache_target=out/"gradle-home"/"caches"/"modules-2"',source)

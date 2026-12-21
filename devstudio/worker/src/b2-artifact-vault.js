@@ -1,3 +1,5 @@
+import { Sha256Stream } from "./sha256-stream.js";
+
 const AUTH_URL = "https://api.backblazeb2.com/b2api/v4/b2_authorize_account";
 const PREFIX = "devstudio/artifacts/";
 const KEY_PREFIX = "devstudio/artifacts/";
@@ -322,12 +324,14 @@ export async function createB2ArtifactVault({
         contentType: receipt.contentType, finished: true, readbackVerified: false
       });
     },
-    async readbackLargeFileParts({ fileId, parts, expectedBytes }) {
+    async readbackLargeFileParts({ fileId, parts, expectedBytes, expectedSha256 }) {
       if (typeof fileId !== "string" || !/^[A-Za-z0-9_-]{8,256}$/.test(fileId) ||
           !Array.isArray(parts) || parts.length < 1 || parts.length > 10000 ||
-          !Number.isSafeInteger(expectedBytes) || expectedBytes < 1 || expectedBytes > 1280 * 1024 * 1024)
+          !Number.isSafeInteger(expectedBytes) || expectedBytes < 1 || expectedBytes > 1280 * 1024 * 1024 ||
+          !SHA256.test(expectedSha256 || ""))
         throw new Error("b2_artifact_large_file_readback_rejected");
       let offset = 0;
+      const wholeFileHash = new Sha256Stream();
       for (let i = 0; i < parts.length; i++) {
         const part = parts[i];
         if (!part || part.partNumber !== i + 1 ||
@@ -346,14 +350,20 @@ export async function createB2ArtifactVault({
         const bytes = await readBytes(response, part.contentLength);
         const actual = await crypto.subtle.digest("SHA-1", bytes);
         const actualSha1 = Array.from(new Uint8Array(actual), b => b.toString(16).padStart(2, "0")).join("");
-        bytes.fill(0);
-        if (actualSha1 !== part.contentSha1)
+        if (actualSha1 !== part.contentSha1) {
+          bytes.fill(0);
           throw new Error("b2_artifact_large_file_readback_part_mismatch");
+        }
+        wholeFileHash.update(bytes);
+        bytes.fill(0);
         offset = end + 1;
       }
       if (offset !== expectedBytes) throw new Error("b2_artifact_large_file_readback_size_mismatch");
+      const actualSha256 = wholeFileHash.digestHex();
+      if (actualSha256 !== expectedSha256)
+        throw new Error("b2_artifact_large_file_readback_sha256_mismatch");
       return Object.freeze({ fileId, readbackVerified: true, verifiedBytes: offset,
-        verification: "independent-b2-range-readback-per-part-sha1" });
+        sha256: actualSha256, verification: "independent-b2-range-readback-full-sha256-and-part-sha1" });
     }
   });
 }

@@ -61,7 +61,8 @@ def inspect_archive(path):
         plugin_access={accessor(k):k for k in plugins}
         declarations=[]
         unknown=[]
-        plugin_refs=[]\n        direct_plugins=[]
+        plugin_refs=[]
+        direct_plugins=[]
         direct_pattern=re.compile(r"""(?m)^\s*("""+"|".join(CONFIGS)+r""")\s*\(\s*(?:platform\s*\(\s*)?libs\.([A-Za-z0-9_.-]+)\s*\)?\s*\)?""")
         add_pattern=re.compile(r"""(?m)^\s*add\s*\(\s*["']("""+"|".join(CONFIGS)+r""")["']\s*,\s*(?:platform\s*\(\s*)?libs\.([A-Za-z0-9_.-]+)\s*\)?\s*\)""")
         direct_coord=re.compile(r"""(?m)^\s*("""+"|".join(CONFIGS)+r""")\s*\(\s*(?:platform\s*\(\s*)?["']([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([^"'\s]+)["']\s*\)?\s*\)?""")

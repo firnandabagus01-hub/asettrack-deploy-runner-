@@ -1498,3 +1498,65 @@ test("Android multipart part endpoint reserves a unique part before B2 upload an
   assert.ok(seen.find(x=>x.sql?.includes("INSERT INTO android_b2_artifact_upload_parts")));
   assert.ok(seen.find(x=>x.sql?.includes("SET status='verified',completed_at")));
 });
+
+test("Android multipart finalize requires every verified part and independent B2 SHA-256 read-back", async () => {
+  const uploadId="22222222-2222-4222-8222-222222222222";
+  const expectedSha="c".repeat(64);
+  const upload={
+    upload_id:uploadId,job_id:"android-job-12345678",project_id:"project-asettrack-android",
+    revision_id:"b2-android-revision",target:"android-group",ticket_id:"ticket-android-1",
+    b2_file_id:"4_z-android-large-file",object_key:"devstudio/artifacts/project-asettrack-android/job-android/release.apk",
+    file_name:"release.apk",content_type:"application/vnd.android.package-archive",
+    expected_sha256:expectedSha,expected_bytes:4,part_count:1,run_id:claims.runId,run_attempt:1,
+    status:"uploading",job_status:"running",runner_run_id:claims.runId,
+    repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+    workflow_ref:claims.ref,environment:claims.environment
+  };
+  const seen=[];
+  const db={
+    prepare(sql){
+      return {bind(...args){
+        return {
+          sql,args,
+          first:async()=>{
+            seen.push(sql);
+            if(sql.includes("SELECT u.*,j.status"))return upload;
+            if(sql.includes("SELECT status FROM android_b2_artifact_uploads"))return {status:"finishing"};
+            if(sql.includes("SELECT COUNT(*) AS count"))return {count:0};
+            if(sql.includes("SELECT status,readback_verified_at"))return {status:"verified",readback_verified_at:"2026-12-21T15:00:00.000Z"};
+            return null;
+          },
+          all:async()=>({results:[{part_number:1,content_length:4,sha1:"d".repeat(40),b2_file_id:upload.b2_file_id}]}),
+          run:async()=>({success:true,meta:{changes:1}})
+        };
+      }};
+    },
+    batch:async statements=>statements.map(()=>({success:true,meta:{changes:1}}))
+  };
+  let readbackArgs,finishCalled=false;
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-artifact-finalize",{
+      body:{upload_id:uploadId}
+    }),
+    env:{...env,DB:db},verifyOidc,
+    artifactVaultFactory:async()=>({
+      readbackLargeFileParts:async args=>{
+        readbackArgs=args;
+        return {readbackVerified:true,verifiedBytes:4,sha256:expectedSha};
+      },
+      finishLargeFile:async()=>{finishCalled=true;throw new Error("should_not_finish_if_already_readable");}
+    })
+  });
+  const payload=await response.json();
+  assert.equal(response.status,201,JSON.stringify(payload));
+  assert.equal(payload.status,"verified");
+  assert.equal(payload.readback_verified,true);
+  assert.equal(payload.sha256,expectedSha);
+  assert.equal(readbackArgs.fileId,upload.b2_file_id);
+  assert.equal(readbackArgs.parts[0].partNumber,1);
+  assert.equal(readbackArgs.expectedBytes,4);
+  assert.equal(readbackArgs.expectedSha256,expectedSha);
+  assert.equal(finishCalled,false);
+  assert.ok(seen.some(sql=>sql.includes("SET status='finishing'")));
+  assert.ok(seen.some(sql=>sql.includes("SET status='verified'")));
+});

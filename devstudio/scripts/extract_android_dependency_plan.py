@@ -87,7 +87,7 @@ def inspect_archive(path):
                     "platform":"platform" in match.group(0)})
             for match in direct_coord.finditer(text):
                 cfg,group,name,version=match.groups()
-                declarations.append({"file":file,"configuration":cfg,"coordinate":f"{group}:{name}:{version}"})
+                declarations.append({"file":file,"configuration":cfg,"group":group,"name":name,"version":version,"coordinate":f"{group}:{name}:{version}"})
             for match in plugin_pattern.finditer(text):
                 ref=match.group(1); alias=plugin_access.get(ref)
                 if not alias: unknown.append({"file":file,"reference":ref,"kind":"plugin"}); continue
@@ -106,7 +106,7 @@ def inspect_archive(path):
         declarations=sorted(unique.values(),key=lambda x:(x.get("file",""),x.get("configuration",""),x.get("alias",x.get("coordinate",""))))
         plugin_refs=sorted({json.dumps(x,sort_keys=True):x for x in plugin_refs}.values(),key=lambda x:(x["file"],x["alias"]))
         if unknown: raise ValueError("dependency_plan_unknown_catalog_alias")
-        unresolved=[d for d in declarations if not d.get("group") or not d.get("name") or not d.get("version") and not d.get("platform")]
+        platform_groups={d.get("group") for d in declarations if d.get("platform") and d.get("group")}\n        for d in declarations:\n            if not d.get("version") and d.get("group") in platform_groups: d["version_managed_by_bom"]=True\n        unresolved=[d for d in declarations if not d.get("group") or not d.get("name") or not d.get("version") and not d.get("platform") and not d.get("version_managed_by_bom")]
         return {"ok":not unresolved,"status":"static_plan_extracted" if not unresolved else "static_plan_has_unresolved_versions",
             "source_archive_sha256":hashlib.sha256(raw).hexdigest(),"version_catalog_path":catalog_path,
             "gradle_files":sorted(gradle),"dependency_declarations":declarations,

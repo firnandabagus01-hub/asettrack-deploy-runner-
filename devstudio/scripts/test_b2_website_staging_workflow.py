@@ -182,7 +182,7 @@ for label,needle in android_required.items():
         raise SystemExit("FAIL: Android staging "+label+" missing")
 if "id-token: write" not in android_workflow or "environment: staging" not in android_workflow:
     raise SystemExit("FAIL: Android staging OIDC/environment boundary missing")
-if re.search(r"(?i)secrets\\.",android_workflow):
+if re.search(r"(?i)secrets\.",android_workflow):
     raise SystemExit("FAIL: Android staging must not receive repository secrets or signing material")
 for label,pattern in {
     "GitHub Actions cache":r"actions/cache",

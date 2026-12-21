@@ -568,7 +568,7 @@ async function createProjectJob(request, session, env, config, slug) {
     return forbidden();
   if (!["operator", "admin"].includes(session.role)) return forbidden();
   // Build Center has its own narrow feature flag; never require or enable the
-  // global private API switch just to admit an audited Website Staging request.
+  // global private API switch just to admit audited B2-native staging requests.
   if (env.DEVSTUDIO_BUILD_CENTER_ENABLED !== "true" || !env.DB || !env.API_RATE_LIMITER ||
       typeof env.DB.batch !== "function") return unavailable();
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json"))
@@ -586,7 +586,7 @@ async function createProjectJob(request, session, env, config, slug) {
       body.revision_id.length > 128 ||
       typeof body.target !== "string" || typeof body.environment !== "string")
     return json({ error: "invalid_build_request" }, 400);
-  if (body.target !== "website" || body.environment !== "staging")
+  if (!["website","android-group"].includes(body.target) || body.environment !== "staging")
     return json({ error: "build_target_not_available" }, 409);
   try {
     const ip = request.headers.get("cf-connecting-ip");

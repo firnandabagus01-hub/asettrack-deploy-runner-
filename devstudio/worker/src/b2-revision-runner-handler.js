@@ -1806,6 +1806,76 @@ export async function handleB2RevisionRunnerRequest({
     } finally { bytes.fill(0); }
   }
 
+
+  // Android failure callback consumes a distinct run-bound failure ticket.
+  if (url.pathname === "/internal/b2-revision-runner/android-job-failure") {
+    if (request.method!=="POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-android-staging.yml"));
+    if (auth.response) return auth.response;
+    const ticket=ticketBearer(new Request(request.url,{headers:{
+      "x-b2-revision-ticket":request.headers.get("x-b2-build-ticket") || ""
+    }}));
+    if (!ticket) return reject("unauthorized",401);
+    const body=await readBoundedJson(request,2048);
+    if (!body || typeof body!=="object" || Array.isArray(body) ||
+        Object.keys(body).join(",")!=="reason_code" ||
+        typeof body.reason_code!=="string" || !/^[a-z0-9_]{1,80}$/.test(body.reason_code))
+      return reject("invalid_android_build_failure_report");
+    const claims=auth.claims;
+    const hash=await sha256Hex(new TextEncoder().encode(ticket));
+    try {
+      const row=await env.DB.prepare(
+        "SELECT t.ticket_id,t.project_id,t.job_id,t.run_id,t.run_attempt,j.revision_id "+
+        "FROM b2_revision_build_tickets t INNER JOIN jobs j ON j.job_id=t.job_id "+
+        "WHERE t.ticket_sha256=? AND t.ticket_kind='job-failure' AND t.target='android-group' "+
+        "AND t.consumed_at IS NULL AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now') "+
+        "AND j.target='android-group' AND j.status='running' AND j.runner_run_id=t.run_id"
+      ).bind(hash).first();
+      if (!row) return reject("android_build_failure_ticket_not_found_or_expired",404);
+      const ticketIdentity=await env.DB.prepare(
+        "SELECT ticket_id FROM b2_revision_build_tickets WHERE ticket_id=? "+
+        "AND repository_id=? AND owner_id=? AND workflow_sha=? AND workflow_ref=? "+
+        "AND environment=? AND run_id=? AND run_attempt=?"
+      ).bind(row.ticket_id,claims.repositoryId,claims.ownerId,claims.workflowSha,
+        claims.ref,claims.environment,claims.runId,Number(claims.runAttempt)).first();
+      if (!ticketIdentity) return reject("android_build_failure_workflow_identity_mismatch",403);
+      const finishedAt=new Date().toISOString();
+      const results=await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id=? "+
+          "AND consumed_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+        ).bind(finishedAt,row.ticket_id),
+        env.DB.prepare(
+          "UPDATE jobs SET status='failed',finished_at=? WHERE job_id=? AND target='android-group' "+
+          "AND status='running' AND runner_run_id=?"
+        ).bind(finishedAt,row.job_id,claims.runId),
+        env.DB.prepare(
+          "UPDATE android_b2_artifact_uploads SET status='failed' WHERE job_id=? "+
+          "AND run_id=? AND run_attempt=? AND status IN ('uploading','finishing')"
+        ).bind(row.job_id,claims.runId,Number(claims.runAttempt)),
+        env.DB.prepare(
+          "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) "+
+          "VALUES(?,?,?,?,?,?,?)"
+        ).bind("android-b2-build-failed:"+row.ticket_id,
+          "github-actions:"+claims.repositoryId+":"+claims.runId+":"+claims.runAttempt,
+          "build.android_b2_revision_job.failed","job",row.job_id,row.project_id,
+          JSON.stringify({reason_code:body.reason_code,revision_id:row.revision_id,
+            run_id:claims.runId,run_attempt:Number(claims.runAttempt)}))
+      ]);
+      if (!Array.isArray(results) || results.length!==4 || results.some(x=>x?.success===false))
+        return reject("android_build_failure_record_rejected",409);
+      const persisted=await env.DB.prepare(
+        "SELECT j.status,t.consumed_at FROM jobs j INNER JOIN b2_revision_build_tickets t "+
+        "ON t.job_id=j.job_id WHERE j.job_id=? AND j.status='failed' "+
+        "AND j.runner_run_id=? AND t.ticket_id=? AND t.consumed_at=?"
+      ).bind(row.job_id,claims.runId,row.ticket_id,finishedAt).first();
+      if (!persisted || persisted.status!=="failed" || persisted.consumed_at!==finishedAt)
+        return reject("android_build_failure_persistence_failed",503);
+      return json(200,{status:"failed",job_id:row.job_id,reason_code:body.reason_code,finished_at:finishedAt});
+    } catch { return unavailable(); }
+  }
+
   if (url.pathname === BUILD_FAILURE_PATH) {
     if (request.method!=="POST") return reject("method_not_allowed",405);
     const auth=await authenticate(request,env,verifyOidc,

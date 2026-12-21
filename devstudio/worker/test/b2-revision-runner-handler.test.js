@@ -1659,16 +1659,15 @@ test("Android queue exposes only jobs with exact attested source and read-back-v
 });
 
 test("Android build admission atomically issues one-time source and failure tickets only with verified capsule", async () => {
-  let lookupSql="",persistedArgs=[];
+  let admissionSql="",persistedArgs=[];
   const db=dbWith({first:async(sql,args)=>{
-    lookupSql=sql;
-    if(sql.includes("SELECT j.job_id,j.project_id,j.revision_id")) return {
+    if(sql.includes("SELECT j.job_id,j.project_id,j.revision_id")) { admissionSql=sql; return {
       job_id:"android-job-12345678",project_id:"project-asettrack-android",
       revision_id:"b2-android-revision",target:"android-group",
       source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
       capsule_sha256:"c".repeat(64),capsule_bytes:123456,
       capsule_object_key:"devstudio/artifacts/project-asettrack-android/dependency-capsules/capsule.zip"
-    };
+    }; }
     if(sql.includes("SELECT t.ticket_id,f.ticket_id AS failure_ticket_id")) {
       persistedArgs=args;
       return {ticket_id:args[0],failure_ticket_id:args[2],status:"running",runner_run_id:androidClaims.runId};
@@ -1689,7 +1688,7 @@ test("Android build admission atomically issues one-time source and failure tick
   assert.match(payload.failure_ticket,/^[A-Za-z0-9_-]{43}$/);
   assert.equal(payload.capsule_sha256,"c".repeat(64));
   assert.equal(payload.capsule_bytes,123456);
-  assert.match(lookupSql,/INNER JOIN android_dependency_capsules c/);
-  assert.match(lookupSql,/c\.status='verified'/);
+  assert.match(admissionSql,/INNER JOIN android_dependency_capsules c/);
+  assert.match(admissionSql,/c\.status='verified'/);
   assert.equal(persistedArgs.length,12);
 });

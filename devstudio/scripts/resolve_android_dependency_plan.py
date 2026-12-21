@@ -119,7 +119,7 @@ def gradle_build(plan,plugins):
       # has no source AGP plugin, so reproduce only this narrow attribute rule.
       'class AndroidJvmKotlinPlatformCompatibilityRule implements org.gradle.api.attributes.AttributeCompatibilityRule<String> {',
       '  void execute(org.gradle.api.attributes.CompatibilityCheckDetails<String> details) {',
-      '    if (details.consumerValue == "androidJvm" && details.producerValue == "jvm") details.compatible()',
+      '    if (details.consumerValue == "androidJvm" && (details.producerValue == "jvm" || details.producerValue == null)) details.compatible()',
       '  }',
       '}',
       'repositories { google(); maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }; mavenCentral(); maven { url = uri("https://plugins.gradle.org/m2") } }',

@@ -31,7 +31,8 @@ required = {
     "verified state is emitted": "already_verified=$already_verified",
     "manual Android verification status is checked before ticket": "Exact Android revision status lookup failed",
 
-    "static Android dependency preflight": "inspect_android_dependency_inputs.py",\n    "static dependency plan extraction": "extract_android_dependency_plan.py",
+    "static Android dependency preflight": "inspect_android_dependency_inputs.py",
+    "static dependency plan extraction": "extract_android_dependency_plan.py",
     "push/deploy-completion candidate resolution": 'if [[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_run" ]]',
     "normal verification ticket path": 'ticket_path="tickets"',
     "attested Android preflight ticket path": 'ticket_path="android-dependency-preflight-ticket"',

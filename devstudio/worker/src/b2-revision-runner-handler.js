@@ -1259,9 +1259,20 @@ export async function handleB2RevisionRunnerRequest({
           "build.android_b2_revision_job.succeeded","job",upload.job_id,upload.project_id,
           JSON.stringify({upload_id:upload.upload_id,object_key:upload.object_key,
             sha256:upload.expected_sha256,byte_length:upload.expected_bytes,
-            run_id:claims.runId,run_attempt:Number(claims.runAttempt)}))
+            run_id:claims.runId,run_attempt:Number(claims.runAttempt)})),
+        env.DB.prepare(
+          "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) "+
+          "VALUES(?,?,?,?,?,?,?)"
+        ).bind("android-b2-readback-verified:"+upload.upload_id,
+          "github-actions:"+claims.repositoryId+":"+claims.runId+":"+claims.runAttempt,
+          "build.android_b2_artifact.readback_verified","android_b2_artifact_upload",
+          upload.upload_id,upload.project_id,
+          JSON.stringify({job_id:upload.job_id,revision_id:upload.revision_id,
+            object_key:upload.object_key,sha256:upload.expected_sha256,
+            byte_length:upload.expected_bytes,run_id:claims.runId,
+            run_attempt:Number(claims.runAttempt)}))
       ]);
-      if (!Array.isArray(completed) || completed.length!==3 ||
+      if (!Array.isArray(completed) || completed.length!==4 ||
           completed.some(result=>result?.success===false))
         return reject("android_artifact_job_completion_batch_failed",409);
       const persisted=await env.DB.prepare(

@@ -1728,3 +1728,33 @@ test("Android sandbox image attestation accepts only the immutable published dig
   assert.equal(payload.android_platform,36);
   assert.equal(payload.build_tools_version,"36.0.0");
 });
+
+test("Android artifact finalize returns the verified receipt idempotently after job success", async () => {
+  const uploadId="66666666-6666-4666-8666-666666666666";
+  const db=dbWith({first:async(sql,args)=>{
+    assert.match(sql,/android_b2_artifact_uploads/);
+    assert.deepEqual(args,[uploadId,claims.runId,1]);
+    return {
+      upload_id:uploadId,job_id:"android-job-12345678",project_id:"project-asettrack-android",
+      revision_id:"b2-android-revision",object_key:"devstudio/artifacts/project-asettrack-android/android-job/release.apk",
+      expected_sha256:"d".repeat(64),expected_bytes:123456,part_count:1,
+      status:"verified",job_status:"succeeded",runner_run_id:claims.runId,
+      repository_id:claims.repositoryId,owner_id:claims.ownerId,workflow_sha:claims.workflowSha,
+      workflow_ref:claims.ref,environment:claims.environment,readback_verified_at:"2026-12-21T16:45:00.000Z"
+    };
+  }});
+  let batchCalled=false;
+  db.batch=async()=>{batchCalled=true;throw new Error("verified Android finalization must not repeat B2 writes");};
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-artifact-finalize",{
+      body:{upload_id:uploadId}
+    }),
+    env:{...env,DB:db},verifyOidc
+  });
+  const payload=await response.json();
+  assert.equal(response.status,200,JSON.stringify(payload));
+  assert.equal(payload.status,"verified");
+  assert.equal(payload.idempotent,true);
+  assert.equal(payload.readback_verified,true);
+  assert.equal(batchCalled,false);
+});

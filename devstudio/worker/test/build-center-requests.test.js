@@ -232,7 +232,7 @@ test("Build Center queues a verified B2-native Website revision without a legacy
   assert.match(calls[0].sql,/source_vault_registrations/);
   assert.match(calls[1].sql,/INSERT INTO jobs/);
   assert.match(calls[1].sql,/source_vault_registrations/);
-  assert.match(calls[2].sql,/build\.b2_website_staging\.requested/);
+  assert.match(calls[2].sql,/INSERT INTO audit_events/);
   assert.equal(calls[2].values[2],"build.b2_website_staging.requested");
   assert.match(calls[2].values[3],/b2-registration-01/);
 });

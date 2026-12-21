@@ -114,7 +114,17 @@ def resolve_bom_versions(plan):
 def gradle_build(plan,plugins):
     configs=plan["configuration_names"]
     lines=[
+      // Synthetic Android consumer compatibility: Android Gradle Plugin normally
+      // treats Kotlin JVM metadata as consumable on Android. The trusted resolver
+      // has no source AGP plugin, so reproduce only this narrow attribute rule.
+      'class AndroidJvmKotlinPlatformCompatibilityRule implements org.gradle.api.attributes.AttributeCompatibilityRule<String> {',
+      '  void execute(org.gradle.api.attributes.CompatibilityCheckDetails<String> details) {',
+      '    if (details.consumerValue == "androidJvm" && details.producerValue == "jvm") details.compatible()',
+      '  }',
+      '}',
       'repositories { google(); maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }; mavenCentral(); maven { url = uri("https://plugins.gradle.org/m2") } }',
+      'def kotlinPlatformAttribute = org.gradle.api.attributes.Attribute.of("org.jetbrains.kotlin.platform.type", String)',
+      'dependencies.attributesSchema.attribute(kotlinPlatformAttribute).compatibilityRules.add(AndroidJvmKotlinPlatformCompatibilityRule)',
       "dependencyLocking { lockAllConfigurations() }",
       "configurations {"
     ]

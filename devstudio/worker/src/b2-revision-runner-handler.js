@@ -309,7 +309,11 @@ export async function handleB2RevisionRunnerRequest({
       const ticket=base64url(crypto.getRandomValues(new Uint8Array(32)));
       const ticketId=crypto.randomUUID();
       const ticketHash=await sha256Hex(new TextEncoder().encode(ticket));
+      const failureTicket=base64url(crypto.getRandomValues(new Uint8Array(32)));
+      const failureTicketId=crypto.randomUUID();
+      const failureTicketHash=await sha256Hex(new TextEncoder().encode(failureTicket));
       const expiresAt=new Date(Date.now()+10*60*1000).toISOString();
+      const failureExpiresAt=new Date(Date.now()+60*60*1000).toISOString();
       const results=await env.DB.batch([
         env.DB.prepare(
           "INSERT INTO b2_revision_build_tickets "+
@@ -324,6 +328,14 @@ export async function handleB2RevisionRunnerRequest({
           "AND status='queued' AND runner_run_id IS NULL"
         ).bind(claims.runId,row.job_id),
         env.DB.prepare(
+          "INSERT INTO b2_revision_build_tickets "+
+          "(ticket_id,ticket_sha256,ticket_kind,project_id,revision_id,job_id,target,source_sha256,"+
+          "manifest_sha256,repository_id,owner_id,workflow_sha,workflow_ref,environment,run_id,run_attempt,expires_at) "+
+          "VALUES(?,?,'job-failure',?,?,?,?,?,?,?,?,?,?,'staging',?,?,?)"
+        ).bind(failureTicketId,failureTicketHash,row.project_id,row.revision_id,row.job_id,row.target,
+          row.source_sha256,row.manifest_sha256,claims.repositoryId,claims.ownerId,
+          claims.workflowSha,claims.ref,claims.runId,Number(claims.runAttempt),failureExpiresAt),
+        env.DB.prepare(
           "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) "+
           "VALUES(?,?,?,?,?,?,?)"
         ).bind("android-b2-build-admitted:"+ticketId,
@@ -333,21 +345,27 @@ export async function handleB2RevisionRunnerRequest({
             run_attempt:Number(claims.runAttempt),source_sha256:row.source_sha256,
             manifest_sha256:row.manifest_sha256,ticket_id:ticketId}))
       ]);
-      if (!Array.isArray(results) || results.length!==3 || results.some(x=>x?.success===false))
+      if (!Array.isArray(results) || results.length!==4 || results.some(x=>x?.success===false))
         return reject("android_build_ticket_admission_rejected",409);
       const persisted=await env.DB.prepare(
-        "SELECT t.ticket_id,j.status,j.runner_run_id FROM b2_revision_build_tickets t "+
-        "INNER JOIN jobs j ON j.job_id=t.job_id WHERE t.ticket_id=? AND t.ticket_sha256=? "+
+        "SELECT t.ticket_id,f.ticket_id AS failure_ticket_id,j.status,j.runner_run_id "+
+        "FROM b2_revision_build_tickets t INNER JOIN jobs j ON j.job_id=t.job_id "+
+        "INNER JOIN b2_revision_build_tickets f ON f.job_id=t.job_id AND f.ticket_kind='job-failure' "+
+        "AND f.run_id=t.run_id AND f.run_attempt=t.run_attempt "+
+        "WHERE t.ticket_id=? AND t.ticket_sha256=? AND f.ticket_id=? AND f.ticket_sha256=? "+
         "AND t.ticket_kind='build-download' AND t.target='android-group' "+
         "AND t.repository_id=? AND t.owner_id=? AND t.workflow_sha=? AND t.workflow_ref=? "+
         "AND t.environment='staging' AND t.run_id=? AND t.run_attempt=? "+
-        "AND t.consumed_at IS NULL AND t.expires_at=?"
-      ).bind(ticketId,ticketHash,claims.repositoryId,claims.ownerId,claims.workflowSha,
-        claims.ref,claims.runId,Number(claims.runAttempt),expiresAt).first();
-      if (!persisted || persisted.ticket_id!==ticketId || persisted.status!=="running" ||
+        "AND t.consumed_at IS NULL AND t.expires_at=? AND f.consumed_at IS NULL AND f.expires_at=?"
+      ).bind(ticketId,ticketHash,failureTicketId,failureTicketHash,claims.repositoryId,
+        claims.ownerId,claims.workflowSha,claims.ref,claims.runId,Number(claims.runAttempt),
+        expiresAt,failureExpiresAt).first();
+      if (!persisted || persisted.ticket_id!==ticketId ||
+          persisted.failure_ticket_id!==failureTicketId || persisted.status!=="running" ||
           persisted.runner_run_id!==claims.runId)
         return reject("android_build_ticket_persistence_failed",503);
-      return json(201,{ticket,ticket_id:ticketId,ticket_kind:"build-download",
+      return json(201,{ticket,ticket_id:ticketId,failure_ticket:failureTicket,
+        failure_ticket_id:failureTicketId,ticket_kind:"build-download",
         target:"android-group",job_id:row.job_id,revision_id:row.revision_id,
         source_sha256:row.source_sha256,manifest_sha256:row.manifest_sha256,expires_at:expiresAt});
     } catch(error) {

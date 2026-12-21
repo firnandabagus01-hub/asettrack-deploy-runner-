@@ -104,14 +104,12 @@ test("Build Center fails closed when a verified B2 source claim is missing", asy
   assert.equal(batchCalled, false);
 });
 
-test("Build Center refuses Android and Development until dedicated staging workflows exist", async () => {
+test("Build Center keeps Development unavailable", async () => {
   const session = await cookie();
   const noDb = enabled({ batch() { throw new Error("must not execute"); } });
-  for (const unavailable of [{ ...body, target: "android-group" }, { ...body, environment: "development" }]) {
-    const response = await worker.fetch(request(unavailable, { cookie: session }), noDb);
-    assert.equal(response.status, 409);
-    assert.deepEqual(await response.json(), { error: "build_target_not_available" });
-  }
+  const response = await worker.fetch(request({ ...body, environment: "development" }, { cookie: session }), noDb);
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "build_target_not_available" });
 });
 
 test("Build Center rejects viewers, missing CSRF, cross-origin and production requests", async () => {
@@ -265,7 +263,7 @@ test("Build Center rejects B2 Website runner admission on a non-Website project 
     request(body, { cookie: await cookie() }, "asettrack-android"), e
   );
   assert.equal(response.status, 409);
-  assert.deepEqual(await response.json(), { error: "b2_website_staging_project_required" });
+  assert.deepEqual(await response.json(), { error: "b2_staging_target_project_mismatch" });
   assert.equal(batchCalled, false);
 });
 

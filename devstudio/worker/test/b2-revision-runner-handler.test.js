@@ -1385,7 +1385,7 @@ test("Android multipart session binds the consumed ticket to the exact staging r
         };
       }
       if(sql.includes("SELECT upload_id FROM android_b2_artifact_uploads"))
-        return {upload_id:uploadId};
+        return {upload_id:args[0]};
       return null;
     },
     batch:async statements=>{

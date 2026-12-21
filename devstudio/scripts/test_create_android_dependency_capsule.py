@@ -49,6 +49,6 @@ class AndroidCapsuleGeneratorTests(unittest.TestCase):
         (self.root/"resolver-manifest.json").write_text(json.dumps(data))
         with self.assertRaisesRegex(ValueError,"resolver_trust_assertions_missing"):
             GEN.build(str(self.root),"a"*64,"b2-revision-01","9.1.1","2.3.0",
-                      ["https://dl.google.com/dl/android/maven2/"],str(self.output))
+                      ["https://dl.google.com/dl/android/maven2/"],str(self.gradle_dist),str(self.output))
 
 if __name__=="__main__": unittest.main()

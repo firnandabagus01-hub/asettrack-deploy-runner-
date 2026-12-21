@@ -261,16 +261,18 @@ export async function createB2ArtifactVault({
         throw new Error("b2_artifact_large_file_start_receipt_mismatch");
       return Object.freeze({ fileId: result.fileId, objectName, expectedBytes, contentType });
     },
-    async uploadLargeFilePart({ fileId, partNumber, bytes, expectedSha1 }) {
+    async uploadLargeFilePart({ fileId, partNumber, bytes, expectedSha1, sha1Verified = false }) {
       if (typeof fileId !== "string" || !/^[A-Za-z0-9_-]{8,256}$/.test(fileId) ||
           !Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > 10000 ||
           !(bytes instanceof Uint8Array) || bytes.byteLength < 1 ||
           bytes.byteLength > 100 * 1024 * 1024 ||
           !/^[a-f0-9]{40}$/.test(expectedSha1 || ""))
         throw new Error("b2_artifact_large_file_part_rejected");
-      const actual = await crypto.subtle.digest("SHA-1", bytes);
-      const actualSha1 = Array.from(new Uint8Array(actual), b => b.toString(16).padStart(2, "0")).join("");
-      if (actualSha1 !== expectedSha1) throw new Error("b2_artifact_large_file_part_sha1_mismatch");
+      if (sha1Verified !== true) {
+        const actual = await crypto.subtle.digest("SHA-1", bytes);
+        const actualSha1 = Array.from(new Uint8Array(actual), b => b.toString(16).padStart(2, "0")).join("");
+        if (actualSha1 !== expectedSha1) throw new Error("b2_artifact_large_file_part_sha1_mismatch");
+      }
       const upload = await apiJson("b2_get_upload_part_url", { fileId });
       if (typeof upload.uploadUrl !== "string" || typeof upload.authorizationToken !== "string")
         throw new Error("b2_artifact_large_file_part_url_invalid");

@@ -1356,7 +1356,7 @@ export async function handleB2RevisionRunnerRequest({
         expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
       });
       const receipt=await vault.uploadLargeFilePart({
-        fileId:capsule.b2_file_id,partNumber,bytes,expectedSha1
+        fileId:capsule.b2_file_id,partNumber,bytes,expectedSha1,sha1Verified:true
       });
       if (receipt.fileId!==capsule.b2_file_id || receipt.partNumber!==partNumber ||
           receipt.contentLength!==bytes.byteLength || receipt.contentSha1!==expectedSha1)
@@ -1482,7 +1482,7 @@ export async function handleB2RevisionRunnerRequest({
         expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
       });
       const receipt=await vault.uploadLargeFilePart({
-        fileId:upload.b2_file_id,partNumber,bytes,expectedSha1
+        fileId:upload.b2_file_id,partNumber,bytes,expectedSha1,sha1Verified:true
       });
       if (receipt.fileId!==upload.b2_file_id || receipt.partNumber!==partNumber ||
           receipt.contentLength!==bytes.byteLength || receipt.contentSha1!==expectedSha1)

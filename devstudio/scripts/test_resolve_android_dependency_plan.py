@@ -53,7 +53,8 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('!variantName.contains("desktop")',build)
         self.assertIn('metadataSources { mavenPom(); artifact() }',build)
         self.assertIn('includeModule("com.google.guava", "guava")',build)
-        self.assertIn('components { withModule("com.google.guava:guava")',build)
+        self.assertIn('dependencies { components { withModule("com.google.guava:guava")',build)
+        self.assertIn('dependencies { components { all { details ->',build)
         self.assertNotIn("apply from:",build)
 
 

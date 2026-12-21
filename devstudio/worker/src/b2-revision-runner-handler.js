@@ -1083,7 +1083,7 @@ export async function handleB2RevisionRunnerRequest({
       const downloaded=await vault.downloadLargeFile({
         fileId:capsule.b2_file_id,maximumBytes:capsule.expected_bytes
       });
-      if (downloaded.contentLength!==capsule.expected_bytes)
+      if (!downloaded?.body || downloaded.contentLength!==capsule.expected_bytes)
         return reject("android_capsule_download_size_mismatch",502);
       return new Response(downloaded.body,{status:200,headers:{
         "content-type":"application/zip",

@@ -68,6 +68,7 @@ The draft Android Group runner is separate from Website Staging. Build Center ma
 - The source-free synthetic sandbox validation workflow has persisted an immutable Worker/D1 attestation for the exact `linux/amd64` Android SDK 36 / JDK 21 / Build Tools 36.0.0 image digest documented in `ANDROID_STAGING_SANDBOX_IMAGE.md`.
 - The Android queue and build-ticket routes independently enforce both the capsule and image attestation. A missing prerequisite returns a conflict and creates no job.
 - The build runner downloads source and capsule through run-bound OIDC, verifies both digests, executes only Group release lint/unit/assemble tasks inside the digest-pinned `--network=none` container, and admits the APK only after independent B2 read-back.
+- The admitted staging APK is deliberately **unsigned**. Production signing keys never enter the runner; signing and installation readiness require a separate explicit approval gate.
 - A separate one-time failure ticket records failed/cancelled Android staging jobs. No signing keys or production deployment credentials enter the runner.
 
 These controls are present only in draft PR #531. Android remains unavailable in the live Build Center until the PR is approved, merged, deployed with migrations 0027–0029, the capsule and image attestations are live, and a synthetic offline Group build passes.

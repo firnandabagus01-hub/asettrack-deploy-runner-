@@ -322,6 +322,5 @@ export async function createB2ArtifactVault({
         contentType: receipt.contentType, finished: true, readbackVerified: false
       });
     }
-    }
   });
 }

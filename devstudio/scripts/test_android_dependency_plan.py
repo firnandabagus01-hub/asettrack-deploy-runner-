@@ -35,13 +35,14 @@ dependencies {
         with zipfile.ZipFile(self.archive,"w",zipfile.ZIP_DEFLATED) as z:
             z.writestr("ANDROID/04_PRODUCTION_WORK/gradle/libs.versions.toml",catalog.replace("1.2.3",version))
             z.writestr("ANDROID/04_PRODUCTION_WORK/app/build.gradle.kts",build)
-            z.writestr("ANDROID/04_PRODUCTION_WORK/settings.gradle.kts","pluginManagement {}")
+            z.writestr("ANDROID/04_PRODUCTION_WORK/settings.gradle.kts",'pluginManagement {}\nplugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }')
     def test_extracts_aliases_configs_and_bom_platform_without_execution(self):
         result=MODULE.inspect_archive(self.archive)
         self.assertTrue(result["ok"])
         self.assertFalse(result["executed_project_code"])
         self.assertEqual(result["configuration_names"],["implementation","testImplementation"])
         self.assertEqual(len(result["plugin_aliases"]),1)
+        self.assertEqual(result["direct_plugins"][0]["id"],"org.gradle.toolchains.foojay-resolver-convention")
         aliases={x.get("alias") for x in result["dependency_declarations"]}
         self.assertEqual(aliases,{"androidx-core-ktx","firebase-bom","firebase-auth"})
         bom=next(x for x in result["dependency_declarations"] if x.get("alias")=="firebase-bom")

@@ -787,6 +787,101 @@ export async function handleB2RevisionRunnerRequest({
     } catch { return unavailable(); }
   }
 
+  // Android-only multipart session admission. Website's single-request 50 MiB route is untouched.
+  if (url.pathname === "/internal/b2-revision-runner/android-artifact-sessions") {
+    if (request.method!=="POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-android-staging.yml"));
+    if (auth.response) return auth.response;
+    const ticket=ticketBearer(new Request(request.url,{headers:{
+      "x-b2-revision-ticket":request.headers.get("x-b2-build-ticket") || ""
+    }}));
+    if (!ticket) return reject("unauthorized",401);
+    const body=await readBoundedJson(request,4096);
+    if (!body || typeof body!=="object" || Array.isArray(body) ||
+        Object.keys(body).sort().join(",")!=="content_type,expected_bytes,expected_sha256,file_name,job_id,part_count,revision_id" ||
+        !/^[A-Za-z0-9-]{16,64}$/.test(body.job_id || "") ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id || "") ||
+        !/^[a-f0-9]{64}$/.test(body.expected_sha256 || "") ||
+        !Number.isSafeInteger(body.expected_bytes) || body.expected_bytes<1 || body.expected_bytes>1342177280 ||
+        !Number.isSafeInteger(body.part_count) || body.part_count<1 || body.part_count>10000 ||
+        !["application/zip","application/vnd.android.package-archive"].includes(body.content_type) ||
+        typeof body.file_name!=="string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,159}\.(apk|zip)$/.test(body.file_name))
+      return reject("invalid_android_artifact_session_request");
+    if ((body.content_type==="application/vnd.android.package-archive" && !body.file_name.toLowerCase().endsWith(".apk")) ||
+        (body.content_type==="application/zip" && !body.file_name.toLowerCase().endsWith(".zip")))
+      return reject("android_artifact_file_type_mismatch");
+    const claims=auth.claims;
+    const ticketHash=await sha256Hex(new TextEncoder().encode(ticket));
+    let started=null;
+    try {
+      const row=await env.DB.prepare(
+        "SELECT t.ticket_id,t.project_id,t.revision_id,t.job_id,t.target,t.source_sha256,t.manifest_sha256,"+
+        "t.repository_id,t.owner_id,t.workflow_sha,t.workflow_ref,t.environment,t.run_id,t.run_attempt,"+
+        "j.status AS job_status,j.runner_run_id,r.source_sha256 AS revision_source_sha256,"+
+        "r.manifest_sha256 AS revision_manifest_sha256,v.source_sha256 AS verified_source_sha256,"+
+        "v.manifest_sha256 AS verified_manifest_sha256 "+
+        "FROM b2_revision_build_tickets t INNER JOIN jobs j ON j.job_id=t.job_id "+
+        "INNER JOIN revisions r ON r.project_id=t.project_id AND r.revision_id=t.revision_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
+        "WHERE t.ticket_sha256=? AND t.ticket_kind='artifact-upload' AND t.consumed_at IS NULL "+
+        "AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(ticketHash).first();
+      if (!row) return reject("android_artifact_ticket_not_found_or_expired",404);
+      if (row.target!=="android-group" || row.job_status!=="running" || row.runner_run_id!==claims.runId ||
+          row.repository_id!==claims.repositoryId || row.owner_id!==claims.ownerId ||
+          row.workflow_sha!==claims.workflowSha || row.workflow_ref!==claims.ref ||
+          row.environment!==claims.environment || row.run_id!==claims.runId ||
+          Number(row.run_attempt)!==Number(claims.runAttempt))
+        return reject("android_artifact_ticket_workflow_identity_mismatch",403);
+      if (row.job_id!==body.job_id || row.revision_id!==body.revision_id ||
+          row.source_sha256!==row.revision_source_sha256 || row.manifest_sha256!==row.revision_manifest_sha256 ||
+          row.source_sha256!==row.verified_source_sha256 || row.manifest_sha256!==row.verified_manifest_sha256)
+        return reject("android_artifact_job_or_revision_identity_mismatch",409);
+      const uploadId=crypto.randomUUID();
+      const extension=body.content_type==="application/vnd.android.package-archive"?"apk":"zip";
+      const objectName="devstudio/artifacts/"+row.project_id+"/"+row.job_id+"/"+
+        claims.runId+"-attempt-"+claims.runAttempt+"-"+body.expected_sha256+"."+extension;
+      const vault=await artifactVaultFactory({
+        applicationKeyId:env.B2_ARTIFACT_APPLICATION_KEY_ID,
+        applicationKey:env.B2_ARTIFACT_APPLICATION_KEY,
+        readerApplicationKeyId:env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
+        readerApplicationKey:env.B2_ARTIFACT_READ_APPLICATION_KEY,
+        expectedBucketId:env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
+        expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
+      });
+      started=await vault.startLargeFile({objectName,contentType:body.content_type,expectedBytes:body.expected_bytes});
+      const now=new Date().toISOString();
+      const results=await env.DB.batch([
+        env.DB.prepare("UPDATE b2_revision_build_tickets SET consumed_at=? WHERE ticket_id=? AND ticket_sha256=? "+
+          "AND consumed_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now') "+
+          "AND run_id=? AND run_attempt=?").bind(now,row.ticket_id,ticketHash,claims.runId,Number(claims.runAttempt)),
+        env.DB.prepare("INSERT INTO android_b2_artifact_uploads "+
+          "(upload_id,job_id,project_id,revision_id,ticket_id,b2_file_id,object_key,file_name,content_type,"+
+          "expected_sha256,expected_bytes,part_count,run_id,run_attempt,status) "+
+          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'uploading')").bind(uploadId,row.job_id,row.project_id,
+          row.revision_id,row.ticket_id,started.fileId,objectName,body.file_name,body.content_type,
+          body.expected_sha256,body.expected_bytes,body.part_count,claims.runId,Number(claims.runAttempt))
+      ]);
+      if (!Array.isArray(results) || results.length!==2 || results.some(x=>x?.success===false) ||
+          Number(results[0]?.meta?.changes)!==1)
+        return reject("android_artifact_session_persistence_failed",409);
+      const persisted=await env.DB.prepare(
+        "SELECT upload_id FROM android_b2_artifact_uploads WHERE upload_id=? AND job_id=? AND ticket_id=? "+
+        "AND b2_file_id=? AND object_key=? AND status='uploading' AND run_id=? AND run_attempt=?"
+      ).bind(uploadId,row.job_id,row.ticket_id,started.fileId,objectName,claims.runId,Number(claims.runAttempt)).first();
+      if (persisted?.upload_id!==uploadId) return reject("android_artifact_session_persistence_failed",503);
+      return json(201,{status:"uploading",upload_id:uploadId,job_id:row.job_id,revision_id:row.revision_id,
+        part_count:body.part_count,expected_bytes:body.expected_bytes,expected_sha256:body.expected_sha256,
+        object_key:objectName});
+    } catch(error) {
+      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_artifact_session_start_failed";
+      console.error("[DevStudio Android artifact session]",JSON.stringify({errorCode:reason,
+        b2_file_started:!!started}));
+      return reject(reason,503);
+    }
+  }
+
   if (url.pathname === BUILD_ARTIFACT_PATH) {
     if (request.method !== "POST") return reject("method_not_allowed",405);
     const auth = await authenticate(request,env,verifyOidc,

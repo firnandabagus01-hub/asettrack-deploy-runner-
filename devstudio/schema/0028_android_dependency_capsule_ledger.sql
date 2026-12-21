@@ -25,7 +25,6 @@ CREATE TABLE IF NOT EXISTS android_dependency_capsules (
   readback_verified_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   FOREIGN KEY(project_id,revision_id) REFERENCES revisions(project_id,revision_id),
-  UNIQUE(project_id,revision_id),
   CHECK ((status='verified' AND readback_verified_at IS NOT NULL) OR
          (status<>'verified' AND readback_verified_at IS NULL))
 );

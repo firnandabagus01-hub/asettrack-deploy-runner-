@@ -15,6 +15,7 @@ const BUILD_TICKET_PATH = "/internal/b2-revision-runner/build-tickets";
 const RECONCILE_BUILD_PATH = "/internal/b2-revision-runner/reconcile-stale-build";
 const NEXT_JOB_PATH = "/internal/b2-revision-runner/next-job";
 const RESULT_TICKET_PATH = "/internal/b2-revision-runner/result-tickets";
+const ANDROID_RESULT_TICKET_PATH = "/internal/b2-revision-runner/android-result-tickets";
 const BUILD_BUNDLE_PATH = "/internal/b2-revision-runner/build-source-bundle";
 const BUILD_ARTIFACT_PATH = "/internal/b2-revision-runner/artifact-upload";
 const ARTIFACT_RECEIPT_PATH = "/internal/b2-revision-runner/artifact-receipt";
@@ -90,8 +91,9 @@ function expectedOidc(env, workflowFile = "devstudio-b2-source-verification.yml"
     ref: "refs/heads/main",
     workflowRef: "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/" + workflowFile + "@refs/heads/main",
     eventNames: workflowFile === "devstudio-b2-website-staging.yml" ? ["workflow_dispatch","schedule","push"] :
+      (workflowFile === "devstudio-b2-android-staging.yml" ? ["workflow_dispatch","push"] :
       (workflowFile === "devstudio-b2-source-verification.yml" ? ["workflow_dispatch","push","workflow_run"] :
-      (workflowFile === "devstudio-b2-artifact-receipt-check.yml" ? ["push","workflow_dispatch"] : ["workflow_dispatch"])),
+      (workflowFile === "devstudio-b2-artifact-receipt-check.yml" ? ["push","workflow_dispatch"] : ["workflow_dispatch"]))),
     workflowSha: null,
     environment: "staging"
   };
@@ -229,7 +231,7 @@ export async function handleB2RevisionRunnerRequest({
   if (!request || !env || !configured(env)) return unavailable();
   const url = new URL(request.url);
   if (url.search || url.hash) return reject("not_found", 404);
-  const buildPaths = [BUILD_TICKET_PATH,NEXT_JOB_PATH,RESULT_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,ARTIFACT_RECEIPT_PATH,BUILD_FAILURE_PATH];
+  const buildPaths = [BUILD_TICKET_PATH,NEXT_JOB_PATH,RESULT_TICKET_PATH,ANDROID_RESULT_TICKET_PATH,BUILD_BUNDLE_PATH,BUILD_ARTIFACT_PATH,ARTIFACT_RECEIPT_PATH,BUILD_FAILURE_PATH];
   if (buildPaths.includes(url.pathname) &&
       (env.B2_ARTIFACT_UPLOAD_ENABLED !== "true" ||
        typeof env.B2_ARTIFACT_APPLICATION_KEY_ID !== "string" || !env.B2_ARTIFACT_APPLICATION_KEY_ID ||
@@ -944,6 +946,64 @@ export async function handleB2RevisionRunnerRequest({
         return reject("b2_build_failure_record_rejected",409);
       return json(200,{status:"failed",job_id:row.job_id,reason_code:body.reason_code,finished_at:now});
     } catch { return unavailable(); }
+  }
+
+  // Android uses an isolated result-ticket route. Website admission remains unchanged.
+  if (url.pathname === ANDROID_RESULT_TICKET_PATH) {
+    if (request.method!=="POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-android-staging.yml"));
+    if (auth.response) return auth.response;
+    const body=await readBoundedJson(request,2048);
+    if (!body || typeof body!=="object" || Array.isArray(body) ||
+        Object.keys(body).sort().join(",")!=="job_id,revision_id,ticket_kind" ||
+        typeof body.job_id!=="string" || !/^[A-Za-z0-9-]{16,64}$/.test(body.job_id) ||
+        typeof body.revision_id!=="string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id) ||
+        !["artifact-upload","job-failure"].includes(body.ticket_kind))
+      return reject("invalid_android_result_ticket_request");
+    const claims=auth.claims;
+    try {
+      const row=await env.DB.prepare(
+        "SELECT j.job_id,j.project_id,j.revision_id,j.target,j.status,j.runner_run_id,"+
+        "r.source_sha256,r.manifest_sha256 FROM jobs j "+
+        "INNER JOIN projects p ON p.project_id=j.project_id "+
+        "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
+        "INNER JOIN revisions r ON r.project_id=j.project_id AND r.revision_id=j.revision_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
+        "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "WHERE j.job_id=? AND j.revision_id=? AND j.target='android-group' "+
+        "AND j.status='running' AND j.runner_run_id=? AND p.slug='asettrack-android' "+
+        "AND p.status='active' AND e.name='staging' AND e.approval_required=1"
+      ).bind(body.job_id,body.revision_id,claims.runId).first();
+      if (!row) return reject("active_verified_android_staging_job_not_found",404);
+      const ticket=base64url(crypto.getRandomValues(new Uint8Array(32)));
+      const ticketId=crypto.randomUUID();
+      const ticketHash=await sha256Hex(new TextEncoder().encode(ticket));
+      const expiresAt=new Date(Date.now()+10*60*1000).toISOString();
+      const inserted=await env.DB.prepare(
+        "INSERT INTO b2_revision_build_tickets "+
+        "(ticket_id,ticket_sha256,ticket_kind,project_id,revision_id,job_id,target,source_sha256,"+
+        "manifest_sha256,repository_id,owner_id,workflow_sha,workflow_ref,environment,run_id,run_attempt,expires_at) "+
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'staging',?,?,?)"
+      ).bind(ticketId,ticketHash,body.ticket_kind,row.project_id,row.revision_id,row.job_id,row.target,
+        row.source_sha256,row.manifest_sha256,claims.repositoryId,claims.ownerId,claims.workflowSha,
+        claims.ref,claims.runId,Number(claims.runAttempt),expiresAt).run();
+      if (inserted?.success===false) return reject("android_result_ticket_issue_rejected",409);
+      const persisted=await env.DB.prepare(
+        "SELECT ticket_id FROM b2_revision_build_tickets WHERE ticket_id=? AND ticket_sha256=? "+
+        "AND ticket_kind=? AND project_id=? AND revision_id=? AND job_id=? AND target='android-group' "+
+        "AND repository_id=? AND owner_id=? AND workflow_sha=? AND workflow_ref=? "+
+        "AND environment='staging' AND run_id=? AND run_attempt=? AND expires_at=? AND consumed_at IS NULL"
+      ).bind(ticketId,ticketHash,body.ticket_kind,row.project_id,row.revision_id,row.job_id,
+        claims.repositoryId,claims.ownerId,claims.workflowSha,claims.ref,claims.runId,
+        Number(claims.runAttempt),expiresAt).first();
+      if (persisted?.ticket_id!==ticketId) return reject("android_result_ticket_issue_rejected",409);
+      return json(201,{ticket,ticket_id:ticketId,ticket_kind:body.ticket_kind,target:"android-group",
+        job_id:row.job_id,revision_id:row.revision_id,expires_at:expiresAt});
+    } catch(error) {
+      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_result_ticket_issue_failed";
+      return reject(reason,503);
+    }
   }
 
   if (url.pathname === RESULT_TICKET_PATH) {

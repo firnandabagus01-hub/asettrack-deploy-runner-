@@ -943,6 +943,67 @@ export async function handleB2RevisionRunnerRequest({
 
   // Android-only multipart session admission. Website's single-request 50 MiB route is untouched.
 
+
+  // Deliver only a fully read-back-verified capsule for the exact attested source.
+  if (url.pathname === "/internal/b2-revision-runner/android-capsule-download") {
+    if (request.method!=="POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-android-staging.yml"));
+    if (auth.response) return auth.response;
+    const body=await readBoundedJson(request,2048);
+    if (!body || typeof body!=="object" || Array.isArray(body) ||
+        Object.keys(body).join(",")!=="revision_id" ||
+        typeof body.revision_id!=="string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.revision_id))
+      return reject("invalid_android_capsule_download_request");
+    try {
+      const capsule=await env.DB.prepare(
+        "SELECT c.capsule_id,c.project_id,c.revision_id,c.source_sha256,c.manifest_sha256,"+
+        "c.b2_file_id,c.capsule_sha256,c.expected_bytes,c.readback_verified_at,"+
+        "r.source_sha256 AS revision_source_sha256,r.manifest_sha256 AS revision_manifest_sha256 "+
+        "FROM android_dependency_capsules c "+
+        "INNER JOIN projects p ON p.project_id=c.project_id "+
+        "INNER JOIN revisions r ON r.project_id=c.project_id AND r.revision_id=c.revision_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
+        "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "WHERE c.revision_id=? AND c.status='verified' AND c.readback_verified_at IS NOT NULL "+
+        "AND p.slug='asettrack-android' AND p.status='active' "+
+        "AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256"
+      ).bind(body.revision_id).first();
+      if (!capsule || capsule.source_sha256!==capsule.revision_source_sha256 ||
+          capsule.manifest_sha256!==capsule.revision_manifest_sha256)
+        return reject("verified_android_dependency_capsule_not_found",404);
+      const vault=await artifactVaultFactory({
+        applicationKeyId:env.B2_ARTIFACT_APPLICATION_KEY_ID,
+        applicationKey:env.B2_ARTIFACT_APPLICATION_KEY,
+        readerApplicationKeyId:env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
+        readerApplicationKey:env.B2_ARTIFACT_READ_APPLICATION_KEY,
+        expectedBucketId:env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
+        expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
+      });
+      const downloaded=await vault.downloadLargeFile({
+        fileId:capsule.b2_file_id,maximumBytes:capsule.expected_bytes
+      });
+      if (downloaded.contentLength!==capsule.expected_bytes)
+        return reject("android_capsule_download_size_mismatch",502);
+      return new Response(downloaded.body,{status:200,headers:{
+        "content-type":"application/zip",
+        "content-length":String(capsule.expected_bytes),
+        "content-disposition":'attachment; filename="android-dependency-capsule.zip"',
+        "x-capsule-id":capsule.capsule_id,
+        "x-capsule-sha256":capsule.capsule_sha256,
+        "x-source-sha256":capsule.source_sha256,
+        "x-manifest-sha256":capsule.manifest_sha256,
+        "cache-control":"no-store","x-content-type-options":"nosniff",
+        "referrer-policy":"no-referrer"
+      }});
+    } catch(error) {
+      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_capsule_download_failed";
+      console.error("[DevStudio Android capsule download]",JSON.stringify({errorCode:reason}));
+      return json(503,{error:"android_capsule_download_unavailable",diagnostic_code:reason});
+    }
+  }
+
   // Store a revision-bound dependency capsule in the private B2 artifact prefix.
   if (url.pathname === "/internal/b2-revision-runner/android-capsule-sessions") {
     if (request.method!=="POST") return reject("method_not_allowed",405);

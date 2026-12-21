@@ -129,13 +129,13 @@ def gradle_build(plan,plugins):
       # in Gradle module metadata. Force this one module through Maven POM metadata.
       'dependencies { components { withModule("com.google.guava:guava") { details -> details.allVariants { variant ->',
       '  variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',
-      '} } }',
+      '} } } }',
       'dependencies { components { all { details -> details.allVariants { variant ->',
       '  def variantName = variant.name.toLowerCase()',
       '  if (!variant.attributes.keySet().contains(kotlinPlatformAttribute) && !variantName.contains("jre") && !variantName.contains("awt") && !variantName.contains("desktop")) {',
       '    variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',
       '  }',
-      '} } }',
+      '} } } }',
       "dependencyLocking { lockAllConfigurations() }",
       "configurations {"
     ]

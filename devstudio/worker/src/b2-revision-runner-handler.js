@@ -889,14 +889,15 @@ export async function handleB2RevisionRunnerRequest({
       expectedOidc(env,"devstudio-b2-android-staging.yml"));
     if (auth.response) return auth.response;
     const uploadId=request.headers.get("x-b2-upload-id") || "";
-    const reservationId=request.headers.get("x-b2-part-reservation") || "";
     const partNumber=Number(request.headers.get("x-b2-part-number"));
     const expectedSha1=request.headers.get("x-b2-part-sha1") || "";
     if (!/^[0-9a-f-]{36}$/.test(uploadId) ||
-        !/^[A-Za-z0-9_-]{16,128}$/.test(reservationId) ||
         !Number.isSafeInteger(partNumber) || partNumber<1 || partNumber>10000 ||
         !/^[a-f0-9]{40}$/.test(expectedSha1))
       return reject("invalid_android_artifact_part_headers");
+    // Server-generated token makes concurrent duplicate requests mutually exclusive,
+    // even if an untrusted runner replays the same request headers.
+    const reservationId=crypto.randomUUID();
     const declared=Number(request.headers.get("content-length"));
     if (!Number.isSafeInteger(declared) || declared<1 || declared>100*1024*1024)
       return reject("invalid_android_artifact_part_length");

@@ -116,6 +116,12 @@ worker=Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(enco
 index_worker=Path("devstudio/worker/src/index.js").read_text(encoding="utf-8")
 if 'url.pathname === "/internal/b2-revision-runner/artifact-receipt"' not in index_worker:
     raise SystemExit("FAIL: artifact receipt endpoint must be routed through the Worker entrypoint")
+if 'url.pathname === "/internal/b2-revision-runner/android-artifact-receipt"' not in index_worker:
+    raise SystemExit("FAIL: Android artifact receipt endpoint must be routed through the Worker entrypoint")
+if 'url.pathname === "/internal/b2-revision-runner/android-artifact-parts"' not in index_worker or 'url.pathname === "/internal/b2-revision-runner/android-artifact-finalize"' not in index_worker:
+    raise SystemExit("FAIL: Android multipart endpoints must be routed through the Worker entrypoint")
+if "android-artifact-receipt" not in receipt or "android-group" not in receipt:
+    raise SystemExit("FAIL: receipt workflow must support Android Build Center receipt verification")
 if "devstudio-b2-artifact-receipt-check.yml" not in worker or "build.artifact.readback_verified" not in worker:
     raise SystemExit("FAIL: Worker receipt endpoint must bind the exact OIDC workflow and immutable read-back audit")
 if "Number(inserted?.meta?.changes)!==1" in worker:

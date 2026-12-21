@@ -1500,8 +1500,13 @@ export async function handleB2RevisionRunnerRequest({
         readback=await vault.readbackLargeFileParts({fileId:capsule.b2_file_id,parts:receipts,
           expectedBytes:capsule.expected_bytes,expectedSha256:capsule.capsule_sha256});
       } catch {
-        await vault.finishLargeFile({fileId:capsule.b2_file_id,parts:receipts,
-          expectedBytes:capsule.expected_bytes,expectedPartCount:capsule.part_count});
+        // A prior attempt may already have finished the B2 file before a transient
+        // read-back failure. Finish errors are tolerated only if a second full
+        // independent read-back now proves the exact immutable bytes.
+        try {
+          await vault.finishLargeFile({fileId:capsule.b2_file_id,parts:receipts,
+            expectedBytes:capsule.expected_bytes,expectedPartCount:capsule.part_count});
+        } catch {}
         readback=await vault.readbackLargeFileParts({fileId:capsule.b2_file_id,parts:receipts,
           expectedBytes:capsule.expected_bytes,expectedSha256:capsule.capsule_sha256});
       }

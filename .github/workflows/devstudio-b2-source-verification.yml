@@ -11,6 +11,7 @@ on:
       - "devstudio/scripts/inspect_android_dependency_inputs.py"
       - "devstudio/scripts/extract_android_dependency_plan.py"
       - "devstudio/scripts/resolve_android_dependency_plan.py"
+      - "devstudio/scripts/verify_android_dependency_capsule.py"
   workflow_run:
     workflows: ["Deploy PALAPA DevStudio Worker"]
     types: [completed]

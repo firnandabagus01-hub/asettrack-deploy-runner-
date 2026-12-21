@@ -446,6 +446,10 @@ jobs:
           print("Trusted resolver diagnostic:",str(reason)[:120])
           head=value.get("gradle_output_head","")
           tail=value.get("gradle_output_tail","")
+          diagnostics=value.get("gradle_diagnostics","")
+          if isinstance(diagnostics,str) and diagnostics:
+              print("Gradle dependency and variant diagnostics:")
+              print(diagnostics[:24000])
           if isinstance(head,str) and head:
               print("Trusted Gradle output (first 8000 chars):")
               print(head[:8000])

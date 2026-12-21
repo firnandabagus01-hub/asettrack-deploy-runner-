@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 
 MAX_BYTES = 1280 * 1024 * 1024
 MAX_ITEMS = 50000
+MAX_ARTIFACT_BYTES = 960 * 1024 * 1024  # Individual cap matches the existing aggregate cache ceiling.
 HEX = re.compile(r"^[a-f0-9]{64}$")
 
 class CapsuleError(Exception):
@@ -13,6 +14,10 @@ class CapsuleError(Exception):
 
 def reject(code):
     raise CapsuleError(code)
+
+def validate_artifact_size(size):
+    if not isinstance(size, int) or size < 1 or size > MAX_ARTIFACT_BYTES:
+        reject("capsule_artifact_size_rejected")
 
 def safe_path(value):
     if not isinstance(value, str) or not value or "\\" in value or ":" in value or "\x00" in value:
@@ -133,8 +138,7 @@ def verify(path, expected_source):
             if p in expected or not p.startswith("gradle-home/caches/"):
                 reject("capsule_artifact_path_rejected")
             expected.add(p)
-            if not isinstance(x["size"],int) or x["size"]<1 or x["size"]>128*1024*1024:
-                reject("capsule_artifact_size_rejected")
+            validate_artifact_size(x["size"])
             # The capsule records byte integrity, not a fabricated origin claim.
             # "sha256-manifest" means this exact cache object is bound by the
             # capsule manifest; Gradle verification metadata remains separately

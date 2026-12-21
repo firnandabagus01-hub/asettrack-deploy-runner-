@@ -638,8 +638,8 @@ jobs:
               --retry 2 --retry-all-errors --retry-delay 1 \
               --output "$work/oidc-refresh.json" --write-out '%{http_code}' \
               -H "Expect:" \
-              -H "Authorization: Bearer \${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-              "\${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=\${OIDC_AUDIENCE}" 2>"$work/oidc-refresh.curl.log")" || curl_exit=$?
+              -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}" 2>"$work/oidc-refresh.curl.log")" || curl_exit=$?
             if [[ "$curl_exit" != "0" || "$status" != "200" ]]; then
               echo "::error::GitHub OIDC token refresh failed (curl=$curl_exit HTTP=$status)." >&2
               python3 - "$work/oidc-refresh.curl.log" <<'PY'

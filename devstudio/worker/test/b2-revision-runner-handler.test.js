@@ -1296,3 +1296,83 @@ test("read-only Android preflight bundle consumes its isolated ticket and return
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()),archiveBytes);
   assert.ok(consumedAt);
 });
+
+
+test("Android result ticket is isolated to Android OIDC and exact verified staging job", async () => {
+  let expectedOidc;
+  let insertedSql = "";
+  let insertedArgs = [];
+  const db = dbWith({
+    first: async (sql,args) => {
+      if (sql.includes("FROM jobs j")) {
+        assert.match(sql,/j\.target='android-group'/);
+        assert.match(sql,/p\.slug='asettrack-android'/);
+        assert.match(sql,/revision_verifications/);
+        assert.deepEqual(args,["android-job-12345678","b2-android-revision",claims.runId]);
+        return {
+          job_id:args[0],project_id:"project-asettrack-android",
+          revision_id:args[1],target:"android-group",status:"running",
+          runner_run_id:claims.runId,source_sha256:"a".repeat(64),
+          manifest_sha256:"b".repeat(64)
+        };
+      }
+      if (sql.includes("SELECT ticket_id FROM b2_revision_build_tickets"))
+        return {ticket_id:args[0]};
+      return null;
+    }
+  });
+  const originalPrepare=db.prepare.bind(db);
+  db.prepare=sql=>{
+    const statement=originalPrepare(sql);
+    const originalBind=statement.bind;
+    statement.bind=(...args)=>{
+      if(sql.includes("INSERT INTO b2_revision_build_tickets")){
+        insertedSql=sql;
+        insertedArgs=args;
+      }
+      return originalBind(...args);
+    };
+    return statement;
+  };
+  const verifier=async({token,expected})=>{
+    expectedOidc=expected;
+    return {ok:token===OIDC_TOKEN,value:{
+      ...claims,
+      workflowRef:"firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-android-staging.yml@refs/heads/main"
+    }};
+  };
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-result-tickets",{
+      body:{job_id:"android-job-12345678",revision_id:"b2-android-revision",ticket_kind:"artifact-upload"}
+    }),
+    env:{...env,DB:db},verifyOidc:verifier
+  });
+  assert.equal(response.status,201);
+  const payload=await response.json();
+  assert.equal(payload.target,"android-group");
+  assert.equal(payload.ticket_kind,"artifact-upload");
+  assert.match(payload.ticket,/^[A-Za-z0-9_-]{43}$/);
+  assert.equal(expectedOidc.workflowRef,
+    "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-android-staging.yml@refs/heads/main");
+  assert.deepEqual(expectedOidc.eventNames,["workflow_dispatch","push"]);
+  assert.match(insertedSql,/INSERT INTO b2_revision_build_tickets/);
+  assert.equal(insertedArgs[6],"android-group");
+  assert.equal(insertedArgs[13],claims.repositoryId);
+  assert.equal(insertedArgs[14],claims.ownerId);
+  assert.equal(insertedArgs[16],"refs/heads/main");
+  assert.equal(insertedArgs[17],"staging");
+});
+
+test("Android result ticket rejects non-artifact ticket kinds", async () => {
+  let verifierCalled=false;
+  const verifier=async()=>{verifierCalled=true;return {ok:true,value:claims};};
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-result-tickets",{
+      body:{job_id:"android-job-12345678",revision_id:"b2-android-revision",ticket_kind:"job-failure"}
+    }),
+    env:{...env,DB:dbWith()},verifyOidc:verifier
+  });
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"invalid_android_result_ticket_request");
+  assert.equal(verifierCalled,true);
+});

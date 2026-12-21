@@ -123,7 +123,7 @@ def main():
     parser.add_argument("--output",required=True)
     args=parser.parse_args()
     try:
-        if not re.fullmatch(r"https://services\\.gradle\\.org/distributions/gradle-[0-9]+(?:\\.[0-9]+){1,2}-bin\\.zip",args.gradle_url):
+        if not re.fullmatch(r"https://services\.gradle\.org/distributions/gradle-[0-9]+(?:\.[0-9]+){1,2}-bin\.zip",args.gradle_url):
             raise ValueError("gradle_distribution_url_rejected")
         if not re.fullmatch(r"[a-fA-F0-9]{64}",args.gradle_sha256):
             raise ValueError("gradle_distribution_checksum_invalid")
@@ -146,12 +146,16 @@ def main():
             if sha256(dist)!=args.gradle_sha256.lower():
                 raise ValueError("gradle_distribution_checksum_mismatch")
             with zipfile.ZipFile(dist) as archive:
+                for member in archive.infolist():
+                    target=(root/member.filename).resolve()
+                    if root.resolve() not in target.parents and target != root.resolve():
+                        raise ValueError("gradle_distribution_unsafe_path")
                 archive.extractall(root)
             gradle_home=next(root.glob("gradle-*/bin/gradle"),None)
             if gradle_home is None: raise ValueError("gradle_distribution_layout_invalid")
             project=root/"resolver"
             project.mkdir()
-            (project/"settings.gradle").write_text("rootProject.name = 'devstudio-trusted-dependency-resolver'\\n",encoding="utf-8")
+            (project/"settings.gradle").write_text("rootProject.name = 'devstudio-trusted-dependency-resolver'\n",encoding="utf-8")
             (project/"build.gradle").write_text(gradle_build(plan,plugins),encoding="utf-8")
             command=[str(gradle_home),"--no-daemon","--no-configuration-cache","--stacktrace",
                      "--write-locks","--write-verification-metadata","sha256","resolveTrustedPlan"]

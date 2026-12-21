@@ -282,7 +282,7 @@ def main():
                 cache_bytes+=size
                 cache_files+=1
                 if size<1:
-                    raise ValueError("trusted_dependency_cache_empty_file_rejected")
+                    raise ValueError("trusted_dependency_cache_empty_file_rejected:" + relative.as_posix())
                 if cache_bytes>MAX_CACHE_BYTES or cache_files>MAX_CACHE_FILES:
                     raise ValueError(
                         "trusted_dependency_cache_limits_exceeded:"

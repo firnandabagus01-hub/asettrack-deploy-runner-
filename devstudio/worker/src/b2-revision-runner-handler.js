@@ -1348,6 +1348,105 @@ export async function handleB2RevisionRunnerRequest({
 
 
   // Finalize Android multipart artifact only after ordered part receipts and independent B2 read-back.
+
+  // Finalize the immutable dependency capsule only after B2 part and full SHA-256 read-back.
+  if (url.pathname === "/internal/b2-revision-runner/android-capsule-finalize") {
+    if (request.method!=="POST") return reject("method_not_allowed",405);
+    const auth=await authenticate(request,env,verifyOidc,
+      expectedOidc(env,"devstudio-b2-source-verification.yml"));
+    if (auth.response) return auth.response;
+    const body=await readBoundedJson(request,2048);
+    if (!body || typeof body!=="object" || Array.isArray(body) ||
+        Object.keys(body).join(",")!=="capsule_id" ||
+        !/^[0-9a-f-]{36}$/.test(body.capsule_id || ""))
+      return reject("invalid_android_capsule_finalize_request");
+    const claims=auth.claims;
+    try {
+      const capsule=await env.DB.prepare(
+        "SELECT * FROM android_dependency_capsules WHERE capsule_id=? AND run_id=? AND run_attempt=?"
+      ).bind(body.capsule_id,claims.runId,Number(claims.runAttempt)).first();
+      if (!capsule) return reject("android_capsule_upload_not_found",404);
+      if (capsule.repository_id!==claims.repositoryId || capsule.owner_id!==claims.ownerId ||
+          capsule.workflow_sha!==claims.workflowSha || capsule.workflow_ref!==claims.ref ||
+          capsule.environment!==claims.environment)
+        return reject("android_capsule_upload_identity_mismatch",403);
+      if (capsule.status==="verified")
+        return json(200,{status:"verified",capsule_id:capsule.capsule_id,
+          object_key:capsule.object_key,sha256:capsule.capsule_sha256,
+          byte_length:capsule.expected_bytes,readback_verified:true,idempotent:true});
+      if (!["uploading","finishing"].includes(capsule.status))
+        return reject("android_capsule_upload_not_finalizable",409);
+      const rows=await env.DB.prepare(
+        "SELECT part_number,content_length,sha1,b2_file_id FROM android_dependency_capsule_parts "+
+        "WHERE capsule_id=? ORDER BY part_number ASC"
+      ).bind(capsule.capsule_id).all();
+      const parts=rows?.results || [];
+      if (parts.length!==capsule.part_count ||
+          parts.some((p,i)=>p.part_number!==i+1 || p.b2_file_id!==capsule.b2_file_id) ||
+          parts.reduce((n,p)=>n+p.content_length,0)!==capsule.expected_bytes)
+        return reject("android_capsule_parts_incomplete",409);
+      const reservations=await env.DB.prepare(
+        "SELECT COUNT(*) AS count,SUM(CASE WHEN status='verified' THEN 1 ELSE 0 END) AS verified_count "+
+        "FROM android_dependency_capsule_part_reservations WHERE capsule_id=?"
+      ).bind(capsule.capsule_id).first();
+      if (Number(reservations?.count || 0)!==capsule.part_count ||
+          Number(reservations?.verified_count || 0)!==capsule.part_count)
+        return reject("android_capsule_part_reservations_incomplete",409);
+      if (capsule.status==="uploading") {
+        await env.DB.prepare(
+          "UPDATE android_dependency_capsules SET status='finishing' "+
+          "WHERE capsule_id=? AND status='uploading'"
+        ).bind(capsule.capsule_id).run();
+        const locked=await env.DB.prepare(
+          "SELECT status FROM android_dependency_capsules WHERE capsule_id=?"
+        ).bind(capsule.capsule_id).first();
+        if (locked?.status!=="finishing") return reject("android_capsule_finalize_lock_failed",409);
+      }
+      const vault=await artifactVaultFactory({
+        applicationKeyId:env.B2_ARTIFACT_APPLICATION_KEY_ID,
+        applicationKey:env.B2_ARTIFACT_APPLICATION_KEY,
+        readerApplicationKeyId:env.B2_ARTIFACT_READ_APPLICATION_KEY_ID,
+        readerApplicationKey:env.B2_ARTIFACT_READ_APPLICATION_KEY,
+        expectedBucketId:env.B2_ARTIFACT_EXPECTED_BUCKET_ID,
+        expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
+      });
+      const receipts=parts.map(p=>({partNumber:p.part_number,contentLength:p.content_length,contentSha1:p.sha1}));
+      let readback;
+      try {
+        readback=await vault.readbackLargeFileParts({fileId:capsule.b2_file_id,parts:receipts,
+          expectedBytes:capsule.expected_bytes,expectedSha256:capsule.capsule_sha256});
+      } catch {
+        await vault.finishLargeFile({fileId:capsule.b2_file_id,parts:receipts,
+          expectedBytes:capsule.expected_bytes,expectedPartCount:capsule.part_count});
+        readback=await vault.readbackLargeFileParts({fileId:capsule.b2_file_id,parts:receipts,
+          expectedBytes:capsule.expected_bytes,expectedSha256:capsule.capsule_sha256});
+      }
+      if (!readback?.readbackVerified || readback.verifiedBytes!==capsule.expected_bytes ||
+          readback.sha256!==capsule.capsule_sha256)
+        return reject("android_capsule_independent_readback_rejected",422);
+      const verifiedAt=new Date().toISOString();
+      await env.DB.prepare(
+        "UPDATE android_dependency_capsules SET status='verified',readback_verified_at=? "+
+        "WHERE capsule_id=? AND status='finishing'"
+      ).bind(verifiedAt,capsule.capsule_id).run();
+      const persisted=await env.DB.prepare(
+        "SELECT status,readback_verified_at FROM android_dependency_capsules "+
+        "WHERE capsule_id=? AND status='verified' AND readback_verified_at=?"
+      ).bind(capsule.capsule_id,verifiedAt).first();
+      if (!persisted || persisted.status!=="verified")
+        return reject("android_capsule_verified_state_persistence_failed",503);
+      return json(201,{status:"verified",capsule_id:capsule.capsule_id,
+        revision_id:capsule.revision_id,object_key:capsule.object_key,
+        sha256:capsule.capsule_sha256,byte_length:capsule.expected_bytes,
+        part_count:capsule.part_count,readback_verified_at:verifiedAt,
+        readback_verified:true,immutable:true});
+    } catch(error) {
+      const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_capsule_finalize_failed";
+      console.error("[DevStudio Android capsule finalize]",JSON.stringify({errorCode:reason}));
+      return json(503,{error:"android_capsule_finalize_unavailable",diagnostic_code:reason});
+    }
+  }
+
   if (url.pathname === "/internal/b2-revision-runner/android-artifact-finalize") {
     if (request.method !== "POST") return reject("method_not_allowed",405);
     const auth=await authenticate(request,env,verifyOidc,

@@ -101,7 +101,8 @@ def gradle_build(plan,plugins):
             coordinate=f'{item["group"]}:{item["name"]}:{version}'
             lines.append(f'  add("{cfg}", "{coordinate}")')
         else:
-            lines.append(f'  add("{cfg}", "{item["group"]}:{item["name']}")')
+            coordinate=f'{item["group"]}:{item["name"]}'
+            lines.append(f'  add("{cfg}", "{coordinate}")')
     for plugin_id,version in plugins:
         lines.append(f'  add("pluginClasspath", "{plugin_id}:{plugin_id}.gradle.plugin:{version}")')
     lines += [

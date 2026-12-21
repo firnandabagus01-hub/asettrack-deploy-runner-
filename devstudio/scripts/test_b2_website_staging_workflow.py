@@ -160,7 +160,7 @@ android_required={
     "verified B2 dependency capsule":"/internal/b2-revision-runner/android-capsule-download",
     "offline capsule verifier":"verify_android_dependency_capsule.py",
     "offline source verifier":"verify_source_bundle.py",
-    "offline Gradle execution":"--offline --no-daemon --dependency-verification=strict",
+    "offline Gradle execution":"--offline --no-daemon --no-build-cache --dependency-verification=strict",
     "Group release assembly":":app:assembleRelease",
     "release lint":":app:lintRelease",
     "release unit tests":":app:testReleaseUnitTest",

@@ -132,13 +132,13 @@ def gradle_build(plan,plugins):
       # variants but no Kotlin platform attribute. A global component rule can
       # leave those POM-derived variants unchanged, so normalize this exact
       # module explicitly before applying the general neutral-variant rule.
-      'components { withModule("com.google.guava:guava") { details -> details.allVariants { variant ->',
+      'dependencies { components { withModule("com.google.guava:guava") { details -> details.allVariants { variant ->',
       '  def variantName = variant.name.toLowerCase()',
       '  if (variantName.startsWith("android")) {',
       '    variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',
       '  }',
       '} } }',
-      'components { all { details -> details.allVariants { variant ->',
+      'dependencies { components { all { details -> details.allVariants { variant ->',
       '  def variantName = variant.name.toLowerCase()',
       '  if (!variant.attributes.keySet().contains(kotlinPlatformAttribute) && !variantName.contains("jre") && !variantName.contains("awt") && !variantName.contains("desktop")) {',
       '    variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',

@@ -1043,9 +1043,20 @@ export async function handleB2RevisionRunnerRequest({
       if (!row || row.source_sha256!==row.revision_source_sha256 ||
           row.manifest_sha256!==row.revision_manifest_sha256)
         return reject("verified_android_capsule_source_revision_not_found",404);
+      const prior=await env.DB.prepare(
+        "SELECT capsule_id,object_key,expected_bytes FROM android_dependency_capsules "+
+        "WHERE revision_id=? AND source_sha256=? AND manifest_sha256=? "+
+        "AND capsule_sha256=? AND expected_bytes=? AND status='verified' "+
+        "AND readback_verified_at IS NOT NULL ORDER BY readback_verified_at DESC LIMIT 1"
+      ).bind(row.revision_id,row.source_sha256,row.manifest_sha256,
+        body.expected_sha256,body.expected_bytes).first();
+      if (prior) return json(200,{status:"verified",capsule_id:prior.capsule_id,
+        revision_id:row.revision_id,object_key:prior.object_key,
+        capsule_sha256:body.expected_sha256,expected_bytes:body.expected_bytes,
+        readback_verified:true,idempotent:true});
       const capsuleId=crypto.randomUUID();
       const objectName="devstudio/artifacts/"+row.project_id+"/dependency-capsules/"+
-        row.revision_id+"-"+body.expected_sha256+".zip";
+        row.revision_id+"-"+capsuleId+"-"+body.expected_sha256+".zip";
       const vault=await artifactVaultFactory({
         applicationKeyId:env.B2_ARTIFACT_APPLICATION_KEY_ID,
         applicationKey:env.B2_ARTIFACT_APPLICATION_KEY,

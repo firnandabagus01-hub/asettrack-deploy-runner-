@@ -321,6 +321,39 @@ export async function createB2ArtifactVault({
         fileId, objectName: receipt.fileName, storedBytes: receipt.contentLength,
         contentType: receipt.contentType, finished: true, readbackVerified: false
       });
+    },
+    async readbackLargeFileParts({ fileId, parts, expectedBytes }) {
+      if (typeof fileId !== "string" || !/^[A-Za-z0-9_-]{8,256}$/.test(fileId) ||
+          !Array.isArray(parts) || parts.length < 1 || parts.length > 10000 ||
+          !Number.isSafeInteger(expectedBytes) || expectedBytes < 1 || expectedBytes > 1280 * 1024 * 1024)
+        throw new Error("b2_artifact_large_file_readback_rejected");
+      let offset = 0;
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (!part || part.partNumber !== i + 1 ||
+            !Number.isSafeInteger(part.contentLength) || part.contentLength < 1 ||
+            !/^[a-f0-9]{40}$/.test(part.contentSha1 || ""))
+          throw new Error("b2_artifact_large_file_parts_incomplete");
+        const end = offset + part.contentLength - 1;
+        const url = new URL(readerDownloadBase + "/b2api/v4/b2_download_file_by_id");
+        url.searchParams.set("fileId", fileId);
+        const response = await fetchImpl(url.toString(), {
+          method: "GET",
+          headers: { authorization: readerToken, range: "bytes=" + offset + "-" + end },
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        if (response.status !== 206) throw new Error("b2_artifact_large_file_readback_range_rejected");
+        const bytes = await readBytes(response, part.contentLength);
+        const actual = await crypto.subtle.digest("SHA-1", bytes);
+        const actualSha1 = Array.from(new Uint8Array(actual), b => b.toString(16).padStart(2, "0")).join("");
+        bytes.fill(0);
+        if (actualSha1 !== part.contentSha1)
+          throw new Error("b2_artifact_large_file_readback_part_mismatch");
+        offset = end + 1;
+      }
+      if (offset !== expectedBytes) throw new Error("b2_artifact_large_file_readback_size_mismatch");
+      return Object.freeze({ fileId, readbackVerified: true, verifiedBytes: offset,
+        verification: "independent-b2-range-readback-per-part-sha1" });
     }
   });
 }

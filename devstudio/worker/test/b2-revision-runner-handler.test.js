@@ -1437,3 +1437,64 @@ test("Android result ticket rejects non-artifact ticket kinds", async () => {
   assert.equal((await response.json()).error,"invalid_android_result_ticket_request");
   assert.equal(verifierCalled,true);
 });
+
+test("Android multipart part endpoint reserves a unique part before B2 upload and persists its receipt", async () => {
+  const bytes=new Uint8Array([7,8,9,10]);
+  const digest=await crypto.subtle.digest("SHA-1",bytes);
+  const sha1=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+  const uploadId="11111111-1111-4111-8111-111111111111";
+  const reservationId="reserve-android-part-0001";
+  const seen=[];
+  const db=dbWith({
+    first:async(sql,args)=>{
+      seen.push({kind:"first",sql,args});
+      if(sql.includes("SELECT p.part_number,content_length,sha1")) return null;
+      if(sql.includes("SELECT reservation_id,expected_bytes")) return {
+        reservation_id:reservationId,expected_bytes:bytes.byteLength,expected_sha1:sha1,status:"uploading"
+      };
+      if(sql.includes("SELECT p.part_number,p.content_length,p.sha1")) return {
+        part_number:1,content_length:bytes.byteLength,sha1
+      };
+      if(sql.includes("SELECT u.upload_id,u.job_id")) return {
+        upload_id:uploadId,job_id:"android-job-12345678",project_id:"project-asettrack-android",
+        revision_id:"b2-android-revision",b2_file_id:"4_z-android-large-file",expected_bytes:4,
+        part_count:1,run_id:claims.runId,run_attempt:1,status:"uploading",
+        job_status:"running",runner_run_id:claims.runId,
+        repository_id:claims.repositoryId,owner_id:claims.ownerId,
+        workflow_sha:claims.workflowSha,workflow_ref:claims.ref,environment:claims.environment
+      };
+      return null;
+    }
+  });
+  const originalPrepare=db.prepare.bind(db);
+  db.prepare=sql=>{
+    const st=originalPrepare(sql),bind=st.bind;
+    st.bind=(...args)=>{seen.push({kind:"bind",sql,args});return bind(...args);};
+    return st;
+  };
+  const req=new Request("https://devstudio.invalid/internal/b2-revision-runner/android-artifact-parts",{
+    method:"POST",headers:{
+      authorization:"Bearer "+OIDC_TOKEN,"content-type":"application/octet-stream",
+      "content-length":String(bytes.byteLength),"cf-connecting-ip":"192.0.2.10",
+      "x-b2-upload-id":uploadId,"x-b2-part-reservation":reservationId,
+      "x-b2-part-number":"1","x-b2-part-sha1":sha1
+    },body:bytes
+  });
+  let b2Args;
+  const response=await handleB2RevisionRunnerRequest({
+    request:req,env:{...env,DB:db},verifyOidc,
+    artifactVaultFactory:async()=>({uploadLargeFilePart:async args=>{
+      b2Args={...args,bytes:undefined};
+      return {fileId:"4_z-android-large-file",partNumber:1,contentLength:4,contentSha1:sha1};
+    }})
+  });
+  const payload=await response.json();
+  assert.equal(response.status,201,JSON.stringify(payload));
+  assert.equal(payload.status,"verified");
+  assert.equal(payload.sha1,sha1);
+  assert.equal(b2Args.fileId,"4_z-android-large-file");
+  assert.equal(b2Args.partNumber,1);
+  assert.ok(seen.find(x=>x.sql?.includes("INSERT INTO android_b2_artifact_part_reservations")));
+  assert.ok(seen.find(x=>x.sql?.includes("INSERT INTO android_b2_artifact_upload_parts")));
+  assert.ok(seen.find(x=>x.sql?.includes("SET status='verified',completed_at")));
+});

@@ -55,6 +55,7 @@ export async function handleProjectArtifactDownload({
       "e.name AS environment_name,u.upload_id,u.project_id AS upload_project_id,u.revision_id AS upload_revision_id,"+
       "u.target AS upload_target,u.run_id AS upload_run_id,u.run_attempt,u.b2_file_id,u.object_key AS upload_object_key,"+
       "t.ticket_kind AS upload_ticket_kind,t.run_id AS ticket_run_id,t.run_attempt AS ticket_run_attempt,"+
+      "t.consumed_at AS upload_ticket_consumed_at,"+
       "u.expected_sha256 AS upload_sha256,u.expected_bytes,u.status AS upload_status,"+
       "u.readback_verified_at FROM projects p "+
       "INNER JOIN project_memberships m ON m.project_id=p.project_id "+
@@ -93,7 +94,8 @@ export async function handleProjectArtifactDownload({
       if (row.upload_status!=="verified" || !row.upload_id ||
           row.upload_project_id!==row.project_id || row.upload_revision_id!==row.revision_id ||
           row.upload_target!=="android-group" || row.upload_run_id!==row.runner_run_id ||
-          row.upload_ticket_kind!=="artifact-upload" || row.ticket_run_id!==row.upload_run_id ||
+          row.upload_ticket_kind!=="artifact-upload" || !row.upload_ticket_consumed_at ||
+          row.ticket_run_id!==row.upload_run_id ||
           Number(row.ticket_run_attempt)!==Number(row.run_attempt) ||
           !row.readback_verified_at || row.upload_sha256!==row.artifact_sha256 ||
           row.upload_object_key!==row.artifact_object_key ||

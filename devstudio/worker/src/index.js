@@ -711,14 +711,26 @@ async function createProjectJob(request, session, env, config, slug) {
         source_sha256:b2Registration.source_sha256,manifest_sha256:b2Registration.manifest_sha256
       }),jobId,session.uid);
       const results=await env.DB.batch([insertJob,audit]);
-      if (Number(results?.[0]?.meta?.changes??0)!==1 ||
-          Number(results?.[1]?.meta?.changes??0)!==1)
+      if (!Array.isArray(results) || results.length!==2 || results.some(result=>result?.success===false))
         return json({error:"verified_b2_revision_or_staging_environment_not_found"},409);
-      return json({job:{job_id:jobId,revision_id:body.revision_id,target:"website",
+      const persisted=await env.DB.prepare(
+        "SELECT job_id,revision_id,target,status FROM jobs "+
+        "WHERE job_id=? AND requested_by=? AND target=? AND status='queued'"
+      ).bind(jobId,session.uid,target).first();
+      const auditPersisted=await env.DB.prepare(
+        "SELECT event_id FROM audit_events WHERE resource_id=? AND action=?"
+      ).bind(jobId,auditAction).first();
+      if (!persisted || persisted.job_id!==jobId || persisted.revision_id!==body.revision_id ||
+          persisted.target!==target || persisted.status!=="queued" || !auditPersisted?.event_id)
+        return json({error:"verified_b2_job_persistence_failed"},503);
+      return json({job:{job_id:jobId,revision_id:body.revision_id,target,
         environment:"staging",status:"queued"},source:"b2",
         dispatch:"queued_for_runner_poll",
-        workflow:"devstudio-b2-website-staging.yml"},202);
+        workflow:isAndroidB2?"devstudio-b2-android-staging.yml":"devstudio-b2-website-staging.yml"},202);
     }
+
+    if (slug==="asettrack-android" || body.target!=="website")
+      return json({error:"android_b2_source_registration_required"},409);
 
     const claim = await env.DB.prepare(
       `SELECT c.claim_id

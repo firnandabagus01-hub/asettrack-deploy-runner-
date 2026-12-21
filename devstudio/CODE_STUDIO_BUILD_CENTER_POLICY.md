@@ -30,4 +30,4 @@ Fixed build targets:
 - Failed tests block release; no stale revision fallback.
 
 ## Current status
-Policies are prepared. No operational editor, generator, or build runner is connected to local application source yet.
+Policies are prepared. The Website runner is operational; Android Group's isolated B2 capsule, image-attestation, queue, and offline-build workflow is being implemented in draft PR #531. It is not live until separately approved, merged, deployed, and validated end-to-end. No production app source is edited by this draft.

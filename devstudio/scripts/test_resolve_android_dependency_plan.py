@@ -93,5 +93,15 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertNotIn('json.dumps(manifest,sort_keys=True,indent=2)+"\\\\n"',source)
 
 
+    def test_resolver_preserves_bounded_gradle_dependency_cache(self):
+        source=SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("MAX_CACHE_BYTES = 480 * 1024 * 1024",source)
+        self.assertIn("MAX_CACHE_FILES = 50000",source)
+        self.assertIn('cache_source=gradle_user_home/"caches"',source)
+        self.assertIn('cache_target=out/"gradle-home"/"caches"',source)
+        self.assertIn("trusted_dependency_cache_symlink_rejected",source)
+        self.assertIn("trusted_dependency_cache_limits_exceeded",source)
+        self.assertIn('"gradle_cache_file_count":cache_files',source)
+        self.assertIn('"gradle_cache_bytes":cache_bytes',source)
 if __name__=="__main__":
     unittest.main()

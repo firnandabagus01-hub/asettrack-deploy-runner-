@@ -42,6 +42,8 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('"androidx.compose.ui:ui:1.7.8"',build)
         self.assertIn('"com.android.application:com.android.application.gradle.plugin:9.1.1"',build)
         self.assertIn('https://maven-central.storage-download.googleapis.com/maven2',build)
+        self.assertIn('attribute(Attribute.of("org.jetbrains.kotlin.platform.type", String), "androidJvm")',build)
+        self.assertIn('attribute(Attribute.of("ui", String), "android")',build)
         self.assertIn('resolveTrustedPlan',build)
         self.assertNotIn("apply from:",build)
 

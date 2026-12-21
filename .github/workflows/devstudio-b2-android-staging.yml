@@ -310,6 +310,7 @@ jobs:
                 exit 1
               fi
               # Word splitting is intentional: build_tasks contains only the three fixed task names above.
+              # shellcheck disable=SC2086
               "$gradle_bin" --offline --no-daemon --no-build-cache --dependency-verification=strict \
                 --init-script /workspace/.devstudio-offline-locking.init.gradle \
                 --max-workers=2 --console=plain $build_tasks

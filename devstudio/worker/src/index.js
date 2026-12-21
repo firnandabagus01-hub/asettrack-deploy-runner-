@@ -1003,6 +1003,7 @@ export default {
         url.pathname === "/internal/b2-revision-runner/android-next-job" ||
         url.pathname === "/internal/b2-revision-runner/android-build-tickets" ||
         url.pathname === "/internal/b2-revision-runner/android-build-source-bundle" ||
+        url.pathname === "/internal/b2-revision-runner/android-capsule-download" ||
         url.pathname === "/internal/b2-revision-runner/android-capsule-sessions" ||
         url.pathname === "/internal/b2-revision-runner/android-capsule-parts" ||
         url.pathname === "/internal/b2-revision-runner/android-capsule-finalize" ||

@@ -292,7 +292,7 @@ jobs:
             --env ANDROID_HOME=/opt/android-sdk-linux \
             --env GRADLE_USER_HOME=/gradle-home \
             --env HOME=/tmp/home --workdir /workspace \
-            --entrypoint /bin/bash "$ANDROID_SANDBOX_IMAGE" -euo pipefail -c '
+            --entrypoint /bin/bash "$ANDROID_SANDBOX_IMAGE" -euo pipefail -c "$(cat <<'ANDROID_BUILD_SCRIPT'
               mkdir -p "$HOME"
               gradle_bin="$(find /gradle-dist -type f -path "*/bin/gradle" -print -quit)"
               [[ -x "$gradle_bin" ]] || { echo "Pinned Gradle distribution executable missing."; exit 1; }
@@ -327,7 +327,8 @@ jobs:
               sha256sum /output/release.apk > /output/release.apk.sha256
               stat -c '%s' /output/release.apk > /output/release.apk.bytes
               echo "ANDROID_GROUP_RELEASE_APK_BUILD=PASS"
-            '
+ANDROID_BUILD_SCRIPT
+          )"
           test -s "$work/output/release.apk"
           sha="$(sha256sum "$work/output/release.apk" | cut -d' ' -f1)"
           bytes="$(stat -c '%s' "$work/output/release.apk")"

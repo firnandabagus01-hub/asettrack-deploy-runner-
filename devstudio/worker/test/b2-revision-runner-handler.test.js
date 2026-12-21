@@ -1522,7 +1522,7 @@ test("Android multipart finalize requires every verified part and independent B2
             seen.push(sql);
             if(sql.includes("SELECT u.*,j.status"))return upload;
             if(sql.includes("SELECT status FROM android_b2_artifact_uploads"))return {status:"finishing"};
-            if(sql.includes("SELECT COUNT(*) AS count"))return {count:0};
+            if(sql.includes("SELECT COUNT(*) AS count"))return {count:1,verified_count:1};
             if(sql.includes("SELECT status,readback_verified_at"))return {status:"verified",readback_verified_at:"2026-12-21T15:00:00.000Z"};
             return null;
           },

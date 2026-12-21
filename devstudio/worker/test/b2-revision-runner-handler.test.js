@@ -1630,3 +1630,66 @@ test("Android dependency capsule session is bound to the exact attested B2 revis
   assert.match(startArgs.objectName,/b2-android-revision/);
   assert.ok(events.some(x=>x.sql.includes("revision_verifications")));
 });
+
+const androidClaims={
+  ...claims,
+  workflowRef:"firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-android-staging.yml@refs/heads/main"
+};
+const androidVerifyOidc=async({token,expected})=>({
+  ok:token===OIDC_TOKEN && expected.audience===env.DEVSTUDIO_OIDC_AUDIENCE,
+  value:androidClaims
+});
+
+test("Android queue exposes only jobs with exact attested source and read-back-verified B2 capsule", async () => {
+  let sqlSeen="";
+  const db=dbWith({first:async sql=>{
+    sqlSeen=sql;
+    return {job_id:"android-job-12345678",revision_id:"b2-android-revision",target:"android-group"};
+  }});
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-next-job",{method:"GET"}),
+    env:{...env,DB:db},verifyOidc:androidVerifyOidc
+  });
+  const payload=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(payload.target,"android-group");
+  assert.match(sqlSeen,/INNER JOIN android_dependency_capsules c/);
+  assert.match(sqlSeen,/c\.status='verified'/);
+  assert.match(sqlSeen,/s\.archive_sha256=r\.source_sha256/);
+});
+
+test("Android build admission atomically issues one-time source and failure tickets only with verified capsule", async () => {
+  let lookupSql="",persistedArgs=[];
+  const db=dbWith({first:async(sql,args)=>{
+    lookupSql=sql;
+    if(sql.includes("SELECT j.job_id,j.project_id,j.revision_id")) return {
+      job_id:"android-job-12345678",project_id:"project-asettrack-android",
+      revision_id:"b2-android-revision",target:"android-group",
+      source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
+      capsule_sha256:"c".repeat(64),capsule_bytes:123456,
+      capsule_object_key:"devstudio/artifacts/project-asettrack-android/dependency-capsules/capsule.zip"
+    };
+    if(sql.includes("SELECT t.ticket_id,f.ticket_id AS failure_ticket_id")) {
+      persistedArgs=args;
+      return {ticket_id:args[0],failure_ticket_id:args[2],status:"running",runner_run_id:androidClaims.runId};
+    }
+    return null;
+  }});
+  const response=await handleB2RevisionRunnerRequest({
+    request("/internal/b2-revision-runner/android-build-tickets",{
+      body:{job_id:"android-job-12345678",revision_id:"b2-android-revision"}
+    }),
+    env:{...env,DB:db},verifyOidc:androidVerifyOidc
+  });
+  const payload=await response.json();
+  assert.equal(response.status,201,JSON.stringify(payload));
+  assert.equal(payload.target,"android-group");
+  assert.equal(payload.ticket_kind,"build-download");
+  assert.match(payload.ticket,/^[A-Za-z0-9_-]{43}$/);
+  assert.match(payload.failure_ticket,/^[A-Za-z0-9_-]{43}$/);
+  assert.equal(payload.capsule_sha256,"c".repeat(64));
+  assert.equal(payload.capsule_bytes,123456);
+  assert.match(lookupSql,/INNER JOIN android_dependency_capsules c/);
+  assert.match(lookupSql,/c\.status='verified'/);
+  assert.equal(persistedArgs.length,12);
+});

@@ -313,6 +313,11 @@ export async function handleB2RevisionRunnerRequest({
         "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
         "INNER JOIN android_dependency_capsules c ON c.project_id=r.project_id AND c.revision_id=r.revision_id "+
         "AND c.status='verified' AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256 "+
+        "AND EXISTS (SELECT 1 FROM android_sandbox_image_attestations i "+
+        "WHERE i.image_digest='sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea' "+
+        "AND i.status='verified' AND i.repository_id='1488826638' AND i.owner_id='352497178' "+
+        "AND i.workflow_ref='refs/heads/main' AND i.environment='staging' AND i.platform='linux/amd64' "+
+        "AND i.jdk_major=21 AND i.android_platform=36 AND i.build_tools_version='36.0.0') "+
         "WHERE p.slug='asettrack-android' AND p.status='active' AND j.target='android-group' "+
         "AND j.status='queued' AND j.runner_run_id IS NULL AND e.name='staging' "+
         "AND e.approval_required=1 AND s.validation_level='archive_safety_required_paths' "+
@@ -350,6 +355,11 @@ export async function handleB2RevisionRunnerRequest({
         "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
         "INNER JOIN android_dependency_capsules c ON c.project_id=r.project_id AND c.revision_id=r.revision_id "+
         "AND c.status='verified' AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256 "+
+        "AND EXISTS (SELECT 1 FROM android_sandbox_image_attestations i "+
+        "WHERE i.image_digest='sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea' "+
+        "AND i.status='verified' AND i.repository_id='1488826638' AND i.owner_id='352497178' "+
+        "AND i.workflow_ref='refs/heads/main' AND i.environment='staging' AND i.platform='linux/amd64' "+
+        "AND i.jdk_major=21 AND i.android_platform=36 AND i.build_tools_version='36.0.0') "+
         "INNER JOIN projects p ON p.project_id=j.project_id "+
         "WHERE j.job_id=? AND j.revision_id=? AND j.target='android-group' AND j.status='queued' "+
         "AND j.runner_run_id IS NULL AND e.name='staging' AND e.approval_required=1 "+

@@ -82,6 +82,7 @@ class AndroidCapsuleTests(unittest.TestCase):
     def test_rejects_missing_source_verification_metadata(self):
         with zipfile.ZipFile(self.path,"w",zipfile.ZIP_DEFLATED) as z:
             z.writestr("capsule-manifest.json",json.dumps(self.manifest))
+            z.writestr(self.manifest["gradle_distribution"]["path"],self.gradle_payload)
             z.writestr(self.manifest["artifacts"][0]["path"],self.payload)
             z.writestr("source/gradle.lockfile",self.lock_payload)
         with self.assertRaisesRegex(CapsuleError,"capsule_source_input_digest_mismatch"):

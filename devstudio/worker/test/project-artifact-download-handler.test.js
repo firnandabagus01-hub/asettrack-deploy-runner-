@@ -14,7 +14,7 @@ function harness({dbRow=row,artifact={bytes,storedBytes:bytes.byteLength,sha256:
   const auditCalls=[];
   const env={
     DEVSTUDIO_API_ENABLED:"false", DEVSTUDIO_BUILD_CENTER_ENABLED:"true", DB:{prepare(sql){return {bind(...args){return {
-      first:async()=>dbRow,args,
+      first:async()=>sql.includes("SELECT event_id FROM audit_events")?{event_id:args[0]}:dbRow,args,
       run:async()=>{auditCalls.push({sql,args});return {success:true,meta:{changes:1}}}
     }}}}},
     API_RATE_LIMITER:{limit:async()=>({success:true})},
@@ -149,4 +149,34 @@ test("rejects an oversized artifact before returning bytes",async()=>{
   const response=await handleProjectArtifactDownload(h);
   assert.equal(response.status,503);
   assert.equal(h.auditCalls.length,0);
+});
+
+test("streams a B2 read-back-verified Android APK without buffering it in Worker memory",async()=>{
+  const androidKey="devstudio/artifacts/project-1/job-123/987654-attempt-1-"+sha+".apk";
+  const androidRow={
+    ...row,target:"android-group",artifact_object_key:androidKey,
+    upload_id:"33333333-3333-4333-8333-333333333333",
+    b2_file_id:"4_z-androidfile",upload_object_key:androidKey,
+    upload_sha256:sha,expected_bytes:bytes.byteLength,upload_status:"verified",
+    readback_verified_at:"2026-12-21T16:30:00.000Z"
+  };
+  const h=harness({dbRow:androidRow});
+  let downloadArgs;
+  h.vaultFactory=async()=>({
+    downloadLargeFile:async args=>{
+      downloadArgs=args;
+      return {body:new ReadableStream({
+        start(controller){controller.enqueue(bytes);controller.close();}
+      }),contentLength:bytes.byteLength};
+    }
+  });
+  const response=await handleProjectArtifactDownload(h);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("content-type"),"application/vnd.android.package-archive");
+  assert.equal(response.headers.get("x-artifact-sha256"),sha);
+  assert.equal(response.headers.get("content-length"),String(bytes.byteLength));
+  assert.match(response.headers.get("content-disposition"),/\.apk"/);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()),bytes);
+  assert.deepEqual(downloadArgs,{fileId:"4_z-androidfile",maximumBytes:1280*1024*1024});
+  assert.equal(h.auditCalls.length,1);
 });

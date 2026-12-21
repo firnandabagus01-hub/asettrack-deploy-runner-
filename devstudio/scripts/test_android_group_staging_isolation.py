@@ -102,6 +102,8 @@ if "downloadLargeFile" not in artifact_download or "MAX_ANDROID_ARTIFACT_BYTES" 
 if "upload_ticket_consumed_at" not in artifact_download or "readback_verified_at" not in artifact_download:
     raise SystemExit("FAIL: Android APK download must require the consumed artifact ticket and independent B2 read-back receipt")
 ui=Path("devstudio/pages/app.js").read_text(encoding="utf-8")
-if "Unduh APK · streaming B2" not in ui or 'if(job.target==="android-group")' not in ui:
+if "Unduh APK Staging · unsigned" not in ui or 'if(job.target==="android-group")' not in ui:
     raise SystemExit("FAIL: Build Center must stream APK downloads rather than buffer large blobs")
+if "APK staging belum ditandatangani; perlu proses signing terpisah sebelum instalasi." not in ui:
+    raise SystemExit("FAIL: Build Center must disclose that staging APK is unsigned")
 print("PASS: Android Group staging is present but fail-closed until exact B2 capsule and image attestations are deployed and verified")

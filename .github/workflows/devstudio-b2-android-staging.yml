@@ -327,7 +327,7 @@ jobs:
               sha256sum /output/release.apk > /output/release.apk.sha256
               stat -c '%s' /output/release.apk > /output/release.apk.bytes
               echo "ANDROID_GROUP_RELEASE_APK_BUILD=PASS"
-ANDROID_BUILD_SCRIPT
+          ANDROID_BUILD_SCRIPT
           )"
           test -s "$work/output/release.apk"
           sha="$(sha256sum "$work/output/release.apk" | cut -d' ' -f1)"

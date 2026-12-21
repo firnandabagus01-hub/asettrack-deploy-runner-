@@ -86,5 +86,12 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"dependency_plan_version_missing"):
             validate_plan(plan)
 
+
+    def test_resolver_manifest_uses_valid_json_newline(self):
+        source=SCRIPT.read_text(encoding="utf-8")
+        self.assertIn('json.dumps(manifest,sort_keys=True,indent=2)+"\\n"',source)
+        self.assertNotIn('json.dumps(manifest,sort_keys=True,indent=2)+"\\\\n"',source)
+
+
 if __name__=="__main__":
     unittest.main()

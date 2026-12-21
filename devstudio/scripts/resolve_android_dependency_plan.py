@@ -236,11 +236,16 @@ def main():
             result=subprocess.run(command,cwd=project,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                                   text=True,timeout=900,check=False,env={**os.environ,"GRADLE_USER_HOME":str(root/"gradle-user-home")})
             if result.returncode:
+                diagnostic_lines=result.stdout.splitlines()
+                selected=[]
+                for index,line in enumerate(diagnostic_lines):
+                    if any(token in line.lower() for token in ("no matching variant","could not resolve com.google.guava:guava","consumer was configured","androidap ielements","androidruntimeelements","jreapielements","jreruntimeelements","org.gradle.usage","org.gradle.jvm.version","org.gradle.category","org.gradle.libraryelements","org.jetbrains.kotlin.platform.type")):
+                        selected.extend(diagnostic_lines[max(0,index-3):min(len(diagnostic_lines),index+12)])
                 print(json.dumps({
                     "ok":False,
                     "reason":"trusted_dependency_resolution_failed",
                     "gradle_output_head":result.stdout[:24000],
-                    "gradle_output_tail":result.stdout[-24000:],
+                    "gradle_output_tail":result.stdout[-24000:],\n                    "gradle_diagnostics":"\\n".join(dict.fromkeys(selected))[:24000],
                     "source_gradle_scripts_executed":False
                 },sort_keys=True))
                 return 2

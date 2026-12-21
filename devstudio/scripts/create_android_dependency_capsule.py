@@ -3,7 +3,7 @@
 import argparse, hashlib, json, os, re, stat, tempfile, zipfile
 from pathlib import Path, PurePosixPath
 
-MAX_BYTES = 512 * 1024 * 1024
+MAX_BYTES = 1024 * 1024 * 1024
 MAX_FILES = 50000
 HEX = re.compile(r"^[a-f0-9]{64}$")
 
@@ -78,7 +78,7 @@ def build(resolver_dir, source_sha, revision_id, agp, kotlin, repositories, outp
             raise ValueError("capsule_cache_empty_file_rejected")
         cache_count+=1
         cache_bytes+=size
-        if cache_count>MAX_FILES or cache_bytes>480*1024*1024:
+        if cache_count>MAX_FILES or cache_bytes>960*1024*1024:
             raise ValueError("capsule_cache_limits_exceeded")
         sources.append((rel,p))
     if cache_count<1:

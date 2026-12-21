@@ -1,6 +1,6 @@
 # Android Group staging isolation contract
 
-Status: **security design complete; executable Android staging remains blocked by missing verified dependency capsule and source evidence.** This document does not authorize source transfer, build dispatch, D1 migration, Worker deployment, signing, or production release.
+Status: **security implementation is in draft PR #531; live Android staging remains locked.** The PR adds a revision-bound B2 capsule ledger, multipart upload/read-back routes, Android job admission/source delivery, and a pinned sandbox-image validation workflow. The new D1 migration and Worker routes are not deployed, and no live capsule B2 receipt or APK build has yet been verified. This document does not authorize merging, Worker deployment, signing, or production release.
 
 ## Non-negotiable target
 
@@ -75,4 +75,4 @@ The automation repository now contains `devstudio/scripts/verify_android_depende
 
 The verifier rejects path traversal, duplicate or unlisted members, special files, encrypted/unsupported ZIP entries, non-HTTPS repositories, artifacts outside the Gradle module cache, revision mismatch, missing integrity metadata, and any artifact byte or inventory mismatch. Its synthetic adversarial tests run in Foundation Validation.
 
-**Scope boundary:** this is the capsule *acceptance verifier*, not a capsule generator or an activation signal. It does not access B2, run Gradle, create a capsule from the live AsetTrack source, prove the source has dependency locking/verification metadata, or establish an Android sandbox image digest. Android Staging therefore remains locked until those independent inputs are produced and verified. Do not infer readiness from this verifier's CI passing.
+**Current implementation boundary:** the trusted source-verification workflow now generates a revision-bound capsule using the static dependency plan and trusted resolver. Draft PR #531 adds a separate D1 capsule ledger and Worker multipart endpoints that require independent B2 range-readback SHA-256 before the capsule becomes eligible for Android job admission. The source-verification workflow is wired to upload that capsule only after the immutable source attestation exists. These changes have not been merged or deployed, so they do not yet prove a live B2 capsule receipt. A Cirrus Labs Android SDK image has also been pinned by its linux/amd64 digest in `devstudio/ANDROID_STAGING_SANDBOX_IMAGE.md`; a synthetic validation workflow must pass before it is treated as an approved build input. The Android build workflow and a synthetic offline Group build are still outstanding. Do not infer readiness from source-verifier CI passing.

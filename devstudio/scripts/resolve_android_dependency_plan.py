@@ -18,6 +18,8 @@ PLUGIN = re.compile(r"^[A-Za-z0-9_.-]+$")
 CONFIG = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
 MAX_PLAN = 2 * 1024 * 1024
 MAX_DIST = 250 * 1024 * 1024
+MAX_CACHE_BYTES = 480 * 1024 * 1024
+MAX_CACHE_FILES = 50000
 
 def sha256(path):
     digest=hashlib.sha256()
@@ -233,8 +235,9 @@ def main():
             (project/"build.gradle").write_text(gradle_build(plan,plugins),encoding="utf-8")
             command=[str(gradle_home),"--no-daemon","--no-configuration-cache","--stacktrace","--info",
                      "--max-workers=2","--write-locks","--write-verification-metadata","sha256","resolveTrustedPlan"]
+            gradle_user_home=root/"gradle-user-home"
             result=subprocess.run(command,cwd=project,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
-                                  text=True,timeout=900,check=False,env={**os.environ,"GRADLE_USER_HOME":str(root/"gradle-user-home")})
+                                  text=True,timeout=900,check=False,env={**os.environ,"GRADLE_USER_HOME":str(gradle_user_home)})
             if result.returncode:
                 diagnostic_lines=result.stdout.splitlines()
                 selected=[]
@@ -259,6 +262,32 @@ def main():
             shutil.copy2(lock,out/"gradle.lockfile")
             (out/"gradle").mkdir(exist_ok=True)
             shutil.copy2(metadata,out/"gradle"/"verification-metadata.xml")
+            # Preserve only the bounded trusted dependency cache for later offline capsule assembly.
+            cache_source=gradle_user_home/"caches"
+            if not cache_source.is_dir() or cache_source.is_symlink():
+                raise ValueError("trusted_dependency_cache_missing")
+            cache_target=out/"gradle-home"/"caches"
+            cache_target.mkdir(parents=True,exist_ok=True)
+            cache_bytes=0
+            cache_files=0
+            for item in sorted(cache_source.rglob("*")):
+                if item.is_symlink():
+                    raise ValueError("trusted_dependency_cache_symlink_rejected")
+                if not item.is_file():
+                    continue
+                relative=item.relative_to(cache_source)
+                if any(part in ("",".","..") for part in relative.parts):
+                    raise ValueError("trusted_dependency_cache_path_rejected")
+                size=item.stat().st_size
+                cache_bytes+=size
+                cache_files+=1
+                if size<1 or cache_bytes>MAX_CACHE_BYTES or cache_files>MAX_CACHE_FILES:
+                    raise ValueError("trusted_dependency_cache_limits_exceeded")
+                destination=cache_target/relative
+                destination.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(item,destination)
+            if cache_files<1:
+                raise ValueError("trusted_dependency_cache_empty")
             manifest={
               "schema":"palapa-devstudio.android-dependency-inputs.v1",
               "source_archive_sha256":plan["source_archive_sha256"],
@@ -270,6 +299,8 @@ def main():
               "configurations":plan["configuration_names"],
               "lockfile_sha256":sha256(out/"gradle.lockfile"),
               "verification_metadata_sha256":sha256(out/"gradle"/"verification-metadata.xml"),
+              "gradle_cache_file_count":cache_files,
+              "gradle_cache_bytes":cache_bytes,
               "source_gradle_scripts_executed":False,
               "trusted_synthetic_build_used":True
             }

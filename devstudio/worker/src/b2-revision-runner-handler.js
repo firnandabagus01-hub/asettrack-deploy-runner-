@@ -878,7 +878,7 @@ export async function handleB2RevisionRunnerRequest({
       const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_artifact_session_start_failed";
       console.error("[DevStudio Android artifact session]",JSON.stringify({errorCode:reason,
         b2_file_started:!!started}));
-      return reject(reason,503);
+      return json(503,{error:"android_artifact_session_unavailable",diagnostic_code:reason});
     }
   }
 

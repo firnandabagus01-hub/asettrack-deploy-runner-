@@ -119,7 +119,16 @@ def gradle_build(plan,plugins):
       "configurations {"
     ]
     for cfg in configs:
-        lines.append(f'  {cfg} {{ canBeResolved = true; canBeConsumed = false }}')
+        if cfg == "classpath":
+            lines.append(f'  {cfg} {{ canBeResolved = true; canBeConsumed = false }}')
+        else:
+            # These configurations represent Android project variants. Without
+            # the Kotlin platform attribute, Gradle treats Android and desktop
+            # Compose transitives (for example Skiko) as equally compatible.
+            lines.append(
+                f'  {cfg} {{ canBeResolved = true; canBeConsumed = false; '
+                'attributes.attribute(org.gradle.api.attributes.Attribute.of("org.jetbrains.kotlin.platform.type", String), "androidJvm") }'
+            )
     lines += ["  pluginClasspath { canBeResolved = true; canBeConsumed = false }","}","dependencies {"]
     # Carry every declared platform into each configuration. This models the
     # Android variant inheritance needed by test/debug configurations without

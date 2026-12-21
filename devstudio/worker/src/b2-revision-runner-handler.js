@@ -863,9 +863,8 @@ export async function handleB2RevisionRunnerRequest({
           row.revision_id,row.ticket_id,started.fileId,objectName,body.file_name,body.content_type,
           body.expected_sha256,body.expected_bytes,body.part_count,claims.runId,Number(claims.runAttempt))
       ]);
-      if (!Array.isArray(results) || results.length!==2 || results.some(x=>x?.success===false) ||
-          Number(results[0]?.meta?.changes)!==1)
-        return reject("android_artifact_session_persistence_failed",409);
+      if (!Array.isArray(results) || results.length!==2 || results.some(x=>x?.success===false))
+        return reject("android_artifact_session_batch_failed",409);
       const persisted=await env.DB.prepare(
         "SELECT upload_id FROM android_b2_artifact_uploads WHERE upload_id=? AND job_id=? AND ticket_id=? "+
         "AND b2_file_id=? AND object_key=? AND status='uploading' AND run_id=? AND run_attempt=?"

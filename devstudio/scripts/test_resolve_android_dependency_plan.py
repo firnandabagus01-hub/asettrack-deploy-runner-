@@ -36,6 +36,7 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('platform("androidx.compose:compose-bom:2024.09.00")',build)
         self.assertIn('"androidx.compose.ui:ui"',build)
         self.assertIn('"com.android.application:com.android.application.gradle.plugin:9.1.1"',build)
+        self.assertIn('https://maven-central.storage-download.googleapis.com/maven2',build)
         self.assertIn('resolveTrustedPlan',build)
         self.assertNotIn("apply from:",build)
 

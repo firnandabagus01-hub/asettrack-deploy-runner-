@@ -4,7 +4,7 @@ import argparse, hashlib, json, re, stat, zipfile
 from pathlib import PurePosixPath
 from urllib.parse import urlparse
 
-MAX_BYTES = 1024 * 1024 * 1024
+MAX_BYTES = 1280 * 1024 * 1024
 MAX_ITEMS = 50000
 HEX = re.compile(r"^[a-f0-9]{64}$")
 

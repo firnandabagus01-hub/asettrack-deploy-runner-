@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -71,6 +72,44 @@ def validate_plan(plan):
     if not plugins:
         raise ValueError("dependency_plan_plugins_missing")
     return sorted(set(plugins))
+
+def parse_bom_pom(raw):
+    root=ET.fromstring(raw)
+    ns={"m":"http://maven.apache.org/POM/4.0.0"}
+    versions={}
+    for dep in root.findall("./m:dependencyManagement/m:dependencies/m:dependency",ns):
+        group=dep.findtext("m:groupId",default="",namespaces=ns)
+        name=dep.findtext("m:artifactId",default="",namespaces=ns)
+        version=dep.findtext("m:version",default="",namespaces=ns)
+        if group and name and safe_version(version):
+            versions[(group,name)]=version
+    return versions
+
+def resolve_bom_versions(plan):
+    boms={}
+    for item in plan["dependency_declarations"]:
+        if item.get("platform") is True:
+            coordinate=f'{item["group"]}:{item["name"]}:{item["version"]}'
+            group,name,version=coordinate.split(":")
+            path="/".join(group.split("."))
+            url=f"https://dl.google.com/dl/android/maven2/{path}/{name}/{version}/{name}-{version}.pom"
+            request=urllib.request.Request(url,headers={"User-Agent":"PALAPA-DevStudio-Trusted-Resolver/1"})
+            with urllib.request.urlopen(request,timeout=30) as response:
+                raw=response.read(4*1024*1024+1)
+            if len(raw)>4*1024*1024:
+                raise ValueError("trusted_bom_pom_too_large")
+            boms[coordinate]={"versions":parse_bom_pom(raw),"sha256":hashlib.sha256(raw).hexdigest()}
+    for item in plan["dependency_declarations"]:
+        if item.get("version_managed_by_bom") is not True:
+            continue
+        bom=boms.get(item.get("bom_coordinate"))
+        if not bom:
+            raise ValueError("trusted_bom_not_found")
+        version=bom["versions"].get((item["group"],item["name"]))
+        if not version:
+            raise ValueError("trusted_bom_does_not_manage_declared_dependency")
+        item["_trusted_resolved_version"]=version
+    return {key:value["sha256"] for key,value in sorted(boms.items())}
 
 def gradle_build(plan,plugins):
     configs=plan["configuration_names"]
@@ -192,7 +231,7 @@ def main():
               "dependency_plan_sha256":hashlib.sha256(raw).hexdigest(),
               "gradle_distribution_url":args.gradle_url,
               "gradle_distribution_sha256":args.gradle_sha256.lower(),
-              "plugin_markers":[{"id":x,"version":v} for x,v in plugins],
+              "plugin_markers":[{"id":x,"version":v} for x,v in plugins],\n              "bom_pom_sha256":bom_pom_hashes,
               "configurations":plan["configuration_names"],
               "lockfile_sha256":sha256(out/"gradle.lockfile"),
               "verification_metadata_sha256":sha256(out/"gradle"/"verification-metadata.xml"),

@@ -71,7 +71,7 @@ for needle in android_required:
         raise SystemExit("FAIL: Android staging workflow missing gate: "+needle)
 if "pull_request:" in android_workflow.split("permissions:",1)[0] or "workflow_run:" in android_workflow.split("permissions:",1)[0]:
     raise SystemExit("FAIL: Android build workflow has an unsafe trigger")
-if re.search(r"(?i)secrets\\.",android_workflow) or "actions/cache" in android_workflow or "actions/upload-artifact" in android_workflow:
+if re.search(r"(?i)secrets\.",android_workflow) or "actions/cache" in android_workflow or "actions/upload-artifact" in android_workflow:
     raise SystemExit("FAIL: Android build workflow must not export secrets, use Actions cache, or hand off build artifacts")
 if re.search(r"--network=(?:bridge|host)",android_workflow):
     raise SystemExit("FAIL: Android project build must never use a networked container")
@@ -90,7 +90,7 @@ image_required = (
 for needle in image_required:
     if needle not in image_workflow:
         raise SystemExit("FAIL: synthetic Android image validation missing: "+needle)
-if "actions/checkout" in image_workflow or re.search(r"(?i)secrets\\.",image_workflow):
+if "actions/checkout" in image_workflow or re.search(r"(?i)secrets\.",image_workflow):
     raise SystemExit("FAIL: Android sandbox image validation must remain source-free and secret-free")
 if "android-capsule-download" not in android_workflow or "c.status='verified'" not in Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8"):
     raise SystemExit("FAIL: Android build must consume only a verified revision-bound B2 capsule")

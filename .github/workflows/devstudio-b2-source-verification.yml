@@ -721,7 +721,7 @@ jobs:
             fi
             token="$(get_oidc)"
           echo "::add-mask::$token"
-            status="$(curl --silent --show-error --max-time 180 --output "$work/capsule-part-response.json" --write-out '%{http_code}' \
+            status="$(curl --silent --show-error --max-time 180 --dump-header "$work/capsule-part-$part.headers" --output "$work/capsule-part-response.json" --write-out '%{http_code}' \
               -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
               -H "x-b2-capsule-id: $capsule_id" -H "x-b2-part-number: $part" \
               -H "x-b2-part-sha1: $part_sha1" --data-binary "@$part_file" \
@@ -730,12 +730,19 @@ jobs:
             rm -f "$part_file"
             if [[ "$status" != "201" && "$status" != "200" ]]; then
               echo "::error::Android capsule part $part rejected by B2 Worker (HTTP $status)."
-              python3 - "$work/capsule-part-response.json" <<'PY'
-          import json,pathlib,sys
+              python3 - "$work/capsule-part-response.json" "$work/capsule-part-$part.headers" <<'PY'
+          import json,pathlib,re,sys
+          body=pathlib.Path(sys.argv[1]).read_text(encoding="utf-8",errors="replace") if pathlib.Path(sys.argv[1]).exists() else ""
           try:
-              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              value=json.loads(body)
               print("Worker diagnostic:",str(value.get("diagnostic_code") or value.get("error") or "unavailable")[:120])
-          except Exception: print("Worker diagnostic: non_json_response")
+          except Exception:
+              safe_body=re.sub(r"[\\r\\n\\t]+"," ",body).strip()
+              print("Worker non-JSON response:",safe_body[:360] or "empty")
+          headers=pathlib.Path(sys.argv[2]).read_text(encoding="latin-1",errors="replace") if pathlib.Path(sys.argv[2]).exists() else ""
+          for line in headers.splitlines():
+              if re.match(r"^(HTTP/|cf-ray:|server:|content-length:|content-type:|retry-after:)",line,re.I):
+                  print("Worker response header:",line[:300])
           PY
               exit 1
             fi

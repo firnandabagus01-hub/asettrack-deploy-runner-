@@ -58,6 +58,8 @@ android_required = (
     "verify_android_dependency_capsule.py", "verify_source_bundle.py",
     "--offline --no-daemon --no-build-cache --dependency-verification=strict",
     ":app:lintRelease", ":app:testReleaseUnitTest", ":app:assembleRelease",
+    ":app:lintGroupRelease", ":app:testGroupReleaseUnitTest", ":app:assembleGroupRelease",
+    "No unambiguous Group-only release variant is available",
     "--network=none", "--read-only", "--cap-drop=ALL",
     "--security-opt no-new-privileges:true", "--user=1000:1000",
     "/internal/b2-revision-runner/android-result-tickets",

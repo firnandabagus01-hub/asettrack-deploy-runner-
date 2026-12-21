@@ -602,6 +602,40 @@ def main():
            VALUES(?,2,?,?,?)""",
         ("android-upload-1", 5 * 1024 * 1024, "e" * 40, "4_z-upload-file-id"),
     )
+    # Part reservations serialize concurrent attempts before any B2 part overwrite.
+    db.execute(
+        """INSERT INTO android_b2_artifact_part_reservations
+           (upload_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
+           VALUES(?,?,?,?,?,'uploading')""",
+        ("android-upload-1", 1, "reservation-android-part-0001",
+         5 * 1024 * 1024, "d" * 40),
+    )
+    rejected(
+        db,
+        """INSERT INTO android_b2_artifact_part_reservations
+           (upload_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
+           VALUES(?,?,?,?,?,'uploading')""",
+        ("android-upload-1", 1, "reservation-android-part-0002",
+         5 * 1024 * 1024, "d" * 40),
+        "concurrent duplicate Android part reservation",
+    )
+    db.execute(
+        """UPDATE android_b2_artifact_part_reservations
+           SET status='verified',completed_at='2026-12-21T00:00:20.000Z'
+           WHERE upload_id='android-upload-1' AND part_number=1"""
+    )
+    rejected(
+        db,
+        """UPDATE android_b2_artifact_part_reservations
+           SET expected_sha1=? WHERE upload_id='android-upload-1' AND part_number=1""",
+        ("e" * 40,),
+        "Android part reservation identity mutation",
+    )
+    rejected(
+        db,
+        "DELETE FROM android_b2_artifact_part_reservations WHERE upload_id='android-upload-1'",
+        label="Android part reservation deletion",
+    )
     db.execute(
         "UPDATE android_b2_artifact_uploads SET status='finishing' WHERE upload_id='android-upload-1'"
     )

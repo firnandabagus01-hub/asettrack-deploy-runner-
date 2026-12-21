@@ -215,7 +215,8 @@ def main():
                 print(json.dumps({
                     "ok":False,
                     "reason":"trusted_dependency_resolution_failed",
-                    "gradle_output_tail":result.stdout[-12000:],
+                    "gradle_output_head":result.stdout[:8000],
+                    "gradle_output_tail":result.stdout[-8000:],
                     "source_gradle_scripts_executed":False
                 },sort_keys=True))
                 return 2

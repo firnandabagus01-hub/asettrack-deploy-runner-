@@ -649,7 +649,7 @@ jobs:
             -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
             --data "$session_body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-capsule-sessions")"
           unset token session_body
-          if [[ "$status" != "201" ]]; then
+          if [[ "$status" != "201" && "$status" != "200" ]]; then
             echo "::error::Android capsule B2 session rejected (HTTP $status)."
             python3 - "$work/capsule-session.json" <<'PY'
           import json,pathlib,sys

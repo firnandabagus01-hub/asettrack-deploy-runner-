@@ -660,14 +660,34 @@ jobs:
           PY
             exit 1
           fi
-          capsule_id="$(python3 - "$work/capsule-session.json" "$sha" <<'PY'
+          session_values="$(python3 - "$work/capsule-session.json" "$sha" "$size" <<'PY'
           import json,pathlib,sys
           value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          if value.get("status")!="uploading" or value.get("capsule_sha256")!=sys.argv[2]:
+          if value.get("capsule_sha256",value.get("sha256"))!=sys.argv[2] or int(value.get("expected_bytes",value.get("byte_length",0)))!=int(sys.argv[3]):
               raise SystemExit("Android capsule session identity mismatch.")
+          if value.get("status") not in ("uploading","verified"):
+              raise SystemExit("Android capsule session status rejected.")
           print(value["capsule_id"])
+          print(value["status"])
+          print(value.get("object_key",""))
           PY
           )"
+          capsule_id="$(printf '%s\\n' "$session_values" | sed -n '1p')"
+          capsule_status="$(printf '%s\\n' "$session_values" | sed -n '2p')"
+          capsule_object="$(printf '%s\\n' "$session_values" | sed -n '3p')"
+          unset session_values
+          if [[ "$capsule_status" == "verified" ]]; then
+            {
+              echo "## Android dependency capsule already verified in private B2"
+              echo ""
+              echo "Capsule ID: $capsule_id"
+              echo "B2 object: $capsule_object"
+              echo "Capsule SHA-256: $sha"
+              echo "Capsule bytes: $size"
+              echo "B2 independent read-back: **PASS (reused immutable receipt)**"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           for ((part=1; part<=part_count; part++)); do
             offset=$(( (part-1)*part_size ))
             remaining=$(( size-offset ))

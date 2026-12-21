@@ -22,7 +22,8 @@ test("Generator exposes bounded, deterministic preview-only approved templates",
 
 test("Build Center downloads verified Android APKs as direct B2 streams rather than buffering large APK blobs",()=>{
   assert.ok(app.includes('if(job.target==="android-group")'));
-  assert.ok(app.includes("Unduh APK · streaming B2"));
+  assert.ok(app.includes("Unduh APK Staging · unsigned"));
+  assert.ok(app.includes("APK staging belum ditandatangani; perlu proses signing terpisah sebelum instalasi."));
   assert.ok(app.includes('link.href=artifactUrl'));
   assert.ok(app.includes('link.download="palapa-android-group-"+job.job_id+".apk"'));
 });

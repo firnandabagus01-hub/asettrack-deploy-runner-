@@ -1660,16 +1660,6 @@ export async function handleB2RevisionRunnerRequest({
       if (Number(reservations?.count || 0)!==capsule.part_count ||
           Number(reservations?.verified_count || 0)!==capsule.part_count)
         return reject("android_capsule_part_reservations_incomplete",409);
-      if (capsule.status==="uploading") {
-        await env.DB.prepare(
-          "UPDATE android_dependency_capsules SET status='finishing' "+
-          "WHERE capsule_id=? AND status='uploading'"
-        ).bind(capsule.capsule_id).run();
-        const locked=await env.DB.prepare(
-          "SELECT status FROM android_dependency_capsules WHERE capsule_id=?"
-        ).bind(capsule.capsule_id).first();
-        if (locked?.status!=="finishing") return reject("android_capsule_finalize_lock_failed",409);
-      }
       if (capsule.status!=="finishing")
         return reject("android_capsule_readback_not_started",409);
       if (body.readback_bytes!==capsule.expected_bytes ||

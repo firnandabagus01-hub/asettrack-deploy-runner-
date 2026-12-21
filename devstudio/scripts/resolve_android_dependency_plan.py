@@ -122,12 +122,14 @@ def gradle_build(plan,plugins):
       '    if (details.consumerValue == "androidJvm" && (details.producerValue == "jvm" || details.producerValue == null)) details.compatible()',
       '  }',
       '}',
-      'repositories { google(); maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }; mavenCentral(); maven { url = uri("https://plugins.gradle.org/m2") } }',
+      'repositories { google(); maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2"); metadataSources { mavenPom(); artifact() }; content { includeModule("com.google.guava", "guava") } }; maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }; mavenCentral(); maven { url = uri("https://plugins.gradle.org/m2") } }',
       'def kotlinPlatformAttribute = org.gradle.api.attributes.Attribute.of("org.jetbrains.kotlin.platform.type", String)',
       'dependencies.attributesSchema.attribute(kotlinPlatformAttribute).compatibilityRules.add(AndroidJvmKotlinPlatformCompatibilityRule)',
-      # Gradle does not invoke compatibility rules when a producer omits an
-      # attribute. Model platform-neutral/Android variants explicitly while
-      # preserving published JVM/AWT/desktop variants for strict Android selection.
+      # Guava's Android-suffixed release omits the Kotlin platform attribute
+      # in Gradle module metadata. Force this one module through Maven POM metadata.
+      'components { withModule("com.google.guava:guava") { details -> details.allVariants { variant ->',
+      '  variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',
+      '} } }',
       'components { all { details -> details.allVariants { variant ->',
       '  def variantName = variant.name.toLowerCase()',
       '  if (!variant.attributes.keySet().contains(kotlinPlatformAttribute) && !variantName.contains("jre") && !variantName.contains("awt") && !variantName.contains("desktop")) {',

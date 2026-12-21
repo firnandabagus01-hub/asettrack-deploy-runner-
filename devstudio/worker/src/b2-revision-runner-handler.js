@@ -1650,14 +1650,16 @@ export async function handleB2RevisionRunnerRequest({
         "WHERE u.upload_id=? AND u.run_id=? AND u.run_attempt=?"
       ).bind(body.upload_id,claims.runId,Number(claims.runAttempt)).first();
       if (!upload) return reject("android_artifact_upload_not_found",404);
-      if (upload.job_status!=="running" || upload.runner_run_id!==claims.runId ||
+      if (upload.runner_run_id!==claims.runId ||
           upload.repository_id!==claims.repositoryId || upload.owner_id!==claims.ownerId ||
           upload.workflow_sha!==claims.workflowSha || upload.workflow_ref!==claims.ref ||
           upload.environment!==claims.environment)
         return reject("android_artifact_upload_identity_mismatch",403);
-      if (upload.status==="verified")
+      if (upload.status==="verified" && upload.job_status==="succeeded")
         return json(200,{status:"verified",upload_id:upload.upload_id,object_key:upload.object_key,
           sha256:upload.expected_sha256,byte_length:upload.expected_bytes,readback_verified:true,idempotent:true});
+      if (upload.job_status!=="running")
+        return reject("android_artifact_upload_job_not_running",409);
       if (!["uploading","finishing"].includes(upload.status))
         return reject("android_artifact_upload_not_finalizable",409);
       const rows=await env.DB.prepare(

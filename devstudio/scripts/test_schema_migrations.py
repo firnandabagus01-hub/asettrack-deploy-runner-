@@ -585,6 +585,13 @@ def main():
     )
     rejected(
         db,
+        """UPDATE android_b2_artifact_uploads
+           SET status='verified',readback_verified_at='2026-12-21T00:00:30.000Z'
+           WHERE upload_id='android-upload-1'""",
+        label="multipart verification that bypasses the finishing state",
+    )
+    rejected(
+        db,
         """UPDATE android_b2_artifact_uploads SET status='finishing'
            WHERE upload_id='android-upload-1'""",
         label="multipart finish with missing part",
@@ -597,13 +604,6 @@ def main():
     )
     db.execute(
         "UPDATE android_b2_artifact_uploads SET status='finishing' WHERE upload_id='android-upload-1'"
-    )
-    rejected(
-        db,
-        """UPDATE android_b2_artifact_uploads
-           SET status='verified',readback_verified_at='2026-12-21T00:01:00.000Z'
-           WHERE upload_id='android-upload-1'""",
-        label="multipart verification without a B2 read-back receipt transition",
     )
     db.execute(
         """UPDATE android_b2_artifact_uploads

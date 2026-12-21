@@ -1086,15 +1086,40 @@ export async function handleB2RevisionRunnerRequest({
           readback.sha256!==upload.expected_sha256)
         return reject("android_artifact_independent_readback_rejected",422);
       const verifiedAt=new Date().toISOString();
-      await env.DB.prepare(
-        "UPDATE android_b2_artifact_uploads SET status='verified',readback_verified_at=? "+
-        "WHERE upload_id=? AND status='finishing'"
-      ).bind(verifiedAt,upload.upload_id).run();
+      const completed=await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE android_b2_artifact_uploads SET status='verified',readback_verified_at=? "+
+          "WHERE upload_id=? AND status='finishing'"
+        ).bind(verifiedAt,upload.upload_id),
+        env.DB.prepare(
+          "UPDATE jobs SET status='succeeded',artifact_object_key=?,artifact_sha256=?,finished_at=? "+
+          "WHERE job_id=? AND project_id=? AND revision_id=? AND target='android-group' "+
+          "AND status='running' AND runner_run_id=?"
+        ).bind(upload.object_key,upload.expected_sha256,verifiedAt,upload.job_id,
+          upload.project_id,upload.revision_id,claims.runId),
+        env.DB.prepare(
+          "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) "+
+          "VALUES(?,?,?,?,?,?,?)"
+        ).bind("android-b2-job-succeeded:"+upload.upload_id,
+          "github-actions:"+claims.repositoryId+":"+claims.runId+":"+claims.runAttempt,
+          "build.android_b2_revision_job.succeeded","job",upload.job_id,upload.project_id,
+          JSON.stringify({upload_id:upload.upload_id,object_key:upload.object_key,
+            sha256:upload.expected_sha256,byte_length:upload.expected_bytes,
+            run_id:claims.runId,run_attempt:Number(claims.runAttempt)}))
+      ]);
+      if (!Array.isArray(completed) || completed.length!==3 ||
+          completed.some(result=>result?.success===false))
+        return reject("android_artifact_job_completion_batch_failed",409);
       const persisted=await env.DB.prepare(
-        "SELECT status,readback_verified_at FROM android_b2_artifact_uploads "+
-        "WHERE upload_id=? AND status='verified' AND readback_verified_at=?"
+        "SELECT u.status,u.readback_verified_at,j.status AS job_status,"+
+        "j.artifact_object_key,j.artifact_sha256 FROM android_b2_artifact_uploads u "+
+        "INNER JOIN jobs j ON j.job_id=u.job_id WHERE u.upload_id=? AND u.status='verified' "+
+        "AND u.readback_verified_at=?"
       ).bind(upload.upload_id,verifiedAt).first();
-      if (!persisted) return reject("android_artifact_verified_state_persistence_failed",503);
+      if (!persisted || persisted.status!=="verified" || persisted.job_status!=="succeeded" ||
+          persisted.artifact_object_key!==upload.object_key ||
+          persisted.artifact_sha256!==upload.expected_sha256)
+        return reject("android_artifact_verified_state_persistence_failed",503);
       return json(201,{status:"verified",upload_id:upload.upload_id,job_id:upload.job_id,
         revision_id:upload.revision_id,object_key:upload.object_key,file_name:upload.file_name,
         content_type:upload.content_type,sha256:upload.expected_sha256,

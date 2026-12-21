@@ -268,6 +268,8 @@ export async function handleB2RevisionRunnerRequest({
         "WHERE p.slug='asettrack-android' AND p.status='active' AND j.target='android-group' "+
         "AND j.status='queued' AND j.runner_run_id IS NULL AND e.name='staging' "+
         "AND e.approval_required=1 AND s.validation_level='archive_safety_required_paths' "+
+        "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 "+
+        "AND r.source_object_key=s.container_object_key AND r.manifest_object_key=s.manifest_object_key "+
         "ORDER BY j.created_at ASC,j.job_id ASC LIMIT 1"
       ).bind().first();
       if (!row) return new Response(null,{status:204,headers:{"cache-control":"no-store"}});
@@ -304,6 +306,8 @@ export async function handleB2RevisionRunnerRequest({
         "WHERE j.job_id=? AND j.revision_id=? AND j.target='android-group' AND j.status='queued' "+
         "AND j.runner_run_id IS NULL AND e.name='staging' AND e.approval_required=1 "+
         "AND s.validation_level='archive_safety_required_paths' "+
+        "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 "+
+        "AND r.source_object_key=s.container_object_key AND r.manifest_object_key=s.manifest_object_key "+
         "AND p.slug='asettrack-android' AND p.status='active' "+
         "ORDER BY c.readback_verified_at DESC,c.capsule_id DESC LIMIT 1"
       ).bind(body.job_id,body.revision_id).first();

@@ -65,7 +65,7 @@ function dbWith({ first, batch } = {}) {
       statements.map(() => ({ success: true, meta: { changes: 1 } }))
   };
 }
-test("Android capsule bounded reader rejects an oversized declared Content-Length before allocation", async () => {
+test("Android capsule bounded reader enforces the declared Content-Length while streaming", async () => {
   let databaseTouched = false;
   const bytes = new Uint8Array([1, 2, 3, 4]);
   const req = new Request("https://devstudio.invalid/internal/b2-revision-runner/android-capsule-parts", {
@@ -80,14 +80,14 @@ test("Android capsule bounded reader rejects an oversized declared Content-Lengt
     },
     body: bytes
   });
-  req.headers.set("content-length", String(100 * 1024 * 1024 + 1));
+  req.headers.set("content-length", "5");
   const response = await handleB2RevisionRunnerRequest({
     request: req,
     env: { ...env, DB: dbWith({ first: async () => { databaseTouched = true; return null; } }) },
     verifyOidc
   });
   assert.equal(response.status, 413);
-  assert.equal((await response.json()).error, "content_length_exceeds_limit");
+  assert.equal((await response.json()).error, "content_length_mismatch");
   assert.equal(databaseTouched, false);
 });
 

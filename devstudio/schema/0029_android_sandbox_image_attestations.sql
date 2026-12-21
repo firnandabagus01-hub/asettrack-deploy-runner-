@@ -4,6 +4,7 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS android_sandbox_image_attestations (
   attestation_id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(project_id),
   image_ref TEXT NOT NULL CHECK (image_ref='ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea'),
   image_digest TEXT NOT NULL CHECK (image_digest='sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea'),
   platform TEXT NOT NULL CHECK (platform='linux/amd64'),
@@ -22,6 +23,14 @@ CREATE TABLE IF NOT EXISTS android_sandbox_image_attestations (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE(image_digest,run_id,run_attempt)
 );
+
+CREATE TRIGGER IF NOT EXISTS android_sandbox_image_attestation_project_guard
+BEFORE INSERT ON android_sandbox_image_attestations
+WHEN NOT EXISTS (
+  SELECT 1 FROM projects p
+  WHERE p.project_id=NEW.project_id AND p.slug='asettrack-android' AND p.status='active'
+)
+BEGIN SELECT RAISE(ABORT,'Android sandbox image attestation requires active Android project'); END;
 
 CREATE INDEX IF NOT EXISTS idx_android_sandbox_image_attestations_verified
   ON android_sandbox_image_attestations(image_digest,status,verified_at);
@@ -42,7 +51,7 @@ BEGIN
     'android-sandbox-image-verified:'||NEW.attestation_id,
     'github-actions:'||NEW.repository_id||':'||NEW.run_id||':'||NEW.run_attempt,
     'build.android_sandbox_image.verified',
-    'android_sandbox_image_attestation',NEW.attestation_id,'project-asettrack-android',
+    'android_sandbox_image_attestation',NEW.attestation_id,NEW.project_id,
     json_object('image_ref',NEW.image_ref,'image_digest',NEW.image_digest,
       'platform',NEW.platform,'jdk_major',NEW.jdk_major,
       'android_platform',NEW.android_platform,'build_tools_version',NEW.build_tools_version,

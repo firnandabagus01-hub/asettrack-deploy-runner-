@@ -672,6 +672,12 @@ def main():
          "c"*64,10*1024*1024,2,"1488826638","352497178","e"*40,"100000000099"),
     )
     db.execute(
+        """INSERT INTO android_dependency_capsule_part_reservations
+           (capsule_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
+           VALUES(?,1,?,?,?,'uploading')""",
+        ("android-capsule-1","capsule-reservation-0001",5*1024*1024,"d"*40),
+    )
+    db.execute(
         """INSERT INTO android_dependency_capsule_parts
            (capsule_id,part_number,content_length,sha1,b2_file_id)
            VALUES(?,1,?,?,?)""",
@@ -681,7 +687,13 @@ def main():
         db,
         """UPDATE android_dependency_capsules SET status='finishing'
            WHERE capsule_id='android-capsule-1'""",
-        label="capsule finish with missing part",
+        label="capsule finish with missing part and unverified reservation",
+    )
+    db.execute(
+        """INSERT INTO android_dependency_capsule_part_reservations
+           (capsule_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
+           VALUES(?,2,?,?,?,'uploading')""",
+        ("android-capsule-1","capsule-reservation-0002",5*1024*1024,"e"*40),
     )
     db.execute(
         """INSERT INTO android_dependency_capsule_parts
@@ -689,24 +701,18 @@ def main():
            VALUES(?,2,?,?,?)""",
         ("android-capsule-1",5*1024*1024,"e"*40,"4_z-capsule-file"),
     )
-    db.execute(
-        """INSERT INTO android_dependency_capsule_part_reservations
-           (capsule_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
-           VALUES(?,1,?,?,?,'uploading')""",
-        ("android-capsule-1","capsule-reservation-0001",5*1024*1024,"d"*40),
-    )
     rejected(
         db,
         """INSERT INTO android_dependency_capsule_part_reservations
            (capsule_id,part_number,reservation_id,expected_bytes,expected_sha1,status)
            VALUES(?,1,?,?,?,'uploading')""",
-        ("android-capsule-1","capsule-reservation-0002",5*1024*1024,"d"*40),
+        ("android-capsule-1","capsule-reservation-0003",5*1024*1024,"d"*40),
         "duplicate dependency capsule part reservation",
     )
     db.execute(
         """UPDATE android_dependency_capsule_part_reservations
            SET status='verified',completed_at='2026-12-21T00:00:20.000Z'
-           WHERE capsule_id='android-capsule-1' AND part_number=1"""
+           WHERE capsule_id='android-capsule-1'"""
     )
     rejected(
         db,

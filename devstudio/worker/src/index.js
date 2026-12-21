@@ -615,14 +615,33 @@ async function createProjectJob(request, session, env, config, slug) {
         AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256
        WHERE p.slug=? AND p.status='active'
          AND s.validation_level='archive_safety_required_paths'
+         AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256
+         AND r.source_object_key=s.container_object_key AND r.manifest_object_key=s.manifest_object_key
        LIMIT 1`
     ).bind(session.uid,body.revision_id,slug).first();
     if (b2Registration?.registration_id) {
-      // The only B2-native build runner currently implemented is Website Staging.
-      // Reject other project slugs before creating a job so Android revisions can
-      // never become orphaned Website-target jobs in the polling queue.
-      if (slug !== "asettrack-website")
-        return json({ error: "b2_website_staging_project_required" }, 409);
+      const target=body.target;
+      const isWebsiteB2=slug==="asettrack-website" && target==="website";
+      const isAndroidB2=slug==="asettrack-android" && target==="android-group";
+      if (!isWebsiteB2 && !isAndroidB2)
+        return json({ error: "b2_staging_target_project_mismatch" }, 409);
+      if (isAndroidB2) {
+        const prerequisites=await env.DB.prepare(
+          "SELECT c.capsule_id,c.capsule_sha256,i.attestation_id "+
+          "FROM android_dependency_capsules c "+
+          "INNER JOIN android_sandbox_image_attestations i ON i.project_id=c.project_id "+
+          "AND i.status='verified' AND i.image_digest='sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea' "+
+          "AND i.platform='linux/amd64' AND i.jdk_major=21 AND i.android_platform=36 "+
+          "AND i.build_tools_version='36.0.0' AND i.repository_id='1488826638' "+
+          "AND i.owner_id='352497178' AND i.workflow_ref='refs/heads/main' AND i.environment='staging' "+
+          "WHERE c.project_id=? AND c.revision_id=? AND c.status='verified' "+
+          "AND c.readback_verified_at IS NOT NULL AND c.source_sha256=? AND c.manifest_sha256=? "+
+          "ORDER BY c.readback_verified_at DESC LIMIT 1"
+        ).bind(b2Registration.project_id,b2Registration.revision_id,
+          b2Registration.source_sha256,b2Registration.manifest_sha256).first();
+        if (!prerequisites?.capsule_id || !prerequisites?.attestation_id)
+          return json({ error: "android_staging_prerequisites_not_verified" }, 409);
+      }
       // Never queue a B2-native job unless the matching runner and private
       // artifact read-back path are explicitly enabled on the Worker.
       if (env.B2_REVISION_RUNNER_ENABLED!=="true" ||

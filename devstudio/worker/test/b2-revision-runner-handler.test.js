@@ -1559,3 +1559,35 @@ test("Android multipart finalize requires every verified part and independent B2
   assert.ok(seen.some(sql=>sql.includes("SET status='finishing'")));
   assert.ok(seen.some(sql=>sql.includes("SET status='verified'")));
 });
+
+test("Android Build Center receipt is returned only for a succeeded read-back-verified staging artifact", async () => {
+  const expectedSha="c".repeat(64);
+  const db=dbWith({first:async(sql,args)=>{
+    assert.match(sql,/android_b2_artifact_uploads/);
+    assert.match(sql,/u\.status='verified'/);
+    assert.match(sql,/j\.status='succeeded'/);
+    assert.match(sql,/build\.android_b2_artifact\.readback_verified/);
+    assert.deepEqual(args,["android-job-12345678","b2-android-revision",claims.runId,1]);
+    return {
+      upload_id:"33333333-3333-4333-8333-333333333333",
+      object_key:"devstudio/artifacts/project-asettrack-android/android-job/release.apk",
+      expected_sha256:expectedSha,expected_bytes:123456,content_type:"application/vnd.android.package-archive",
+      file_name:"release.apk",run_id:claims.runId,run_attempt:1,
+      readback_verified_at:"2026-12-21T15:30:00.000Z"
+    };
+  }});
+  const response=await handleB2RevisionRunnerRequest({
+    request:request("/internal/b2-revision-runner/android-artifact-receipt",{
+      body:{job_id:"android-job-12345678",revision_id:"b2-android-revision",
+        artifact_run_id:claims.runId,artifact_run_attempt:"1"}
+    }),
+    env:{...env,DB:db},verifyOidc
+  });
+  const payload=await response.json();
+  assert.equal(response.status,200,JSON.stringify(payload));
+  assert.equal(payload.status,"succeeded");
+  assert.equal(payload.readback_verified,true);
+  assert.equal(payload.immutable,true);
+  assert.equal(payload.sha256,expectedSha);
+  assert.equal(payload.byte_length,123456);
+});

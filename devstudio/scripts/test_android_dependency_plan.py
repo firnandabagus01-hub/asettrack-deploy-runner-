@@ -21,6 +21,8 @@ android-application = { id = "com.android.application", version.ref = "kotlin" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "core" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version = "34.17.0" }
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
+compose-bom = { group = "androidx.compose", name = "compose-bom", version = "2024.09.00" }
+compose-ui = { group = "androidx.compose.ui", name = "ui" }
 '''
         build='''plugins {
     alias(libs.plugins.android.application)
@@ -29,6 +31,8 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
     testImplementation("junit:junit:4.13.2")
 }
 '''+extra
@@ -44,11 +48,15 @@ dependencies {
         self.assertEqual(len(result["plugin_aliases"]),1)
         self.assertEqual(result["direct_plugins"][0]["id"],"org.gradle.toolchains.foojay-resolver-convention")
         aliases={x.get("alias") for x in result["dependency_declarations"] if x.get("alias") is not None}
-        self.assertEqual(aliases,{"androidx-core-ktx","firebase-bom","firebase-auth"})
+        self.assertEqual(aliases,{"androidx-core-ktx","firebase-bom","firebase-auth","compose-bom","compose-ui"})
         bom=next(x for x in result["dependency_declarations"] if x.get("alias")=="firebase-bom")
         self.assertTrue(bom["platform"])
         literal=next(x for x in result["dependency_declarations"] if x.get("coordinate")=="junit:junit:4.13.2")
         self.assertEqual(literal["configuration"],"testImplementation")
+        compose=next(x for x in result["dependency_declarations"] if x.get("alias")=="compose-ui")
+        self.assertTrue(compose["version_managed_by_bom"])
+        self.assertEqual(compose["bom_alias"],"compose-bom")
+        self.assertEqual(result["unresolved_dependencies"],[])
     def test_rejects_unknown_alias(self):
         self.write(extra="\nimplementation(libs.not.present)\n")
         with self.assertRaisesRegex(ValueError,"dependency_plan_unknown_catalog_alias"):

@@ -7,7 +7,7 @@ on:
       - "devstudio/scripts/test_android_dependency_plan.py"
       - ".github/workflows/devstudio-android-dependency-plan-validation.yml"
   push:
-    branches: [feat/android-static-dependency-plan]
+    branches: [feat/android-static-dependency-plan, fix/android-compose-bom-dependency-plan]
     paths:
       - "devstudio/scripts/extract_android_dependency_plan.py"
       - "devstudio/scripts/test_android_dependency_plan.py"

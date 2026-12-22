@@ -753,8 +753,39 @@ jobs:
               raise SystemExit("Android capsule part receipt mismatch.")
           PY
           done
-          # The Worker finalization route performs its own authoritative B2 part read-back
-          # and only returns verified after the complete object matches this local SHA-256 and size.
+          # Trigger the Worker-side finishing transition and stream the immutable B2 object
+          # back to this OIDC-bound runner. Verify the actual bytes locally before finalization.
+          readback_body="$(CAPSULE_ID="$capsule_id" python3 -c 'import json,os; print(json.dumps({"capsule_id":os.environ["CAPSULE_ID"]},separators=(",",":")))')"
+          token="$(get_oidc)"
+          echo "::add-mask::$token"
+          readback_status="$(curl --http1.1 --silent --show-error --max-time 900 \
+            --dump-header "$work/capsule-readback.headers" \
+            --output "$work/capsule-readback.bin" --write-out '%{http_code}' \
+            -H "Expect:" -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            --data-binary "$readback_body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-capsule-readback")"
+          unset token readback_body
+          if [[ "$readback_status" != "200" ]]; then
+            echo "::error::Android capsule independent B2 read-back stream failed (HTTP $readback_status)."
+            sed -n -E '/^(HTTP\/|cf-ray:|content-type:|content-length:)/Ip' "$work/capsule-readback.headers" | tail -8
+            exit 1
+          fi
+          python3 - "$work/capsule-readback.bin" "$work/capsule-readback.headers" "$sha" "$size" <<'PY'
+          import hashlib,pathlib,re,sys
+          data=pathlib.Path(sys.argv[1]).read_bytes()
+          headers=pathlib.Path(sys.argv[2]).read_text(encoding="latin-1",errors="replace")
+          values={}
+          for line in headers.splitlines():
+              if ":" in line:
+                  key,value=line.split(":",1)
+                  values[key.strip().lower()]=value.strip()
+          digest=hashlib.sha256(data).hexdigest()
+          if len(data)!=int(sys.argv[4]) or digest!=sys.argv[3]:
+              raise SystemExit("Independent B2 read-back bytes do not match capsule SHA-256 and size.")
+          if values.get("x-capsule-sha256")!=digest or values.get("x-capsule-bytes")!=str(len(data)):
+              raise SystemExit("Worker read-back identity headers do not match downloaded bytes.")
+          print("ANDROID_CAPSULE_INDEPENDENT_B2_READBACK=PASS")
+          PY
+          rm -f "$work/capsule-readback.bin"
           finalize_body="$(CAPSULE_ID="$capsule_id" EXPECTED_SHA="$sha" EXPECTED_BYTES="$size" python3 -c 'import json,os; print(json.dumps({"capsule_id":os.environ["CAPSULE_ID"],"readback_sha256":os.environ["EXPECTED_SHA"],"readback_bytes":int(os.environ["EXPECTED_BYTES"])},separators=(",",":")))')"
           token="$(get_oidc)"
           echo "::add-mask::$token"

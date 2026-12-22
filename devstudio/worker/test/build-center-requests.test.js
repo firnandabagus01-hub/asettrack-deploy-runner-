@@ -238,7 +238,7 @@ test("Build Center queues a verified B2-native Website revision without a legacy
 });
 
 
-test("Build Center queues Android Group only with the exact verified B2 capsule and sandbox image attestation", async () => {
+test("Build Center queues Android Group with verified B2 source and sandbox image attestation", async () => {
   const calls=[];
   const DB={
     prepare(sql){
@@ -248,10 +248,7 @@ test("Build Center queues Android Group only with the exact verified B2 capsule 
           registration_id:"b2-android-registration",project_id:"project-android",
           revision_id:body.revision_id,source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64)
         };
-        if(sql.includes("FROM android_dependency_capsules c")) return {
-          capsule_id:"android-capsule-verified",capsule_sha256:"c".repeat(64),
-          attestation_id:"android-image-attestation"
-        };
+        if(sql.includes("FROM android_sandbox_image_attestations i")) return {attestation_id:"android-image-attestation"};
         if(sql.includes("SELECT job_id,revision_id,target,status FROM jobs"))
           return {job_id:values[0],revision_id:body.revision_id,target:"android-group",status:"queued"};
         if(sql.includes("SELECT event_id FROM audit_events")) return {event_id:"android-build-audit"};
@@ -281,12 +278,12 @@ test("Build Center queues Android Group only with the exact verified B2 capsule 
   assert.equal(value.job.target,"android-group");
   assert.equal(value.workflow,"devstudio-b2-android-staging.yml");
   assert.equal(value.dispatch,"queued_for_runner_poll");
-  assert.match(calls[2].sql,/android_dependency_capsules/);
+  assert.doesNotMatch(calls[2].sql,/android_dependency_capsules/);
   assert.match(calls[2].sql,/android_sandbox_image_attestations/);
   assert.equal(calls[3].values[2],"build.b2_android_staging.requested");
 });
 
-test("Build Center keeps Android locked if either verified capsule or sandbox image attestation is missing", async () => {
+test("Build Center keeps Android locked when the verified sandbox image attestation is missing", async () => {
   let batchCalled=false;
   const DB={
     prepare(sql){return {bind(...values){return {sql,values,async first(){
@@ -296,7 +293,7 @@ test("Build Center keeps Android locked if either verified capsule or sandbox im
       };
       return null;
     }};}};},
-    async batch(){batchCalled=true;throw new Error("must not queue Android job without both prerequisites");}
+    async batch(){batchCalled=true;throw new Error("must not queue Android job without the sandbox image attestation");}
   };
   const e=enabled(DB);
   Object.assign(e,{
@@ -312,7 +309,7 @@ test("Build Center keeps Android locked if either verified capsule or sandbox im
     request({...body,target:"android-group"},{cookie:await cookie()},"asettrack-android"),e
   );
   assert.equal(response.status,409);
-  assert.deepEqual(await response.json(),{error:"android_staging_prerequisites_not_verified"});
+  assert.deepEqual(await response.json(),{error:"android_sandbox_image_not_verified"});
   assert.equal(batchCalled,false);
 });
 

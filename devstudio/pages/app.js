@@ -107,7 +107,7 @@ function renderBuildRequestForm(panel){
   if(!panel)return;
   const form=element("form","build-request");
   const heading=element("h3","","Buat permintaan build");
-  const note=element("p","live-empty","Build Center memeriksa source B2, capsule dependency, dan sandbox sebelum membuat antrean.");
+  const note=element("p","live-empty","Build Center memeriksa source B2 dan sandbox Android sebelum membuat antrean.");
   const dispatchPanel=element("div","build-dispatch");
   form.append(heading,note);
   const canRequest=["operator","admin"].includes(session?.role);
@@ -124,7 +124,7 @@ function renderBuildRequestForm(panel){
   const revision=element("select","build-control");
   const target=element("select","build-control");
   const websiteOption=element("option","","Website · Staging");websiteOption.value="website";target.append(websiteOption);
-  const androidOption=element("option","","Android Group · menunggu capsule dan sandbox terverifikasi");
+  const androidOption=element("option","","Android Group · menunggu sandbox terverifikasi");
   androidOption.value="android-group";androidOption.disabled=true;target.append(androidOption);
   const environment=element("select","build-control");
   const stagingOption=element("option","","Staging");stagingOption.value="staging";environment.append(stagingOption);
@@ -136,22 +136,20 @@ function renderBuildRequestForm(panel){
     const rows=workspaceState.revisions.get(project.value)||[];
     const selected=rows.find(item=>item.revision_id===revision.value);
     const isAndroid=project.value==="asettrack-android";
-    const androidReady=!!(selected?.verified===true&&selected?.android_capsule_verified===true&&selected?.android_sandbox_image_verified===true);
+    const androidReady=!!(selected?.verified===true&&selected?.android_sandbox_image_verified===true);
     websiteOption.disabled=isAndroid;
     androidOption.disabled=!isAndroid||!androidReady;
     androidOption.textContent=androidReady
       ?"Android Group · siap staging"
-      :"Android Group · menunggu capsule dan sandbox terverifikasi";
+      :"Android Group · menunggu sandbox terverifikasi";
     target.value=isAndroid?"android-group":"website";
     if(isAndroid){
       if(!selected||selected.verified!==true)
         note.textContent="Revisi Android belum memiliki attestation source SHA-256 yang cocok.";
-      else if(selected.android_capsule_verified!==true)
-        note.textContent="Source B2 terverifikasi. Build tetap terkunci sampai dependency capsule tersimpan di B2 dan lolos read-back SHA-256.";
       else if(selected.android_sandbox_image_verified!==true)
-        note.textContent="Dependency capsule terverifikasi. Build menunggu attestation sandbox Android JDK 21 / API 36 yang dipin digest.";
+        note.textContent="Source B2 terverifikasi. Build menunggu attestation sandbox Android JDK 21 / API 36 yang dipin digest.";
       else
-        note.textContent="Android Group Staging siap antre untuk revisi ini. Worker akan memeriksa ulang capsule, image attestation, OIDC, dan identitas B2.";
+        note.textContent="Android Group Staging siap antre untuk revisi ini. Worker akan memeriksa ulang source immutable, image attestation, OIDC, dan identitas B2.";
     }else{
       note.textContent=selected?.verified===true
         ?"Website Staging tersedia untuk revisi B2 terverifikasi; Worker memeriksa ulang source immutable dan attestation sebelum antrean dibuat."
@@ -167,8 +165,7 @@ function renderBuildRequestForm(panel){
     for(const item of rows){
       let state=item.verified===true?"BUILD VERIFIED":item.source_validated===true?"B2 SOURCE VALIDATED · BUILD LOCKED":"BELUM DIVERIFIKASI";
       if(isAndroid&&item.verified===true){
-        state=item.android_capsule_verified!==true?"B2 SOURCE VERIFIED · CAPSULE MENUNGGU":
-          item.android_sandbox_image_verified!==true?"CAPSULE VERIFIED · SANDBOX MENUNGGU":"ANDROID BUILD READY";
+        state=item.android_sandbox_image_verified!==true?"B2 SOURCE VERIFIED · SANDBOX MENUNGGU":"ANDROID BUILD READY";
       }
       const option=element("option","",item.revision_id+" · "+String(item.source_sha256||"").slice(0,12)+" · "+state);
       option.value=item.revision_id;
@@ -913,7 +910,7 @@ function renderWorkspaceData(){
   const latestAndroidJob=scopedJobs.filter(job=>job.target==="android-group").sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")))[0];
   const androidStageDetail=latestAndroidJob
     ? "Job "+latestAndroidJob.job_id+" · "+latestAndroidJob.status+" · "+latestAndroidJob.environment
-    : "Source attestation Android bukan bukti APK terbangun. Android APK staging tetap terkunci sampai dependency capsule, SDK/JDK sandbox, dan runner khusus tervalidasi.";
+    : "Source attestation Android bukan bukti APK terbangun. Android APK staging menunggu verifikasi sandbox image dan runner online; setelah itu APK harus lolos read-back B2.";
   appendRows(stagingPanel,[{title:"Website · B2 queue otomatis",detail:websiteStageDetail},{title:"Android Group · APK staging",detail:androidStageDetail},{title:"Production",detail:"Terkunci. Tidak ada deploy Website atau APK produksi dari jalur staging."}],"");
   appendRows(releasePanel,releaseRows,"Belum ada artefak staging terverifikasi yang memenuhi syarat. Tidak ada rilis yang dipublikasikan.");
   const backup=workspacePanel("backup","Backup, restore points, dan permintaan pemulihan","Tidak ada operasi upload atau restore yang dijalankan dari dashboard. B2 adalah source utama dan tetap hanya-baca; permintaan pemulihan hanya melalui persetujuan sampai restore runner terintegrasi.");

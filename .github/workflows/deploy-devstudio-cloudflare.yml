@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'devstudio/worker/**'
+      - 'devstudio/schema/**'
       - '.github/workflows/deploy-devstudio-cloudflare.yml'
   workflow_dispatch:
     inputs:

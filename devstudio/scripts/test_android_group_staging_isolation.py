@@ -59,7 +59,7 @@ android_required = (
     "/internal/b2-revision-runner/android-build-source-bundle",
     
     "verify_source_bundle.py",
-    "--no-daemon --no-build-cache --dependency-verification=strict",
+    "--no-daemon", "--no-build-cache", "--dependency-verification=strict",
     ":app:lintRelease", ":app:testReleaseUnitTest", ":app:assembleRelease",
     ":app:lintGroupRelease", ":app:testGroupReleaseUnitTest", ":app:assembleGroupRelease",
     "No unambiguous Group-only release variant is available",

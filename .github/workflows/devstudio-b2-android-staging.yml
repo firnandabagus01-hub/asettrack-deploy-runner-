@@ -270,7 +270,8 @@ jobs:
           }
           GRADLE
           sudo chown -R 1000:1000 "$work/build" "$work/gradle-home" "$work/output"
-          chmod -R u+rwX "$work/build" "$work/gradle-home" "$work/output"
+          # The sandbox container runs as UID 1000; chown above grants it write access.
+          # Do not chmod the host bind mount: GitHub's runner filesystem rejects mode changes after chown.
           echo "ANDROID_SOURCE_AND_CAPSULE_VERIFICATION=PASS"
 
       - name: Build only Group release APK inside pinned offline sandbox

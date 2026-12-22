@@ -50,10 +50,10 @@ jobs:
               "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
             token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
             unset response
-            echo "::add-mask::$token"
             printf '%s' "$token"
           }
           token="$(get_oidc)"
+          echo "::add-mask::$token"
           status="$(curl --silent --show-error --max-time 30 --output "$work/next-job.json" --write-out '%{http_code}' \
             -H "Authorization: Bearer $token" "$WORKER_ORIGIN/internal/b2-revision-runner/android-next-job")"
           unset token
@@ -97,12 +97,12 @@ jobs:
               "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
             token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
             unset response
-            echo "::add-mask::$token"
             printf '%s' "$token"
           }
           body="$(JOB_ID="$JOB_ID" REVISION_ID="$REVISION_ID" python3 -c \
             'import json,os; print(json.dumps({"job_id":os.environ["JOB_ID"],"revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')"
           token="$(get_oidc)"
+          echo "::add-mask::$token"
           status="$(curl --silent --show-error --max-time 45 --output "$work/admission.json" --write-out '%{http_code}' \
             -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
             --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-build-tickets")"
@@ -155,11 +155,11 @@ jobs:
               "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
             token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
             unset response
-            echo "::add-mask::$token"
             printf '%s' "$token"
           }
           source_ticket="$(cat "$work/source-ticket")"
           token="$(get_oidc)"
+          echo "::add-mask::$token"
           status="$(curl --silent --show-error --max-time 120 --dump-header "$work/source.headers" \
             --output "$work/source.zip" --write-out '%{http_code}' \
             -H "Authorization: Bearer $token" -H "x-b2-revision-ticket: $source_ticket" \
@@ -167,6 +167,7 @@ jobs:
           unset token source_ticket
           [[ "$status" == "200" ]] || { echo "::error::Android B2 source download failed (HTTP $status)."; exit 1; }
           token="$(get_oidc)"
+          echo "::add-mask::$token"
           body="$(JOB_ID="$JOB_ID" REVISION_ID="$REVISION_ID" python3 -c \
             'import json,os; print(json.dumps({"job_id":os.environ["JOB_ID"],"revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')"
           status="$(curl --silent --show-error --max-time 600 --dump-header "$work/capsule.headers" \
@@ -355,12 +356,12 @@ jobs:
               "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
             token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
             unset response
-            echo "::add-mask::$token"
             printf '%s' "$token"
           }
           body="$(JOB_ID="$JOB_ID" REVISION_ID="$REVISION_ID" python3 -c \
             'import json,os; print(json.dumps({"job_id":os.environ["JOB_ID"],"revision_id":os.environ["REVISION_ID"],"ticket_kind":"artifact-upload"},separators=(",",":")))')"
           token="$(get_oidc)"
+          echo "::add-mask::$token"
           status="$(curl --silent --show-error --max-time 45 --output "$work/artifact-ticket.json" --write-out '%{http_code}' \
             -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
             --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-result-tickets")"
@@ -399,13 +400,13 @@ jobs:
               "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}")"
             token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
             unset response
-            echo "::add-mask::$token"
             printf '%s' "$token"
           }
           ticket="$(cat "$work/artifact-ticket")"
           body="$(JOB_ID="$JOB_ID" REVISION_ID="$REVISION_ID" SHA="$APK_SHA256" SIZE="$APK_BYTES" COUNT="$part_count" python3 -c \
             'import json,os; print(json.dumps({"job_id":os.environ["JOB_ID"],"revision_id":os.environ["REVISION_ID"],"content_type":"application/vnd.android.package-archive","file_name":"release.apk","expected_sha256":os.environ["SHA"],"expected_bytes":int(os.environ["SIZE"]),"part_count":int(os.environ["COUNT"])},separators=(",",":")))')"
           token="$(get_oidc)"
+          echo "::add-mask::$token"
           status="$(curl --silent --show-error --max-time 45 --output "$work/artifact-session.json" --write-out '%{http_code}' \
             -H "Authorization: Bearer $token" -H "x-b2-build-ticket: $ticket" \
             -H "Content-Type: application/json" --data "$body" \
@@ -422,6 +423,7 @@ jobs:
             if [[ "$(stat -c '%s' "$part_file")" -gt "$chunk_size" ]]; then truncate -s "$chunk_size" "$part_file"; fi
             part_sha1="$(sha1sum "$part_file" | cut -d' ' -f1)"
             token="$(get_oidc)"
+          echo "::add-mask::$token"
             status="$(curl --silent --show-error --max-time 180 --output "$work/apk-part-response.json" --write-out '%{http_code}' \
               -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
               -H "x-b2-upload-id: $upload_id" -H "x-b2-part-number: $part" \
@@ -449,6 +451,7 @@ jobs:
           done
           body="$(UPLOAD_ID="$upload_id" python3 -c 'import json,os; print(json.dumps({"upload_id":os.environ["UPLOAD_ID"]},separators=(",",":")))')"
           token="$(get_oidc)"
+          echo "::add-mask::$token"
           status="$(curl --silent --show-error --max-time 600 --output "$work/artifact-finalize.json" --write-out '%{http_code}' \
             -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
             --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-artifact-finalize")"

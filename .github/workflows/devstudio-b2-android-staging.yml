@@ -203,21 +203,18 @@ jobs:
           PY
           source_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_sha256"])' "$work/admission.json")"
           manifest_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest_sha256"])' "$work/admission.json")"
-          wrapper="$work/source/gradle/wrapper/gradle-wrapper.properties"
-          [[ -f "$wrapper" ]] || { echo "::error::Verified Gradle wrapper properties missing."; exit 1; }
-          actual_url="$(sed -n 's/^distributionUrl=//p' "$wrapper" | tr -d '\r' | tail -n1)"
-          [[ "$actual_url" == "$GRADLE_DISTRIBUTION_URL" ]] || { echo "::error::Gradle wrapper URL differs from the pinned distribution."; exit 1; }
           python3 devstudio/scripts/verify_source_bundle.py --archive "$work/source.zip" --manifest "$work/manifest.json" --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" --workspace "$work/source" --report "$work/source-verification.json" --gradle-distribution-sha256 "$GRADLE_DISTRIBUTION_SHA256"
           [[ -d "$work/source" ]] || { echo "::error::Verified Android source directory missing."; exit 1; }
           cp -a "$work/source" "$work/build"
-          chmod 0755 "$work/build/gradlew"
-          wrapper_copy="$work/build/gradle/wrapper/gradle-wrapper.properties"
-          if grep -q '^distributionSha256Sum=' "$wrapper_copy"; then
-            grep -Fxq "distributionSha256Sum=$GRADLE_DISTRIBUTION_SHA256" "$wrapper_copy" || { echo "::error::Gradle wrapper checksum conflicts with pinned checksum."; exit 1; }
-          else
-            printf '\ndistributionSha256Sum=%s\n' "$GRADLE_DISTRIBUTION_SHA256" >> "$wrapper_copy"
-          fi
-          install -d "$work/gradle-home" "$work/output"
+          install -d "$work/gradle-home" "$work/output" "$work/gradle-download" "$work/gradle-unpack"
+          curl --fail --silent --show-error --location --max-time 300 "$GRADLE_DISTRIBUTION_URL" -o "$work/gradle-download/gradle.zip"
+          printf '%s  %s\n' "$GRADLE_DISTRIBUTION_SHA256" "$work/gradle-download/gradle.zip" | sha256sum --check --status
+          unzip -q "$work/gradle-download/gradle.zip" -d "$work/gradle-unpack"
+          gradle_dir="${GRADLE_DISTRIBUTION_URL##*/}"
+          gradle_dir="${gradle_dir%.zip}"
+          [[ -x "$work/gradle-unpack/$gradle_dir/bin/gradle" ]] || { echo "::error::Pinned Gradle distribution layout invalid."; exit 1; }
+          mv "$work/gradle-unpack/$gradle_dir" "$work/gradle-dist"
+          chmod -R a+rX "$work/gradle-dist"
           cat > "$work/build/.devstudio-online-locking.init.gradle" <<'GRADLE'
           gradle.projectsLoaded {
               rootProject.allprojects {
@@ -244,6 +241,7 @@ jobs:
             --memory=5g --cpus=4 --pids-limit=256 \
             --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m,uid=1000,gid=1000 \
             --mount "type=bind,src=$work/build,dst=/workspace" \
+            --mount "type=bind,src=$work/gradle-dist,dst=/opt/gradle,readonly" \
             --mount "type=bind,src=$work/gradle-home,dst=/gradle-home" \
             --mount "type=bind,src=$work/output,dst=/output" \
             --env ANDROID_HOME=/opt/android-sdk-linux \
@@ -251,8 +249,8 @@ jobs:
             --env HOME=/tmp/home --workdir /workspace \
             --entrypoint /bin/bash "$ANDROID_SANDBOX_IMAGE" -euo pipefail -c "$(cat <<'ANDROID_BUILD_SCRIPT'
               mkdir -p "$HOME"
-              gradle_bin="./gradlew"
-              [[ -x "$gradle_bin" ]] || { echo "Verified Gradle wrapper missing."; exit 1; }
+              gradle_bin="/opt/gradle/bin/gradle"
+              [[ -x "$gradle_bin" ]] || { echo "Pinned external Gradle distribution missing."; exit 1; }
               gradle_common=(--no-daemon --no-build-cache --max-workers=2 --console=plain --init-script /workspace/.devstudio-online-locking.init.gradle)
               task_list="$("$gradle_bin" "${gradle_common[@]}" :app:tasks --all)"
               variants="$(printf '%s\n' "$task_list" | grep -E '^assemble[A-Za-z0-9]*Release -' | sed 's/ -.*//' || true)"

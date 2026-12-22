@@ -128,7 +128,7 @@ def gradle_build(plan,plugins):
       '    if (details.consumerValue == "androidJvm" && (details.producerValue == "jvm" || details.producerValue == null)) details.compatible()',
       '  }',
       '}',
-      'repositories { google(); mavenCentral(); maven { url = uri("https://plugins.gradle.org/m2") } }',
+      'repositories { google(); maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2"); metadataSources { mavenPom(); artifact(); ignoreGradleMetadataRedirection() } }; maven { url = uri("https://plugins.gradle.org/m2") } }',
       'def kotlinPlatformAttribute = org.gradle.api.attributes.Attribute.of("org.jetbrains.kotlin.platform.type", String)',
       'dependencies.attributesSchema.attribute(kotlinPlatformAttribute).compatibilityRules.add(AndroidJvmKotlinPlatformCompatibilityRule)',
       # Guava's Android-suffixed release omits the Kotlin platform attribute

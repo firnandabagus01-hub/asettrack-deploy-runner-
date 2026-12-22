@@ -410,9 +410,15 @@ export async function handleB2RevisionRunnerRequest({
       return json(200,{job_id:failed.job_id,revision_id:failed.revision_id,target:failed.target,
         requeued:true,previous_run_id:failed.previous_run_id});
     } catch (error) {
-      const errorCode=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"unknown";
-      console.error("[DevStudio Android queue]",JSON.stringify({stage:"android_next_job",errorCode}));
-      return json(503,{error:"service_unavailable",diagnostic_code:"android_next_job_"+stage});
+      const message=String(error?.message||"");
+      const errorCode=/no such table/i.test(message)?"sql_missing_table":
+        /no such column/i.test(message)?"sql_missing_column":
+        /syntax error/i.test(message)?"sql_syntax":
+        /constraint/i.test(message)?"sql_constraint":
+        /database is locked/i.test(message)?"database_locked":
+        /D1_ERROR/i.test(message)?"d1_error":"unknown";
+      console.error("[DevStudio Android queue]",JSON.stringify({stage,errorCode}));
+      return json(503,{error:"service_unavailable",diagnostic_code:"android_next_job_"+stage+"_"+errorCode});
     }
   }
 

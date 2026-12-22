@@ -189,6 +189,46 @@ def gradle_build(plan,plugins):
     ]
     return "\n".join(lines)+"\n"
 
+def validate_plugin_dsl_offline(gradle_home, gradle_user_home, project, plugins):
+    """Resolve the exact Gradle plugins DSL online, then prove it works offline.
+
+    The synthetic dependency configurations above do not exercise Gradle's
+    pluginManagement marker resolution. This second pass does, without applying
+    project plugins or evaluating any source-controlled Gradle scripts.
+    """
+    settings = (
+        "pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\n"
+        "rootProject.name = 'devstudio-plugin-dsl-preflight'\n"
+    )
+    build = ["plugins {"]
+    for plugin_id, version in plugins:
+        build.append(f"  id '{plugin_id}' version '{version}' apply false")
+    build += ["}", "tasks.register('verifyPluginDslResolution')"]
+    (project / "settings.gradle").write_text(settings, encoding="utf-8")
+    (project / "build.gradle").write_text("\n".join(build) + "\n", encoding="utf-8")
+    common = [str(gradle_home), "--no-daemon", "--no-configuration-cache",
+              "--max-workers=2", "--console=plain"]
+    env = {**os.environ, "GRADLE_USER_HOME": str(gradle_user_home)}
+    online = subprocess.run(
+        common + ["--write-verification-metadata", "sha256", "verifyPluginDslResolution"],
+        cwd=project, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, timeout=600, check=False, env=env)
+    if online.returncode:
+        return {"ok": False, "stage": "online_plugin_dsl_resolution",
+                "output": online.stdout[-18000:]}
+    offline = subprocess.run(
+        common + ["--offline", "--dependency-verification=strict",
+                  "verifyPluginDslResolution"],
+        cwd=project, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, timeout=300, check=False, env=env)
+    if offline.returncode:
+        return {"ok": False, "stage": "offline_plugin_dsl_resolution",
+                "output": offline.stdout[-18000:]}
+    return {"ok": True, "plugin_count": len(plugins),
+            "online": "passed", "offline": "passed",
+            "verification_metadata": str(project / "gradle" / "verification-metadata.xml")}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan",required=True)
@@ -256,6 +296,12 @@ def main():
                     "gradle_diagnostics":"\\n".join(dict.fromkeys(selected))[:24000],
                     "source_gradle_scripts_executed":False
                 },sort_keys=True))
+                return 2
+            plugin_check=validate_plugin_dsl_offline(gradle_home,gradle_user_home,project,plugins)
+            if not plugin_check.get("ok"):
+                print(json.dumps({"ok":False,"reason":"trusted_plugin_dsl_preflight_failed",
+                                  "plugin_dsl_preflight":plugin_check,
+                                  "source_gradle_scripts_executed":False},sort_keys=True))
                 return 2
             lock=project/"gradle.lockfile"
             metadata=project/"gradle"/"verification-metadata.xml"

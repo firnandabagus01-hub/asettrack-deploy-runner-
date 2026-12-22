@@ -5,6 +5,7 @@ on:
     paths:
       - "devstudio/scripts/extract_android_dependency_plan.py"
       - "devstudio/scripts/test_android_dependency_plan.py"
+      - "devstudio/scripts/resolve_android_dependency_plan.py"
       - ".github/workflows/devstudio-android-dependency-plan-validation.yml"
   push:
     branches: [feat/android-static-dependency-plan, fix/android-compose-bom-dependency-plan]
@@ -26,5 +27,7 @@ jobs:
           persist-credentials: false
       - name: Test non-executing Android dependency plan extraction
         run: python3 -m unittest devstudio/scripts/test_android_dependency_plan.py
-      - name: Compile static dependency plan extractor
-        run: python3 -m py_compile devstudio/scripts/extract_android_dependency_plan.py
+      - name: Compile dependency plan and trusted offline resolver
+        run: |
+          python3 -m py_compile devstudio/scripts/extract_android_dependency_plan.py
+          python3 -m py_compile devstudio/scripts/resolve_android_dependency_plan.py

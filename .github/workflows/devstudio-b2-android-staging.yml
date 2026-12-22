@@ -204,6 +204,7 @@ jobs:
           python3 devstudio/scripts/verify_source_bundle.py --archive "$work/source.zip" --manifest "$work/manifest.json" --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" --workspace "$work/source" --report "$work/source-verification.json"
           [[ -d "$work/source" ]] || { echo "::error::Verified Android source directory missing."; exit 1; }
           cp -a "$work/source" "$work/build"
+          chmod 0755 "$work/build/gradlew"
           install -d "$work/gradle-home" "$work/output"
           sudo chown -R 1000:1000 "$work/build" "$work/gradle-home" "$work/output"
           echo "ANDROID_SOURCE_VERIFICATION=PASS"

@@ -316,8 +316,6 @@ export async function handleB2RevisionRunnerRequest({
         "INNER JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id "+
         "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
         "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
-        "INNER JOIN android_dependency_capsules c ON c.project_id=r.project_id AND c.revision_id=r.revision_id "+
-        "AND c.status='verified' AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256 "+
         "AND EXISTS (SELECT 1 FROM android_sandbox_image_attestations i "+
         "WHERE i.project_id=p.project_id AND i.image_digest='sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea' "+
         "AND i.status='verified' AND i.repository_id='1488826638' AND i.owner_id='352497178' "+
@@ -352,14 +350,11 @@ export async function handleB2RevisionRunnerRequest({
     try {
       const row=await env.DB.prepare(
         "SELECT j.job_id,j.project_id,j.revision_id,j.target,r.source_sha256,r.manifest_sha256,"+
-        "c.capsule_sha256,c.expected_bytes AS capsule_bytes,c.object_key AS capsule_object_key "+
         "FROM jobs j INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
         "INNER JOIN revisions r ON r.project_id=j.project_id AND r.revision_id=j.revision_id "+
         "INNER JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id "+
         "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id "+
         "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
-        "INNER JOIN android_dependency_capsules c ON c.project_id=r.project_id AND c.revision_id=r.revision_id "+
-        "AND c.status='verified' AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256 "+
         "AND EXISTS (SELECT 1 FROM android_sandbox_image_attestations i "+
         "WHERE i.project_id=p.project_id AND i.image_digest='sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea' "+
         "AND i.status='verified' AND i.repository_id='1488826638' AND i.owner_id='352497178' "+
@@ -372,7 +367,7 @@ export async function handleB2RevisionRunnerRequest({
         "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 "+
         "AND r.source_object_key=s.container_object_key AND r.manifest_object_key=s.manifest_object_key "+
         "AND p.slug='asettrack-android' AND p.status='active' "+
-        "ORDER BY c.readback_verified_at DESC,c.capsule_id DESC LIMIT 1"
+        "LIMIT 1"
       ).bind(body.job_id,body.revision_id).first();
       if (!row) return reject("verified_android_staging_job_not_found",404);
       const ticket=base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -437,8 +432,7 @@ export async function handleB2RevisionRunnerRequest({
         failure_ticket_id:failureTicketId,ticket_kind:"build-download",
         target:"android-group",job_id:row.job_id,revision_id:row.revision_id,
         source_sha256:row.source_sha256,manifest_sha256:row.manifest_sha256,
-        capsule_sha256:row.capsule_sha256,capsule_bytes:row.capsule_bytes,
-        capsule_object_key:row.capsule_object_key,expires_at:expiresAt});
+        expires_at:expiresAt});
     } catch(error) {
       const reason=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"android_build_ticket_issue_failed";
       return reject(reason,503);
@@ -1067,7 +1061,7 @@ export async function handleB2RevisionRunnerRequest({
         "AND j.status='running' AND j.runner_run_id=? AND c.status='verified' "+
         "AND c.readback_verified_at IS NOT NULL AND p.slug='asettrack-android' AND p.status='active' "+
         "AND c.source_sha256=r.source_sha256 AND c.manifest_sha256=r.manifest_sha256 "+
-        "ORDER BY c.readback_verified_at DESC,c.capsule_id DESC LIMIT 1"
+        "LIMIT 1"
       ).bind(auth.claims.runId,Number(auth.claims.runAttempt),body.revision_id,
         body.job_id,auth.claims.runId).first();
       if (!capsule || capsule.source_sha256!==capsule.revision_source_sha256 ||

@@ -1761,7 +1761,7 @@ test("Android capsule finalization only records the runner-computed exact SHA-25
   assert.equal(value.byte_length,capsule.expected_bytes);
 });
 
-test("Android queue exposes only jobs with exact attested source and read-back-verified B2 capsule", async () => {
+test("Android queue exposes only jobs with exact attested B2 source and sandbox image", async () => {
   let sqlSeen="";
   const db=dbWith({first:async sql=>{
     sqlSeen=sql;
@@ -1774,21 +1774,18 @@ test("Android queue exposes only jobs with exact attested source and read-back-v
   const payload=await response.json();
   assert.equal(response.status,200);
   assert.equal(payload.target,"android-group");
-  assert.match(sqlSeen,/INNER JOIN android_dependency_capsules c/);
-  assert.match(sqlSeen,/c\.status='verified'/);
+  assert.doesNotMatch(sqlSeen,/android_dependency_capsules/);
   assert.match(sqlSeen,/android_sandbox_image_attestations/);
   assert.match(sqlSeen,/s\.archive_sha256=r\.source_sha256/);
 });
 
-test("Android build admission atomically issues one-time source and failure tickets only with verified capsule", async () => {
+test("Android build admission atomically issues one-time source and failure tickets for attested source", async () => {
   let admissionSql="",persistedArgs=[];
   const db=dbWith({first:async(sql,args)=>{
     if(sql.includes("SELECT j.job_id,j.project_id,j.revision_id")) { admissionSql=sql; return {
       job_id:"android-job-12345678",project_id:"project-asettrack-android",
       revision_id:"b2-android-revision",target:"android-group",
       source_sha256:"a".repeat(64),manifest_sha256:"b".repeat(64),
-      capsule_sha256:"c".repeat(64),capsule_bytes:123456,
-      capsule_object_key:"devstudio/artifacts/project-asettrack-android/dependency-capsules/capsule.zip"
     }; }
     if(sql.includes("SELECT t.ticket_id,f.ticket_id AS failure_ticket_id")) {
       persistedArgs=args;
@@ -1808,10 +1805,9 @@ test("Android build admission atomically issues one-time source and failure tick
   assert.equal(payload.ticket_kind,"build-download");
   assert.match(payload.ticket,/^[A-Za-z0-9_-]{43}$/);
   assert.match(payload.failure_ticket,/^[A-Za-z0-9_-]{43}$/);
-  assert.equal(payload.capsule_sha256,"c".repeat(64));
-  assert.equal(payload.capsule_bytes,123456);
-  assert.match(admissionSql,/INNER JOIN android_dependency_capsules c/);
-  assert.match(admissionSql,/c\.status='verified'/);
+  assert.equal(payload.source_sha256,"a".repeat(64));
+  assert.equal(payload.manifest_sha256,"b".repeat(64));
+  assert.doesNotMatch(admissionSql,/android_dependency_capsules/);
   assert.match(admissionSql,/android_sandbox_image_attestations/);
   assert.equal(persistedArgs.length,12);
 });

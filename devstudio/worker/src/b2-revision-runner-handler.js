@@ -349,7 +349,7 @@ export async function handleB2RevisionRunnerRequest({
     const claims=auth.claims;
     try {
       const row=await env.DB.prepare(
-        "SELECT j.job_id,j.project_id,j.revision_id,j.target,r.source_sha256,r.manifest_sha256,"+
+        "SELECT j.job_id,j.project_id,j.revision_id,j.target,r.source_sha256,r.manifest_sha256 "+
         "FROM jobs j INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
         "INNER JOIN revisions r ON r.project_id=j.project_id AND r.revision_id=j.revision_id "+
         "INNER JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id "+

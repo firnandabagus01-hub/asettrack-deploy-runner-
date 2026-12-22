@@ -1072,6 +1072,7 @@ export default {
         url.pathname === "/internal/b2-revision-runner/android-capsule-download" ||
         url.pathname === "/internal/b2-revision-runner/android-capsule-sessions" ||
         url.pathname === "/internal/b2-revision-runner/android-capsule-parts" ||
+        url.pathname === "/internal/b2-revision-runner/android-capsule-readback" ||
         url.pathname === "/internal/b2-revision-runner/android-capsule-finalize" ||
         url.pathname === "/internal/b2-revision-runner/result-tickets" ||
         url.pathname === "/internal/b2-revision-runner/android-result-tickets" ||

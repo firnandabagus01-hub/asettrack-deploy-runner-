@@ -264,9 +264,25 @@ jobs:
               task_list="$("$gradle_bin" "${gradle_common[@]}" :app:tasks --all)"
               variants="$(printf '%s\n' "$task_list" | grep -E '^assemble[A-Za-z0-9]*Release -' | sed 's/ -.*//' || true)"
               if printf '%s\n' "$variants" | grep -qx "assembleGroupRelease"; then
-                build_tasks=":app:lintGroupRelease :app:testGroupReleaseUnitTest :app:assembleGroupRelease"
+                if printf '%s\n' "$task_list" | grep -qE '^testGroupReleaseUnitTest -'; then
+                  unit_test_task=":app:testGroupReleaseUnitTest"
+                elif printf '%s\n' "$task_list" | grep -qE '^testGroupDebugUnitTest -'; then
+                  unit_test_task=":app:testGroupDebugUnitTest"
+                else
+                  echo "No Group unit-test task is available; refusing to skip Android tests."
+                  exit 1
+                fi
+                build_tasks=":app:lintGroupRelease $unit_test_task :app:assembleGroupRelease"
               elif [[ "$variants" == "assembleRelease" ]]; then
-                build_tasks=":app:lintRelease :app:testReleaseUnitTest :app:assembleRelease"
+                if printf '%s\n' "$task_list" | grep -qE '^testReleaseUnitTest -'; then
+                  unit_test_task=":app:testReleaseUnitTest"
+                elif printf '%s\n' "$task_list" | grep -qE '^testDebugUnitTest -'; then
+                  unit_test_task=":app:testDebugUnitTest"
+                else
+                  echo "No release/debug unit-test task is available; refusing to skip Android tests."
+                  exit 1
+                fi
+                build_tasks=":app:lintRelease $unit_test_task :app:assembleRelease"
               else
                 echo "No unambiguous Group-only release variant is available; refusing to build alternate flavors."
                 printf '%s\n' "$variants"

@@ -213,7 +213,7 @@ jobs:
           python3 devstudio/scripts/verify_source_bundle.py --archive "$work/source.zip" --manifest "$work/manifest.json" --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" --workspace "$work/source" --report "$work/source-verification.json" --gradle-distribution-sha256 "$GRADLE_DISTRIBUTION_SHA256"
           [[ -d "$work/source" ]] || { echo "::error::Verified Android source directory missing."; exit 1; }
           cp -a "$work/source" "$work/build"
-          install -d "$work/gradle-home" "$work/output" "$work/gradle-download" "$work/gradle-unpack"
+          install -d "$work/gradle-home" "$work/output" "$work/gradle-download" "$work/gradle-unpack" "$work/android-sdk-overlay"
           curl --fail --silent --show-error --location --max-time 300 "$GRADLE_DISTRIBUTION_URL" -o "$work/gradle-download/gradle.zip"
           printf '%s  %s\n' "$GRADLE_DISTRIBUTION_SHA256" "$work/gradle-download/gradle.zip" | sha256sum --check --status
           unzip -q "$work/gradle-download/gradle.zip" -d "$work/gradle-unpack"
@@ -232,7 +232,7 @@ jobs:
               }
           }
           GRADLE
-          sudo chown -R 1000:1000 "$work/build" "$work/gradle-home" "$work/output"
+          sudo chown -R 1000:1000 "$work/build" "$work/gradle-home" "$work/output" "$work/android-sdk-overlay"
           echo "ANDROID_SOURCE_VERIFICATION=PASS"
 
       - name: Build only Group release APK inside pinned network-enabled sandbox
@@ -250,6 +250,7 @@ jobs:
             --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m,uid=1000,gid=1000 \
             --tmpfs /home/ubuntu/.android:rw,nosuid,nodev,noexec,size=256m,uid=1000,gid=1000 \
             --mount "type=bind,src=$work/build,dst=/workspace" \
+            --mount "type=bind,src=$work/android-sdk-overlay,dst=/android-sdk-overlay" \
             --mount "type=bind,src=$work/gradle-dist,dst=/opt/gradle,readonly" \
             --mount "type=bind,src=$work/gradle-home,dst=/gradle-home" \
             --mount "type=bind,src=$work/output,dst=/output" \
@@ -258,6 +259,25 @@ jobs:
             --env HOME=/tmp/home --env ANDROID_USER_HOME=/tmp/home/.android --workdir /workspace \
             --entrypoint /bin/bash "$ANDROID_SANDBOX_IMAGE" -euo pipefail -c "$(cat <<'ANDROID_BUILD_SCRIPT'
               mkdir -p "$HOME"
+              sdk_base="/opt/android-sdk-linux"
+              sdk_overlay="/android-sdk-overlay"
+              mkdir -p "$sdk_overlay" "$sdk_overlay/platforms"
+              for item in "$sdk_base"/*; do
+                name="${item##*/}"
+                case "$name" in
+                  platforms)
+                    cp -a "$sdk_base/platforms/." "$sdk_overlay/platforms/"
+                    ;;
+                  package.xml|packages.xml|repositories.cfg)
+                    cp -a "$item" "$sdk_overlay/$name"
+                    ;;
+                  *)
+                    ln -s "$item" "$sdk_overlay/$name"
+                    ;;
+                esac
+              done
+              export ANDROID_HOME="$sdk_overlay"
+              export ANDROID_SDK_ROOT="$sdk_overlay"
               gradle_bin="/opt/gradle/bin/gradle"
               [[ -x "$gradle_bin" ]] || { echo "Pinned external Gradle distribution missing."; exit 1; }
               gradle_common=(--no-daemon --no-build-cache --max-workers=2 --console=plain --init-script /workspace/.devstudio-online-locking.init.gradle)

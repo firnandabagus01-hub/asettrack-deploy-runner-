@@ -183,15 +183,19 @@ def validate_android_group(root: Path, external_gradle_distribution_sha256: str 
         fail("android_gradle_project_files_missing")
     wrapper_properties = root / "gradle" / "wrapper" / "gradle-wrapper.properties"
     wrapper_jar = root / "gradle" / "wrapper" / "gradle-wrapper.jar"
-    if not (root / "gradlew").is_file() or not wrapper_properties.is_file() or not wrapper_jar.is_file():
-        fail("android_gradle_wrapper_missing")
-    wrapper_text = wrapper_properties.read_text(encoding="utf-8", errors="replace")
-    if not re.search(r"distributionUrl=.*https\\?://services\.gradle\.org/distributions/gradle-[0-9]+(?:\.[0-9]+){1,2}-(?:bin|all)\.zip", wrapper_text):
-        fail("android_gradle_distribution_not_pinned")
-    embedded_match = re.search(r"(?m)^distributionSha256Sum=([a-fA-F0-9]{64})$", wrapper_text)
+    wrapper_script = root / "gradlew"
     external_checksum = external_gradle_distribution_sha256.lower() if external_gradle_distribution_sha256 else None
     if external_checksum is not None and not re.fullmatch(r"[a-f0-9]{64}", external_checksum):
         fail("android_external_gradle_distribution_checksum_invalid")
+    wrapper_present = wrapper_properties.is_file() or wrapper_jar.is_file() or wrapper_script.is_file()
+    embedded_match = None
+    if wrapper_present:
+        if not wrapper_script.is_file() or not wrapper_properties.is_file() or not wrapper_jar.is_file():
+            fail("android_gradle_wrapper_incomplete")
+        wrapper_text = wrapper_properties.read_text(encoding="utf-8", errors="replace")
+        if not re.search(r"distributionUrl=.*https\\?://services\.gradle\.org/distributions/gradle-[0-9]+(?:\.[0-9]+){1,2}-(?:bin|all)\.zip", wrapper_text):
+            fail("android_gradle_distribution_not_pinned")
+        embedded_match = re.search(r"(?m)^distributionSha256Sum=([a-fA-F0-9]{64})$", wrapper_text)
     if embedded_match and external_checksum and embedded_match.group(1).lower() != external_checksum:
         fail("android_gradle_distribution_checksum_conflict")
     if not embedded_match and external_checksum is None:

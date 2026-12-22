@@ -51,6 +51,9 @@ if "ANDROID_GROUP_STAGING_ISOLATION.md" not in build_contract:
 
 android_required = (
     "workflow_dispatch:", "schedule:", "environment: staging", "id-token: write",
+    "GRADLE_DISTRIBUTION_URL: https://services.gradle.org/distributions/gradle-9.3.1-bin.zip",
+    "GRADLE_DISTRIBUTION_SHA256: b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06",
+    "--gradle-distribution-sha256", "distributionSha256Sum=",
     "/internal/b2-revision-runner/android-next-job",
     "/internal/b2-revision-runner/android-build-tickets",
     "/internal/b2-revision-runner/android-build-source-bundle",

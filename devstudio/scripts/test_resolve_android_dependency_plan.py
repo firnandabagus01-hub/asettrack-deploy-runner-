@@ -71,6 +71,8 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn("classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:",source)
         self.assertIn('"--offline", "--dependency-verification=strict"',source)
         self.assertIn('"trusted_buildscript_classpath_preflight_failed"',source)
+        self.assertIn("rootProject.name = 'devstudio-buildscript-classpath-preflight'\\n",source)
+        self.assertNotIn("preflight'\\\\n",source)
 
     def test_extracts_exact_versions_from_bom_pom(self):
         pom=b"""<project xmlns="http://maven.apache.org/POM/4.0.0"><dependencyManagement><dependencies><dependency><groupId>androidx.compose.ui</groupId><artifactId>ui-test-junit4</artifactId><version>1.7.8</version></dependency></dependencies></dependencyManagement></project>"""

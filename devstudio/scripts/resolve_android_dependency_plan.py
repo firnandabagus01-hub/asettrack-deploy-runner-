@@ -245,16 +245,16 @@ def validate_buildscript_classpath_offline(gradle_home, gradle_user_home, projec
     if not agp or not kotlin:
         return {"ok": False, "stage": "classpath_coordinates",
                 "output": "Required Android Gradle Plugin or Kotlin plugin version missing."}
-    settings = "rootProject.name = 'devstudio-buildscript-classpath-preflight'\\n"
+    settings = "rootProject.name = 'devstudio-buildscript-classpath-preflight'\n"
     build = (
-        "buildscript {\\n"
-        "  repositories { google(); mavenCentral(); gradlePluginPortal() }\\n"
-        "  dependencies {\\n"
-        f"    classpath 'com.android.tools.build:gradle:{agp}'\\n"
-        f"    classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:{kotlin}'\\n"
-        "  }\\n"
-        "}\\n"
-        "tasks.register('verifyBuildscriptClasspath')\\n"
+        "buildscript {\n"
+        "  repositories { google(); mavenCentral(); gradlePluginPortal() }\n"
+        "  dependencies {\n"
+        f"    classpath 'com.android.tools.build:gradle:{agp}'\n"
+        f"    classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:{kotlin}'\n"
+        "  }\n"
+        "}\n"
+        "tasks.register('verifyBuildscriptClasspath')\n"
     )
     (project / "settings.gradle").write_text(settings, encoding="utf-8")
     (project / "build.gradle").write_text(build, encoding="utf-8")

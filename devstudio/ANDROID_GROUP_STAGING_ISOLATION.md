@@ -19,7 +19,7 @@ The runner must:
 2. Use GitHub OIDC and short-lived one-time Worker tickets for admission, source download, artifact upload, and failure reporting.
 3. Verify the downloaded B2 source archive against the Worker-provided immutable source and manifest digests before extraction.
 4. Run the build in the pinned Android SDK image with `--network=bridge`, read-only container root, no-new-privileges, dropped capabilities, unprivileged UID, bounded CPU/memory/PIDs, and a disposable source copy.
-5. Give the container no OIDC token, GitHub token, Worker credentials, B2 credentials, signing keys, host home, Docker socket, or persistent cache. Network access is for Gradle repositories only; strict dependency verification and dependency locking remain enabled.
+5. Give the container no OIDC token, GitHub token, Worker credentials, B2 credentials, signing keys, host home, Docker socket, or persistent cache. Network access is available to project build logic as well as Gradle. Therefore the disposable container receives no credentials or secrets; strict dependency verification and dependency locking remain enabled, but outbound access is not claimed to be repository-restricted.
 6. Use the source's pinned Gradle wrapper and fixed Group release tasks. Reject ambiguous variants, debug/staging outputs, and any APK whose package ID is not exactly `com.palapa.toserba.group`.
 7. Verify the APK structure and unsigned status, then request a separate short-lived artifact ticket.
 8. Upload only the APK to the private B2 artifact prefix. Worker must independently read back the exact bytes, verify SHA-256 and size, bind the receipt to the source revision and OIDC run, and atomically complete the staging job.
@@ -28,7 +28,7 @@ The runner must:
 ## Security constraints
 
 - Online Gradle runs only inside the isolated disposable container; never on the host runner.
-- Container network mode is bridge, never host. No secrets or credentials are mounted or passed into the build container.
+- Container network mode is bridge, never host. No secrets or credentials are mounted or passed into the build container. Project build logic can make outbound requests, so treat it as untrusted.
 - Keep Gradle dependency locking and `--dependency-verification=strict`; reject dynamic/unpinned dependency versions and missing integrity metadata.
 - No GitHub Actions cache or artifact handoff for source, Gradle home, dependency data, or APK.
 - No self-hosted or paid runner, billing activation, or payment method.

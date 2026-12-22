@@ -211,7 +211,8 @@ jobs:
           printf '%s  %s\n' "$GRADLE_DISTRIBUTION_SHA256" "$work/gradle-download/gradle.zip" | sha256sum --check --status
           unzip -q "$work/gradle-download/gradle.zip" -d "$work/gradle-unpack"
           gradle_dir="${GRADLE_DISTRIBUTION_URL##*/}"
-          gradle_dir="${gradle_dir%.zip}"
+          gradle_dir="${gradle_dir%-bin.zip}"
+          gradle_dir="${gradle_dir%-all.zip}"
           [[ -x "$work/gradle-unpack/$gradle_dir/bin/gradle" ]] || { echo "::error::Pinned Gradle distribution layout invalid."; exit 1; }
           mv "$work/gradle-unpack/$gradle_dir" "$work/gradle-dist"
           chmod -R a+rX "$work/gradle-dist"

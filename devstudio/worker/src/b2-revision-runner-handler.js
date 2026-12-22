@@ -359,7 +359,7 @@ export async function handleB2RevisionRunnerRequest({
         "AND a.resource_id=j.job_id AND a.action='build.android_b2_revision_job.failed' "+
         "AND json_extract(a.details_json,'$.run_id')=j.runner_run_id) "+
         "AND (SELECT COUNT(*) FROM audit_events a2 WHERE a2.resource_type='job' "+
-        "AND a2.resource_id=j.job_id AND a2.action='build.android_b2_revision_job.failed') < 2 "+
+        "AND a2.resource_id=j.job_id AND a2.action='build.android_b2_revision_job.failed') < 3 "+
         "AND NOT EXISTS (SELECT 1 FROM android_b2_artifact_uploads u WHERE u.job_id=j.job_id) "+
         "ORDER BY j.created_at ASC,j.job_id ASC LIMIT 1"
       ).bind().first();
@@ -377,7 +377,7 @@ export async function handleB2RevisionRunnerRequest({
           "AND a.resource_id=? AND a.action='build.android_b2_revision_job.failed' "+
           "AND json_extract(a.details_json,'$.run_id')=?) "+
           "AND (SELECT COUNT(*) FROM audit_events a2 WHERE a2.resource_type='job' "+
-          "AND a2.resource_id=? AND a2.action='build.android_b2_revision_job.failed') < 2 "+
+          "AND a2.resource_id=? AND a2.action='build.android_b2_revision_job.failed') < 3 "+
           "AND NOT EXISTS (SELECT 1 FROM android_b2_artifact_uploads u WHERE u.job_id=?)"
         ).bind(failed.job_id,failed.revision_id,failed.previous_run_id,
           failed.job_id,failed.previous_run_id,failed.job_id,failed.job_id),

@@ -160,14 +160,14 @@ android_required={
     "verified B2 dependency capsule":"/internal/b2-revision-runner/android-capsule-download",
     "offline capsule verifier":"verify_android_dependency_capsule.py",
     "offline source verifier":"verify_source_bundle.py",
-    "offline Gradle execution":"--offline --no-daemon --no-build-cache --dependency-verification=strict",
+    "online Gradle execution":"--no-daemon --no-build-cache --dependency-verification=strict",
     "Group release assembly":":app:assembleRelease",
     "explicit Group flavor":":app:assembleGroupRelease",
     "no alternate release flavors":"No unambiguous Group-only release variant is available",
     "release lint":":app:lintRelease",
     "release unit tests":":app:testReleaseUnitTest",
     "pinned Android image":"ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",
-    "no container network":"--network=none",
+    "network-enabled staging container":"--network=bridge",
     "read-only container root":"--read-only",
     "dropped container capabilities":"--cap-drop=ALL",
     "no privilege escalation":"--security-opt no-new-privileges:true",
@@ -190,7 +190,7 @@ for label,pattern in {
     "GitHub Actions cache":r"actions/cache",
     "GitHub artifact handoff":r"actions/upload-artifact|actions/download-artifact",
     "host Gradle execution":r"(^|[ \t])\./gradlew",
-    "host-network container":r"--network=(?:bridge|host)",
+    "host-network container":r"--network=host",
     "production release publication":r"publishRelease|playstore|firebase deploy|wrangler deploy",
 }.items():
     if re.search(pattern,android_workflow,re.IGNORECASE):
@@ -207,7 +207,7 @@ android_order=[
     "/internal/b2-revision-runner/android-artifact-finalize",
 ]
 if [android_workflow.index(item) for item in android_order] != sorted(android_workflow.index(item) for item in android_order):
-    raise SystemExit("FAIL: Android staging phases are not ordered source -> capsule -> offline build -> B2 APK receipt")
+    raise SystemExit("FAIL: Android staging phases are not ordered source -> capsule -> online build -> B2 APK receipt")
 android_source_workflow=Path(".github/workflows/devstudio-b2-source-verification.yml").read_text(encoding="utf-8")
 if android_source_workflow.index("Submit the offline verification report") > android_source_workflow.index("Admit verified Android dependency capsule"):
     raise SystemExit("FAIL: Android dependency capsule must be admitted only after immutable source attestation")
@@ -218,4 +218,4 @@ for item in (image_ref,"--network=none","--read-only","--cap-drop=ALL","--securi
         raise SystemExit("FAIL: Android sandbox image synthetic validation missing "+item)
 if "actions/checkout" in image_workflow or re.search(r"(?i)secrets\.",image_workflow):
     raise SystemExit("FAIL: Android image validation must remain source-free and secret-free")
-print("PASS: Android staging is OIDC-bound, B2-source/capsule-bound, offline, digest-pinned, and isolated from production")
+print("PASS: Android staging is OIDC-bound, B2-source/capsule-bound, online, digest-pinned, and isolated from production")

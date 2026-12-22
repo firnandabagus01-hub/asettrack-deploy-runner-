@@ -248,13 +248,14 @@ jobs:
             --security-opt no-new-privileges:true --user=1000:1000 \
             --memory=5g --cpus=4 --pids-limit=256 \
             --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m,uid=1000,gid=1000 \
+            --tmpfs /home/ubuntu/.android:rw,nosuid,nodev,noexec,size=256m,uid=1000,gid=1000 \
             --mount "type=bind,src=$work/build,dst=/workspace" \
             --mount "type=bind,src=$work/gradle-dist,dst=/opt/gradle,readonly" \
             --mount "type=bind,src=$work/gradle-home,dst=/gradle-home" \
             --mount "type=bind,src=$work/output,dst=/output" \
             --env ANDROID_HOME=/opt/android-sdk-linux \
             --env GRADLE_USER_HOME=/gradle-home \
-            --env HOME=/tmp/home --workdir /workspace \
+            --env HOME=/tmp/home --env ANDROID_USER_HOME=/tmp/home/.android --workdir /workspace \
             --entrypoint /bin/bash "$ANDROID_SANDBOX_IMAGE" -euo pipefail -c "$(cat <<'ANDROID_BUILD_SCRIPT'
               mkdir -p "$HOME"
               gradle_bin="/opt/gradle/bin/gradle"

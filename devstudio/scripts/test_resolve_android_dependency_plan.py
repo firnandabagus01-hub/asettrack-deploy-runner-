@@ -50,7 +50,6 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('details.allVariants { variant ->',build)
         self.assertIn('variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',build)
         self.assertIn("google()",build)
-        self.assertIn('mavenCentral()',build)
         self.assertIn('"--info"',SCRIPT.read_text(encoding="utf-8"))
         self.assertIn('result.stdout[-24000:]',SCRIPT.read_text(encoding="utf-8"))
         self.assertEqual(build.count("https://maven-central.storage-download.googleapis.com/maven2"),1)
@@ -59,10 +58,11 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertNotIn("apply from:",build)
 
 
-    def test_uses_canonical_maven_central_repository_for_cache_identity(self):
+    def test_preserves_guava_metadata_source_and_classpath_repository_identity(self):
         build=gradle_build(self.plan(),validate_plan(self.plan()))
         self.assertIn("google(); maven { url = uri(\"https://maven-central.storage-download.googleapis.com/maven2\")",build)
-        self.assertIn("mavenCentral()",SCRIPT.read_text(encoding="utf-8"))
+        source=SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("repositories { google(); mavenCentral(); gradlePluginPortal() }",source)
 
     def test_buildscript_classpath_preflight_is_required_and_offline(self):
         source=SCRIPT.read_text(encoding="utf-8")

@@ -423,7 +423,7 @@ export async function handleB2RevisionRunnerRequest({
           "AND NOT EXISTS (SELECT 1 FROM android_b2_artifact_uploads u WHERE u.job_id=?)"
         ).bind(failed.job_id,failed.revision_id,failed.previous_run_id,
           failed.job_id,failed.previous_run_id,failed.previous_run_attempt,
-          failed.job_id,failed.job_id,failed.job_id),
+          failed.job_id,failed.job_id),
         env.DB.prepare(
           "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) "+
           "SELECT ?,?,'build.android_b2_revision_job.requeued','job',?,?,? "+

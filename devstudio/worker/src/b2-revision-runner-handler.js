@@ -309,8 +309,8 @@ export async function handleB2RevisionRunnerRequest({
     const auth=await authenticate(request,env,verifyOidc,
       expectedOidc(env,"devstudio-b2-android-staging.yml"));
     if (auth.response) return auth.response;
+    let stage="queued_job_lookup";
     try {
-      let stage="queued_job_lookup";
       const eligible = "p.slug='asettrack-android' AND p.status='active' AND j.target='android-group' "+
         "AND e.name='staging' AND e.approval_required=1 "+
         "AND s.validation_level='archive_safety_required_paths' "+

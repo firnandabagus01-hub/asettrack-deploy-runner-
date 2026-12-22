@@ -193,7 +193,7 @@ def validate_android_group(root: Path, external_gradle_distribution_sha256: str 
         if not wrapper_script.is_file() or not wrapper_properties.is_file() or not wrapper_jar.is_file():
             fail("android_gradle_wrapper_incomplete")
         wrapper_text = wrapper_properties.read_text(encoding="utf-8", errors="replace")
-        if not re.search(r"distributionUrl=.*https\\?://services\\.gradle\\.org/distributions/gradle-[0-9]+(?:\\.[0-9]+){1,2}-(?:bin|all)\\.zip", wrapper_text):
+        if not re.search(r"distributionUrl=.*https\\?://services\.gradle\.org/distributions/gradle-[0-9]+(?:\.[0-9]+){1,2}-(?:bin|all)\.zip", wrapper_text):
             fail("android_gradle_distribution_not_pinned")
         embedded_match = re.search(r"(?m)^distributionSha256Sum=([a-fA-F0-9]{64})$", wrapper_text)
     if embedded_match and external_checksum and embedded_match.group(1).lower() != external_checksum:

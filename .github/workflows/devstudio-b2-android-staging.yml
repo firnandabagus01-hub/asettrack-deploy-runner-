@@ -66,6 +66,13 @@ jobs:
           fi
           if [[ "$status" != "200" ]]; then
             echo "::error::Android staging queue poll failed (HTTP $status)."
+            python3 - "$work/next-job.json" <<'PY'
+          import json,pathlib,sys
+          try:
+              value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              print("Worker diagnostic:",str(value.get("diagnostic_code") or value.get("error") or "unavailable")[:120])
+          except Exception: print("Worker diagnostic: non_json_response")
+          PY
             exit 1
           fi
           python3 - "$work/next-job.json" "$GITHUB_OUTPUT" <<'PY'

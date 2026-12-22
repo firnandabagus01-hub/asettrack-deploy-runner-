@@ -205,7 +205,7 @@ def validate_plugin_dsl_offline(gradle_home, gradle_user_home, project, plugins)
         build.append(f"  id '{plugin_id}' version '{version}' apply false")
     build += ["}", "tasks.register('verifyPluginDslResolution')"]
     (project / "settings.gradle").write_text(settings, encoding="utf-8")
-    (project / "build.gradle").write_text("\\n".join(build) + "\\n", encoding="utf-8")
+    (project / "build.gradle").write_text("\n".join(build) + "\n", encoding="utf-8")
     common = [str(gradle_home), "--no-daemon", "--no-configuration-cache",
               "--max-workers=2", "--console=plain"]
     env = {**os.environ, "GRADLE_USER_HOME": str(gradle_user_home)}

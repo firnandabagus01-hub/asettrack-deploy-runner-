@@ -54,8 +54,8 @@ android_required = (
     "/internal/b2-revision-runner/android-next-job",
     "/internal/b2-revision-runner/android-build-tickets",
     "/internal/b2-revision-runner/android-build-source-bundle",
-    "/internal/b2-revision-runner/android-capsule-download",
-    "verify_android_dependency_capsule.py", "verify_source_bundle.py",
+    
+    "verify_source_bundle.py",
     "--no-daemon --no-build-cache --dependency-verification=strict",
     ":app:lintRelease", ":app:testReleaseUnitTest", ":app:assembleRelease",
     ":app:lintGroupRelease", ":app:testGroupReleaseUnitTest", ":app:assembleGroupRelease",
@@ -96,8 +96,8 @@ for needle in image_required:
         raise SystemExit("FAIL: synthetic Android image validation missing: "+needle)
 if "actions/checkout" in image_workflow or re.search(r"(?i)secrets\.",image_workflow):
     raise SystemExit("FAIL: Android sandbox image validation must remain source-free and secret-free")
-if "android-capsule-download" in android_workflow:
-    raise SystemExit("FAIL: Android online staging must not download an offline dependency capsule")
+if "android-capsule-download" in android_workflow or "verify_android_dependency_capsule.py" in android_workflow:
+    raise SystemExit("FAIL: Android online staging must not download or verify an offline dependency capsule")
 artifact_download=Path("devstudio/worker/src/project-artifact-download-handler.js").read_text(encoding="utf-8")
 if "downloadLargeFile" not in artifact_download or "MAX_ANDROID_ARTIFACT_BYTES" not in artifact_download:
     raise SystemExit("FAIL: Android APK download must stream from B2 without buffering large artifacts in Worker memory")

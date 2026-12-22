@@ -132,10 +132,10 @@ for route in ("android-capsule-sessions","android-capsule-parts","android-capsul
         raise SystemExit("FAIL: revision-bound Android dependency capsule B2 lifecycle is incomplete: "+route)
 if "ANDROID_DEPENDENCY_CAPSULE_B2_READBACK=PASS" not in android_source_workflow:
     raise SystemExit("FAIL: Android capsule workflow must require independent B2 read-back before acceptance")
-if "INNER JOIN android_dependency_capsules c" not in worker or "c.status='verified'" not in worker:
-    raise SystemExit("FAIL: Android build admission must require the exact read-back-verified dependency capsule")
-if "android-capsule-download" not in worker or "android-capsule-download" not in index_worker:
-    raise SystemExit("FAIL: Android staging must retrieve the immutable verified capsule from B2")
+if "INNER JOIN android_dependency_capsules c ON c.project_id=r.project_id" in worker:
+    raise SystemExit("FAIL: online Android staging must not require an offline dependency capsule")
+if "android-capsule-download" in android_workflow:
+    raise SystemExit("FAIL: online Android staging must not download an offline dependency capsule")
 
 print("PASS: B2 Website staging supports manual dispatch, five-minute polling, and exact main-workflow push polling")
 print("PASS: only the seven public Firebase web configuration values enter the offline build sandbox")

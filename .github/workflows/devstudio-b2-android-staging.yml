@@ -248,7 +248,7 @@ jobs:
             --security-opt no-new-privileges:true --user=1000:1000 \
             --memory=5g --cpus=4 --pids-limit=256 \
             --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m,uid=1000,gid=1000 \
-            --tmpfs /tmp/sqlite-native:rw,nosuid,nodev,size=256m,uid=1000,gid=1000 \
+            --tmpfs /tmp/sqlite-native:rw,exec,nosuid,nodev,size=256m,uid=1000,gid=1000 \
             --tmpfs /home/ubuntu/.android:rw,nosuid,nodev,noexec,size=256m,uid=1000,gid=1000 \
             --mount "type=bind,src=$work/build,dst=/workspace" \
             --mount "type=bind,src=$work/android-sdk-overlay,dst=/android-sdk-overlay" \

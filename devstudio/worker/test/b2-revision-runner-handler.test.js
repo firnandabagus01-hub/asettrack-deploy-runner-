@@ -1764,7 +1764,7 @@ test("Android capsule finalization only records the runner-computed exact SHA-25
 test("Android queue exposes only jobs with exact attested B2 source and sandbox image", async () => {
   let sqlSeen="";
   const db=dbWith({first:async sql=>{
-    sqlSeen=sql;
+    if(sql.includes("android_sandbox_image_attestations")) sqlSeen=sql;
     return {job_id:"android-job-12345678",revision_id:"b2-android-revision",target:"android-group"};
   }});
   const response=await handleB2RevisionRunnerRequest({

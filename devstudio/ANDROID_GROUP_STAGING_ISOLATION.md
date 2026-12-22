@@ -13,7 +13,7 @@ Status: online Android staging implementation under review in PR #566. This cont
 
 ## Online build boundary
 
-**online Gradle resolution** is enabled inside the digest-pinned Android SDK container. This replaces the offline dependency-capsule requirement. The build uses `--no-daemon --no-build-cache --dependency-verification=strict`.
+**online Gradle resolution** is enabled inside the digest-pinned Android SDK container. This replaces the offline dependency-capsule requirement. The build uses `--no-daemon --no-build-cache --dependency-verification=strict`. Gradle 9.3.1 is pinned to `https://services.gradle.org/distributions/gradle-9.3.1-bin.zip` with SHA-256 `b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06`; the verifier checks the immutable source wrapper URL and checksum, and the disposable build copy receives the checksum property so the wrapper verifies the downloaded distribution.
 
 The runner must:
 1. Admit only an active, queued Android Group staging job whose exact B2 revision has a matching immutable source-verification attestation.

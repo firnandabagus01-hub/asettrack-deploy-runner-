@@ -250,7 +250,7 @@ jobs:
             --workspace "$work/source" --report "$work/source-verification.json" \
             --gradle-distribution-sha256 "$gradle_sha"
           unzip -q "$work/android-dependency-capsule.zip" -d "$work/capsule"
-          build_source="$work/source/ANDROID/04_PRODUCTION_WORK"
+          build_source="$work/source"
           [[ -d "$build_source" ]] || { echo "::error::Verified Android Group source directory missing."; exit 1; }
           cp -a "$build_source" "$work/build"
           cp "$work/capsule/source/gradle.lockfile" "$work/build/gradle.lockfile"

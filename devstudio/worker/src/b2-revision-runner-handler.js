@@ -310,6 +310,7 @@ export async function handleB2RevisionRunnerRequest({
       expectedOidc(env,"devstudio-b2-android-staging.yml"));
     if (auth.response) return auth.response;
     try {
+      let stage="queued_job_lookup";
       const eligible = "p.slug='asettrack-android' AND p.status='active' AND j.target='android-group' "+
         "AND e.name='staging' AND e.approval_required=1 "+
         "AND s.validation_level='archive_safety_required_paths' "+
@@ -348,6 +349,7 @@ export async function handleB2RevisionRunnerRequest({
       ).bind().first();
       if (row) return json(200,{job_id:row.job_id,revision_id:row.revision_id,target:row.target});
 
+      stage="failed_job_lookup";
       const failed=await env.DB.prepare(
         "SELECT j.job_id,j.project_id,j.revision_id,j.target,j.runner_run_id AS previous_run_id "+
         joins+
@@ -366,6 +368,7 @@ export async function handleB2RevisionRunnerRequest({
       const claims=auth.claims;
       const requeuedAt=new Date().toISOString();
       const eventId="android-b2-build-requeued:"+failed.job_id+":"+claims.runId+":"+claims.runAttempt;
+      stage="atomic_requeue";
       const requeue=await env.DB.batch([
         env.DB.prepare(
           "UPDATE jobs SET status='queued',runner_run_id=NULL,finished_at=NULL "+
@@ -394,6 +397,7 @@ export async function handleB2RevisionRunnerRequest({
       ]);
       if (!Array.isArray(requeue) || requeue.length!==2 || requeue.some(x=>x?.success===false))
         return reject("android_build_job_requeue_rejected",409);
+      stage="verify_requeue";
       const persisted=await env.DB.prepare(
         "SELECT job_id FROM jobs WHERE job_id=? AND revision_id=? AND target='android-group' "+
         "AND status='queued' AND runner_run_id IS NULL"
@@ -404,7 +408,11 @@ export async function handleB2RevisionRunnerRequest({
       if (!persisted || !audited) return reject("android_build_job_requeue_persistence_failed",503);
       return json(200,{job_id:failed.job_id,revision_id:failed.revision_id,target:failed.target,
         requeued:true,previous_run_id:failed.previous_run_id});
-    } catch { return unavailable(); }
+    } catch (error) {
+      const errorCode=/^[A-Za-z0-9_]+$/.test(error?.message||"")?error.message:"unknown";
+      console.error("[DevStudio Android queue]",JSON.stringify({stage:"android_next_job",errorCode}));
+      return json(503,{error:"service_unavailable",diagnostic_code:"android_next_job_"+stage});
+    }
   }
 
   // Atomically claim only an attested Android staging job and issue its one-time

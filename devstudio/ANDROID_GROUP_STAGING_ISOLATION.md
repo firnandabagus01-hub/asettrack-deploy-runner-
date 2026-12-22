@@ -5,7 +5,8 @@ Status: online Android staging implementation under review in PR #566. This cont
 ## Fixed target and source authority
 
 - Build exactly Group application ID `com.palapa.toserba.group`.
-- Source is fetched only from the private Backblaze B2 vault using the immutable admitted revision.
+- The private Backblaze B2 vault (`devstudio/source/`) is the accepted source of truth for this project. Source is fetched only from B2 using the immutable admitted revision.
+- Local PC folders are independent backup/recovery copies only and must never be required for editing or building. GitHub remains control-plane/automation only.
 - Verify the archive and manifest SHA-256 and required Android paths before running any project build logic.
 - GitHub remains the runner/control plane; it is not the source-of-truth store.
 - Produce an unsigned staging APK only. Production signing keys and release credentials never enter the runner.

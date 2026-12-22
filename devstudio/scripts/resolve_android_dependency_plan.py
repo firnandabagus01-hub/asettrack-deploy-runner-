@@ -128,7 +128,7 @@ def gradle_build(plan,plugins):
       '    if (details.consumerValue == "androidJvm" && (details.producerValue == "jvm" || details.producerValue == null)) details.compatible()',
       '  }',
       '}',
-      'repositories { google(); maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2"); metadataSources { mavenPom(); artifact(); ignoreGradleMetadataRedirection() } }; maven { url = uri("https://plugins.gradle.org/m2") } }',
+      'repositories { google(); mavenCentral(); maven { url = uri("https://plugins.gradle.org/m2") } }',
       'def kotlinPlatformAttribute = org.gradle.api.attributes.Attribute.of("org.jetbrains.kotlin.platform.type", String)',
       'dependencies.attributesSchema.attribute(kotlinPlatformAttribute).compatibilityRules.add(AndroidJvmKotlinPlatformCompatibilityRule)',
       # Guava's Android-suffixed release omits the Kotlin platform attribute
@@ -229,6 +229,58 @@ def validate_plugin_dsl_offline(gradle_home, gradle_user_home, project, plugins)
             "verification_metadata": str(project / "gradle" / "verification-metadata.xml")}
 
 
+def validate_buildscript_classpath_offline(gradle_home, gradle_user_home, project, plugins):
+    """Resolve AGP/Kotlin buildscript classpath online and prove offline reuse.
+
+    Plugin marker checks alone do not prove legacy buildscript classpath
+    configurations have their transitive artifacts cached. This isolated,
+    source-independent project resolves exact AGP and Kotlin plugin
+    implementation coordinates using canonical Android build repositories.
+    It never evaluates source-controlled Gradle files.
+    """
+    versions = dict(plugins)
+    agp = versions.get("com.android.application")
+    kotlin = next((version for plugin_id, version in plugins
+                   if plugin_id.startswith("org.jetbrains.kotlin.")), None)
+    if not agp or not kotlin:
+        return {"ok": False, "stage": "classpath_coordinates",
+                "output": "Required Android Gradle Plugin or Kotlin plugin version missing."}
+    settings = "rootProject.name = 'devstudio-buildscript-classpath-preflight'\\n"
+    build = (
+        "buildscript {\\n"
+        "  repositories { google(); mavenCentral(); gradlePluginPortal() }\\n"
+        "  dependencies {\\n"
+        f"    classpath 'com.android.tools.build:gradle:{agp}'\\n"
+        f"    classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:{kotlin}'\\n"
+        "  }\\n"
+        "}\\n"
+        "tasks.register('verifyBuildscriptClasspath')\\n"
+    )
+    (project / "settings.gradle").write_text(settings, encoding="utf-8")
+    (project / "build.gradle").write_text(build, encoding="utf-8")
+    common = [str(gradle_home), "--no-daemon", "--no-configuration-cache",
+              "--max-workers=2", "--console=plain"]
+    env = {**os.environ, "GRADLE_USER_HOME": str(gradle_user_home)}
+    online = subprocess.run(
+        common + ["--write-verification-metadata", "sha256",
+                  "verifyBuildscriptClasspath"],
+        cwd=project, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, timeout=900, check=False, env=env)
+    if online.returncode:
+        return {"ok": False, "stage": "online_buildscript_classpath",
+                "output": online.stdout[-18000:]}
+    offline = subprocess.run(
+        common + ["--offline", "--dependency-verification=strict",
+                  "verifyBuildscriptClasspath"],
+        cwd=project, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, timeout=600, check=False, env=env)
+    if offline.returncode:
+        return {"ok": False, "stage": "offline_buildscript_classpath",
+                "output": offline.stdout[-18000:]}
+    return {"ok": True, "online": "passed", "offline": "passed",
+            "agp_version": agp, "kotlin_version": kotlin}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan",required=True)
@@ -301,6 +353,13 @@ def main():
             if not plugin_check.get("ok"):
                 print(json.dumps({"ok":False,"reason":"trusted_plugin_dsl_preflight_failed",
                                   "plugin_dsl_preflight":plugin_check,
+                                  "source_gradle_scripts_executed":False},sort_keys=True))
+                return 2
+            classpath_check=validate_buildscript_classpath_offline(
+                gradle_home,gradle_user_home,project,plugins)
+            if not classpath_check.get("ok"):
+                print(json.dumps({"ok":False,"reason":"trusted_buildscript_classpath_preflight_failed",
+                                  "buildscript_classpath_preflight":classpath_check,
                                   "source_gradle_scripts_executed":False},sort_keys=True))
                 return 2
             lock=project/"gradle.lockfile"

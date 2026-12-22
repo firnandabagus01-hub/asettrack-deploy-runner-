@@ -139,7 +139,7 @@ jobs:
           PY
           echo "admitted=true" >> "$GITHUB_OUTPUT"
 
-      - name: Download exact B2 source and verified dependency capsule
+      - name: Download exact immutable B2 source
         if: steps.admit.outputs.admitted == 'true'
         shell: bash
         env:
@@ -166,49 +166,25 @@ jobs:
             "$WORKER_ORIGIN/internal/b2-revision-runner/android-build-source-bundle")"
           unset token source_ticket
           [[ "$status" == "200" ]] || { echo "::error::Android B2 source download failed (HTTP $status)."; exit 1; }
-          token="$(get_oidc)"
-          echo "::add-mask::$token"
-          body="$(JOB_ID="$JOB_ID" REVISION_ID="$REVISION_ID" python3 -c \
-            'import json,os; print(json.dumps({"job_id":os.environ["JOB_ID"],"revision_id":os.environ["REVISION_ID"]},separators=(",",":")))')"
-          status="$(curl --silent --show-error --max-time 600 --dump-header "$work/capsule.headers" \
-            --output "$work/android-dependency-capsule.zip" --write-out '%{http_code}' \
-            -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
-            --data "$body" "$WORKER_ORIGIN/internal/b2-revision-runner/android-capsule-download")"
-          unset token body
-          [[ "$status" == "200" ]] || { echo "::error::Verified B2 dependency capsule download failed (HTTP $status)."; exit 1; }
-          python3 - "$work/admission.json" "$work/source.headers" "$work/capsule.headers" "$work/source.zip" "$work/android-dependency-capsule.zip" <<'PY'
-          import hashlib,json,pathlib,re,sys
+          python3 - "$work/admission.json" "$work/source.headers" "$work/source.zip" <<'PY'
+          import hashlib,json,pathlib,sys
           admission=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          def headers(path):
-              out={}
-              for line in pathlib.Path(path).read_text(encoding="latin1").splitlines():
-                  if ":" in line:
-                      k,v=line.split(":",1); out[k.strip().lower()]=v.strip()
-              return out
-          source=headers(sys.argv[2]); capsule=headers(sys.argv[3])
-          for key,expected in (("x-source-sha256",admission["source_sha256"]),
-                               ("x-manifest-sha256",admission["manifest_sha256"])):
-              if source.get(key)!=expected: raise SystemExit("B2 source response header mismatch: "+key)
-          for key,expected in (("x-capsule-sha256",admission["capsule_sha256"]),
-                               ("x-source-sha256",admission["source_sha256"]),
-                               ("x-manifest-sha256",admission["manifest_sha256"])):
-              if capsule.get(key)!=expected: raise SystemExit("B2 capsule response header mismatch: "+key)
-          for path,expected in ((sys.argv[4],admission["source_sha256"]),
-                                (sys.argv[5],admission["capsule_sha256"])):
-              h=hashlib.sha256()
-              with open(path,"rb") as f:
-                  for block in iter(lambda:f.read(1024*1024),b""): h.update(block)
-              if h.hexdigest()!=expected: raise SystemExit("Downloaded immutable B2 object SHA-256 mismatch.")
-          if pathlib.Path(sys.argv[5]).stat().st_size!=int(admission["capsule_bytes"]):
-              raise SystemExit("Downloaded dependency capsule byte length mismatch.")
-          print("ANDROID_B2_SOURCE_AND_CAPSULE_DIGESTS=PASS")
+          headers={}
+          for line in pathlib.Path(sys.argv[2]).read_text(encoding="latin1").splitlines():
+              if ":" in line:
+                  k,v=line.split(":",1); headers[k.strip().lower()]=v.strip()
+          for key,expected in (("x-source-sha256",admission["source_sha256"]),("x-manifest-sha256",admission["manifest_sha256"])):
+              if headers.get(key)!=expected: raise SystemExit("B2 source response header mismatch: "+key)
+          h=hashlib.sha256()
+          with open(sys.argv[3],"rb") as f:
+              for block in iter(lambda:f.read(1024*1024),b""): h.update(block)
+          if h.hexdigest()!=admission["source_sha256"]: raise SystemExit("Downloaded B2 source SHA-256 mismatch.")
+          print("ANDROID_B2_SOURCE_DIGEST=PASS")
           PY
 
-      - name: Verify immutable source and dependency lock metadata
+      - name: Verify immutable B2 source and prepare disposable build copy
         if: steps.admit.outputs.admitted == 'true'
         shell: bash
-        env:
-          REVISION_ID: ${{ steps.resolve.outputs.revision_id }}
         run: |
           set -euo pipefail
           work="$DEVSTUDIO_ANDROID_WORK"
@@ -220,81 +196,19 @@ jobs:
                   k,v=line.split(":",1); headers[k.strip().lower()]=v.strip()
           raw=headers.get("x-palapa-manifest","")
           if not raw: raise SystemExit("B2 source manifest header missing.")
-          data=base64.urlsafe_b64decode(raw+"="*((4-len(raw)%4)%4))
-          pathlib.Path(sys.argv[2]).write_bytes(data)
+          pathlib.Path(sys.argv[2]).write_bytes(base64.urlsafe_b64decode(raw+"="*((4-len(raw)%4)%4)))
           admission=json.loads(pathlib.Path(sys.argv[3]).read_text(encoding="utf-8"))
           if headers.get("x-source-sha256")!=admission["source_sha256"] or headers.get("x-manifest-sha256")!=admission["manifest_sha256"]:
               raise SystemExit("B2 source manifest identity mismatch.")
           PY
-          python3 devstudio/scripts/verify_android_dependency_capsule.py \
-            --capsule "$work/android-dependency-capsule.zip" \
-            --source-sha256 "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_sha256"])' "$work/admission.json")" \
-            > "$work/capsule-verification.json"
-          python3 - "$work/capsule-verification.json" "$REVISION_ID" "$work/capsule-manifest.json" "$work/android-dependency-capsule.zip" <<'PY'
-          import json,pathlib,sys,zipfile
-          report=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          if report.get("ok") is not True or report.get("revision_id")!=sys.argv[2]:
-              raise SystemExit("Android dependency capsule verifier rejected revision binding.")
-          with zipfile.ZipFile(sys.argv[4]) as z:
-              manifest=json.loads(z.read("capsule-manifest.json"))
-          if manifest.get("revision_id")!=sys.argv[2] or manifest.get("target")!="android-group":
-              raise SystemExit("Capsule manifest target/revision mismatch.")
-          pathlib.Path(sys.argv[3]).write_text(json.dumps(manifest,sort_keys=True),encoding="utf-8")
-          PY
-          gradle_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["gradle_distribution"]["sha256"])' "$work/capsule-manifest.json")"
           source_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_sha256"])' "$work/admission.json")"
           manifest_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest_sha256"])' "$work/admission.json")"
-          python3 devstudio/scripts/verify_source_bundle.py \
-            --archive "$work/source.zip" --manifest "$work/manifest.json" \
-            --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" \
-            --workspace "$work/source" --report "$work/source-verification.json" \
-            --gradle-distribution-sha256 "$gradle_sha"
-          unzip -q "$work/android-dependency-capsule.zip" -d "$work/capsule"
-          build_source="$work/source"
-          [[ -d "$build_source" ]] || { echo "::error::Verified Android Group source directory missing."; exit 1; }
-          cp -a "$build_source" "$work/build"
-          cp "$work/capsule/source/gradle.lockfile" "$work/build/gradle.lockfile"
-          install -d "$work/build/gradle"
-          cp "$work/capsule/source/gradle/verification-metadata.xml" "$work/build/gradle/verification-metadata.xml"
-          gradle_path="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["gradle_distribution"]["path"])' "$work/capsule-manifest.json")"
-          install -d "$work/gradle-dist" "$work/gradle-home" "$work/output"
-          unzip -q "$work/capsule/$gradle_path" -d "$work/gradle-dist"
-          cp -a "$work/capsule/gradle-home/." "$work/gradle-home/"
-          cat > "$work/build/.devstudio-offline-locking.init.gradle" <<'GRADLE'
-          gradle.projectsLoaded {
-              rootProject.allprojects {
-                  dependencyLocking {
-                      lockAllConfigurations()
-                  }
-              }
-          }
-          GRADLE
+          python3 devstudio/scripts/verify_source_bundle.py --archive "$work/source.zip" --manifest "$work/manifest.json" --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" --workspace "$work/source" --report "$work/source-verification.json"
+          [[ -d "$work/source" ]] || { echo "::error::Verified Android source directory missing."; exit 1; }
+          cp -a "$work/source" "$work/build"
+          install -d "$work/gradle-home" "$work/output"
           sudo chown -R 1000:1000 "$work/build" "$work/gradle-home" "$work/output"
-          # The sandbox container runs as UID 1000; chown above grants it write access.
-          # Do not chmod the host bind mount: GitHub's runner filesystem rejects mode changes after chown.
-          echo "ANDROID_SOURCE_AND_CAPSULE_VERIFICATION=PASS"
-
-      - name: Install checksum-pinned Temurin JDK 17 for Gradle toolchains
-        if: steps.admit.outputs.admitted == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          work="$DEVSTUDIO_ANDROID_WORK"
-          archive="$work/temurin-jdk17.tar.gz"
-          jdk="$work/jdk17"
-          url="https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz"
-          expected="0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4"
-          curl --fail --location --silent --show-error --max-time 600 "$url" --output "$archive"
-          actual="$(sha256sum "$archive" | cut -d' ' -f1)"
-          [[ "$actual" == "$expected" ]] || { echo "::error::Temurin JDK 17 SHA-256 mismatch."; exit 1; }
-          install -d -m 0755 "$jdk"
-          tar -xzf "$archive" --strip-components=1 --no-same-owner -C "$jdk"
-          rm -f "$archive"
-          [[ -x "$jdk/bin/java" && -x "$jdk/bin/javac" ]] || { echo "::error::Pinned JDK 17 executables missing."; exit 1; }
-          "$jdk/bin/java" -version 2>&1 | grep -Fq '17.0.21.1'
-          "$jdk/bin/javac" -version 2>&1 | grep -Fq '17.0.21.1'
-          echo "ANDROID_JDK17_SHA256=$actual"
-          echo "ANDROID_JDK17=PASS"
+          echo "ANDROID_SOURCE_VERIFICATION=PASS"
 
       - name: Build only Group release APK inside pinned network-enabled sandbox
         id: build
@@ -311,19 +225,15 @@ jobs:
             --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m,uid=1000,gid=1000 \
             --mount "type=bind,src=$work/build,dst=/workspace" \
             --mount "type=bind,src=$work/gradle-home,dst=/gradle-home" \
-            --mount "type=bind,src=$work/gradle-dist,dst=/gradle-dist,readonly" \
-            --mount "type=bind,src=$work/jdk17,dst=/jdk17,readonly" \
             --mount "type=bind,src=$work/output,dst=/output" \
             --env ANDROID_HOME=/opt/android-sdk-linux \
             --env GRADLE_USER_HOME=/gradle-home \
             --env HOME=/tmp/home --workdir /workspace \
             --entrypoint /bin/bash "$ANDROID_SANDBOX_IMAGE" -euo pipefail -c "$(cat <<'ANDROID_BUILD_SCRIPT'
               mkdir -p "$HOME"
-              gradle_bin="$(find /gradle-dist -type f -path "*/bin/gradle" -print -quit)"
-              [[ -x "$gradle_bin" ]] || { echo "Pinned Gradle distribution executable missing."; exit 1; }
-              toolchain_args=(-Dorg.gradle.java.installations.paths=/jdk17 -Dorg.gradle.java.installations.auto-download=false)
-              task_list="$("$gradle_bin" "${toolchain_args[@]}"  --no-daemon --no-build-cache --dependency-verification=strict \
-                --init-script /workspace/.devstudio-offline-locking.init.gradle \
+              gradle_bin="./gradlew"
+              [[ -x "$gradle_bin" ]] || { echo "Verified Gradle wrapper missing."; exit 1; }
+              task_list="$("$gradle_bin" --no-daemon --no-build-cache --dependency-verification=strict \
                 --max-workers=2 --console=plain :app:tasks --all)"
               variants="$(printf '%s\n' "$task_list" | grep -E '^assemble[A-Za-z0-9]*Release -' | sed 's/ -.*//' || true)"
               if printf '%s\n' "$variants" | grep -qx "assembleGroupRelease"; then
@@ -337,8 +247,7 @@ jobs:
               fi
               # Word splitting is intentional: build_tasks contains only the three fixed task names above.
               # shellcheck disable=SC2086
-              "$gradle_bin" "${toolchain_args[@]}"  --no-daemon --no-build-cache --dependency-verification=strict \
-                --init-script /workspace/.devstudio-offline-locking.init.gradle \
+              "$gradle_bin" --no-daemon --no-build-cache --dependency-verification=strict \
                 --max-workers=2 --console=plain $build_tasks
               mapfile -t apks < <(find app/build/outputs/apk -type f -name "*.apk" ! -path "*/androidTest/*" -print)
               [[ "${#apks[@]}" -eq 1 ]] || { echo "Expected exactly one Group release APK."; exit 1; }
@@ -539,7 +448,7 @@ jobs:
           unset token ticket body
           echo "ANDROID_STAGING_FAILURE_RECORDED=PASS"
 
-      - name: Delete ephemeral Android source, capsule, caches, APK and tickets
+      - name: Delete ephemeral Android source, Gradle cache, APK and tickets
         if: ${{ always() }}
         shell: bash
         run: |

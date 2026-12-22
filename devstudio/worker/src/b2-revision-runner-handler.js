@@ -302,12 +302,30 @@ export async function handleB2RevisionRunnerRequest({
   }
 
   // Android staging queue is isolated from Website admission and OIDC identity.
+  // A single audited retry is allowed after a runner reports failure, but only
+  // while the immutable source remains attested and no APK artifact was admitted.
   if (url.pathname === ANDROID_NEXT_JOB_PATH) {
     if (request.method!=="GET") return reject("method_not_allowed",405);
     const auth=await authenticate(request,env,verifyOidc,
       expectedOidc(env,"devstudio-b2-android-staging.yml"));
     if (auth.response) return auth.response;
     try {
+      const eligible = "p.slug='asettrack-android' AND p.status='active' AND j.target='android-group' "+
+        "AND e.name='staging' AND e.approval_required=1 "+
+        "AND s.validation_level='archive_safety_required_paths' "+
+        "AND s.archive_sha256=r.source_sha256 AND s.manifest_sha256=r.manifest_sha256 "+
+        "AND r.source_object_key=s.container_object_key AND r.manifest_object_key=s.manifest_object_key "+
+        "AND v.source_sha256=r.source_sha256 AND v.manifest_sha256=r.manifest_sha256 "+
+        "AND EXISTS (SELECT 1 FROM android_sandbox_image_attestations i "+
+        "WHERE i.project_id=p.project_id AND i.image_digest='sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea' "+
+        "AND i.status='verified' AND i.repository_id='1488826638' AND i.owner_id='352497178' "+
+        "AND i.workflow_ref='refs/heads/main' AND i.environment='staging' AND i.platform='linux/amd64' "+
+        "AND i.jdk_major=21 AND i.android_platform=36 AND i.build_tools_version='36.0.0') ";
+      const joins = "FROM jobs j INNER JOIN projects p ON p.project_id=j.project_id "+
+        "INNER JOIN environments e ON e.project_id=j.project_id AND e.environment_id=j.environment_id "+
+        "INNER JOIN revisions r ON r.project_id=j.project_id AND r.revision_id=j.revision_id "+
+        "INNER JOIN source_vault_registrations s ON s.project_id=r.project_id AND s.revision_id=r.revision_id "+
+        "INNER JOIN revision_verifications v ON v.project_id=r.project_id AND v.revision_id=r.revision_id ";
       const row=await env.DB.prepare(
         "SELECT j.job_id,j.revision_id,j.target FROM jobs j "+
         "INNER JOIN projects p ON p.project_id=j.project_id "+
@@ -328,8 +346,64 @@ export async function handleB2RevisionRunnerRequest({
         "AND r.source_object_key=s.container_object_key AND r.manifest_object_key=s.manifest_object_key "+
         "ORDER BY j.created_at ASC,j.job_id ASC LIMIT 1"
       ).bind().first();
-      if (!row) return new Response(null,{status:204,headers:{"cache-control":"no-store"}});
-      return json(200,{job_id:row.job_id,revision_id:row.revision_id,target:row.target});
+      if (row) return json(200,{job_id:row.job_id,revision_id:row.revision_id,target:row.target});
+
+      const failed=await env.DB.prepare(
+        "SELECT j.job_id,j.project_id,j.revision_id,j.target,j.runner_run_id AS previous_run_id "+
+        joins+
+        "WHERE "+eligible+
+        "AND j.status='failed' AND j.runner_run_id IS NOT NULL "+
+        "AND EXISTS (SELECT 1 FROM audit_events a WHERE a.resource_type='job' "+
+        "AND a.resource_id=j.job_id AND a.action='build.android_b2_revision_job.failed' "+
+        "AND json_extract(a.details_json,'$.run_id')=j.runner_run_id) "+
+        "AND (SELECT COUNT(*) FROM audit_events a2 WHERE a2.resource_type='job' "+
+        "AND a2.resource_id=j.job_id AND a2.action='build.android_b2_revision_job.failed') < 2 "+
+        "AND NOT EXISTS (SELECT 1 FROM android_b2_artifact_uploads u WHERE u.job_id=j.job_id) "+
+        "ORDER BY j.created_at ASC,j.job_id ASC LIMIT 1"
+      ).bind().first();
+      if (!failed) return new Response(null,{status:204,headers:{"cache-control":"no-store"}});
+
+      const claims=auth.claims;
+      const requeuedAt=new Date().toISOString();
+      const eventId="android-b2-build-requeued:"+failed.job_id+":"+claims.runId+":"+claims.runAttempt;
+      const requeue=await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE jobs SET status='queued',runner_run_id=NULL,finished_at=NULL "+
+          "WHERE job_id=? AND revision_id=? AND target='android-group' AND status='failed' "+
+          "AND runner_run_id=? AND EXISTS (SELECT 1 FROM audit_events a WHERE a.resource_type='job' "+
+          "AND a.resource_id=jobs.job_id AND a.action='build.android_b2_revision_job.failed' "+
+          "AND json_extract(a.details_json,'$.run_id')=jobs.runner_run_id) "+
+          "AND (SELECT COUNT(*) FROM audit_events a2 WHERE a2.resource_type='job' "+
+          "AND a2.resource_id=jobs.job_id AND a2.action='build.android_b2_revision_job.failed') < 2 "+
+          "AND NOT EXISTS (SELECT 1 FROM android_b2_artifact_uploads u WHERE u.job_id=jobs.job_id)"
+        ).bind(failed.job_id,failed.revision_id,failed.previous_run_id),
+        env.DB.prepare(
+          "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) "+
+          "SELECT ?,?,'build.android_b2_revision_job.requeued','job',?,?,? "+
+          "WHERE EXISTS (SELECT 1 FROM jobs WHERE job_id=? AND revision_id=? AND target='android-group' "+
+          "AND status='queued' AND runner_run_id IS NULL) "+
+          "AND NOT EXISTS (SELECT 1 FROM audit_events WHERE resource_type='job' AND resource_id=? "+
+          "AND action='build.android_b2_revision_job.requeued' "+
+          "AND json_extract(details_json,'$.previous_run_id')=?)"
+        ).bind(eventId,"github-actions:"+claims.repositoryId+":"+claims.runId+":"+claims.runAttempt,
+          failed.job_id,failed.project_id,JSON.stringify({revision_id:failed.revision_id,
+            target:"android-group",reason_code:"bounded_automatic_retry",
+            previous_run_id:failed.previous_run_id,run_id:claims.runId,
+            run_attempt:Number(claims.runAttempt),requeued_at:requeuedAt}),
+          failed.job_id,failed.revision_id,failed.job_id,failed.previous_run_id)
+      ]);
+      if (!Array.isArray(requeue) || requeue.length!==2 || requeue.some(x=>x?.success===false))
+        return reject("android_build_job_requeue_rejected",409);
+      const persisted=await env.DB.prepare(
+        "SELECT job_id FROM jobs WHERE job_id=? AND revision_id=? AND target='android-group' "+
+        "AND status='queued' AND runner_run_id IS NULL"
+      ).bind(failed.job_id,failed.revision_id).first();
+      const audited=await env.DB.prepare(
+        "SELECT event_id FROM audit_events WHERE event_id=? AND action='build.android_b2_revision_job.requeued'"
+      ).bind(eventId).first();
+      if (!persisted || !audited) return reject("android_build_job_requeue_persistence_failed",503);
+      return json(200,{job_id:failed.job_id,revision_id:failed.revision_id,target:failed.target,
+        requeued:true,previous_run_id:failed.previous_run_id});
     } catch { return unavailable(); }
   }
 

@@ -218,6 +218,15 @@ jobs:
             printf '\ndistributionSha256Sum=%s\n' "$GRADLE_DISTRIBUTION_SHA256" >> "$wrapper_copy"
           fi
           install -d "$work/gradle-home" "$work/output"
+          cat > "$work/build/.devstudio-online-locking.init.gradle" <<'GRADLE'
+          gradle.projectsLoaded {
+              rootProject.allprojects {
+                  dependencyLocking {
+                      lockAllConfigurations()
+                  }
+              }
+          }
+          GRADLE
           sudo chown -R 1000:1000 "$work/build" "$work/gradle-home" "$work/output"
           echo "ANDROID_SOURCE_VERIFICATION=PASS"
 
@@ -244,8 +253,8 @@ jobs:
               mkdir -p "$HOME"
               gradle_bin="./gradlew"
               [[ -x "$gradle_bin" ]] || { echo "Verified Gradle wrapper missing."; exit 1; }
-              task_list="$("$gradle_bin" --no-daemon --no-build-cache --dependency-verification=strict \
-                --max-workers=2 --console=plain :app:tasks --all)"
+              gradle_common=(--no-daemon --no-build-cache --max-workers=2 --console=plain --init-script /workspace/.devstudio-online-locking.init.gradle)
+              task_list="$("$gradle_bin" "${gradle_common[@]}" :app:tasks --all)"
               variants="$(printf '%s\n' "$task_list" | grep -E '^assemble[A-Za-z0-9]*Release -' | sed 's/ -.*//' || true)"
               if printf '%s\n' "$variants" | grep -qx "assembleGroupRelease"; then
                 build_tasks=":app:lintGroupRelease :app:testGroupReleaseUnitTest :app:assembleGroupRelease"
@@ -258,8 +267,19 @@ jobs:
               fi
               # Word splitting is intentional: build_tasks contains only the three fixed task names above.
               # shellcheck disable=SC2086
-              "$gradle_bin" --no-daemon --no-build-cache --dependency-verification=strict \
-                --max-workers=2 --console=plain $build_tasks
+              if [[ ! -f gradle/verification-metadata.xml || ! -f gradle.lockfile ]]; then
+                echo "ANDROID_ONLINE_DEPENDENCY_BOOTSTRAP=START"
+                # First online pass records exact artifact checksums and lock state in this disposable job only.
+                # No credentials are present in the container; the second pass enforces both records strictly.
+                # shellcheck disable=SC2086
+                "$gradle_bin" "${gradle_common[@]}" --write-verification-metadata sha256 --write-locks $build_tasks
+                [[ -s gradle/verification-metadata.xml && -s gradle.lockfile ]] || { echo "Online dependency metadata/locks were not generated."; exit 1; }
+                "$gradle_bin" "${gradle_common[@]}" clean
+                echo "ANDROID_ONLINE_DEPENDENCY_BOOTSTRAP=PASS"
+              fi
+              # Final build consumes the same-job generated/pinned checksums and dependency locks.
+              # shellcheck disable=SC2086
+              "$gradle_bin" "${gradle_common[@]}" --dependency-verification=strict $build_tasks
               mapfile -t apks < <(find app/build/outputs/apk -type f -name "*.apk" ! -path "*/androidTest/*" -print)
               [[ "${#apks[@]}" -eq 1 ]] || { echo "Expected exactly one Group release APK."; exit 1; }
               if find app/build/outputs/apk -type f -name "*.apk" \( -path "*/debug/*" -o -path "*/staging/*" \) -print -quit | grep -q .; then

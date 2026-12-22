@@ -1380,7 +1380,7 @@ test("Android result ticket is isolated to Android OIDC and exact verified stagi
   assert.match(payload.ticket,/^[A-Za-z0-9_-]{43}$/);
   assert.equal(expectedOidc.workflowRef,
     "firnandabagus01-hub/asettrack-deploy-runner-/.github/workflows/devstudio-b2-android-staging.yml@refs/heads/main");
-  assert.deepEqual(expectedOidc.eventNames,["workflow_dispatch","push"]);
+  assert.deepEqual(expectedOidc.eventNames,["workflow_dispatch","schedule","push"]);
   assert.match(insertedSql,/INSERT INTO b2_revision_build_tickets/);
   assert.equal(insertedArgs[6],"android-group");
   assert.equal(insertedArgs[9],claims.repositoryId);

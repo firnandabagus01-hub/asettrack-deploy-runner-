@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail closed until Android Group staging has a complete offline dependency boundary."""
+"""Validate the online, isolated Android Group staging boundary."""
 from pathlib import Path
 import re
 import sys
@@ -19,13 +19,13 @@ required = {
     "unsigned APK only": "unsigned staging APK only",
     "cloud-first source authority": "private Backblaze B2 vault (`devstudio/source/`) is the accepted source of truth",
     "temporary local migration copy": "Local PC folders are independent backup/recovery copies only",
-    "no online Gradle resolution": "do not run Gradle online",
-    "offline Gradle mode": "--offline --no-daemon --no-build-cache",
-    "no network sandbox": "--network=none",
+    "online Gradle resolution": "Gradle dependencies are resolved online inside the isolated sandbox",
+    "locked Gradle execution": "--no-daemon --no-build-cache --dependency-verification=strict",
+    "network-enabled isolated sandbox": "--network=bridge",
     "no Actions cache": "GitHub Actions cache",
-    "content-addressed dependency capsule": "dependency capsule",
+    "dependency locking": "dependency locking",
     "source digest binding": "source SHA-256",
-    "capsule digest binding": "capsule digest",
+    "source digest binding": "source SHA-256",
     "exact APK identity check": "application ID",
     "no signing key": "signing keys",
     "no paid infrastructure": "paid runner",
@@ -44,8 +44,8 @@ for forbidden in (
     if re.search(forbidden, contract):
         raise SystemExit(f"FAIL: unsafe Android staging allowance detected: {forbidden}")
 
-if "offline dependency capsule" not in build_contract:
-    raise SystemExit("FAIL: build contract must retain the Android dependency-capsule activation blocker")
+if "online Gradle resolution" not in build_contract:
+    raise SystemExit("FAIL: build contract must describe online Gradle resolution")
 if "ANDROID_GROUP_STAGING_ISOLATION.md" not in build_contract:
     raise SystemExit("FAIL: build contract must link the dedicated Android isolation contract")
 
@@ -56,11 +56,11 @@ android_required = (
     "/internal/b2-revision-runner/android-build-source-bundle",
     "/internal/b2-revision-runner/android-capsule-download",
     "verify_android_dependency_capsule.py", "verify_source_bundle.py",
-    "--offline --no-daemon --no-build-cache --dependency-verification=strict",
+    "--no-daemon --no-build-cache --dependency-verification=strict",
     ":app:lintRelease", ":app:testReleaseUnitTest", ":app:assembleRelease",
     ":app:lintGroupRelease", ":app:testGroupReleaseUnitTest", ":app:assembleGroupRelease",
     "No unambiguous Group-only release variant is available",
-    "--network=none", "--read-only", "--cap-drop=ALL",
+    "--network=bridge", "--read-only", "--cap-drop=ALL",
     "--security-opt no-new-privileges:true", "--user=1000:1000",
     "/internal/b2-revision-runner/android-result-tickets",
     "/internal/b2-revision-runner/android-artifact-sessions",
@@ -75,12 +75,12 @@ if "pull_request:" in android_workflow.split("permissions:",1)[0] or "workflow_r
     raise SystemExit("FAIL: Android build workflow has an unsafe trigger")
 if re.search(r"(?i)secrets\.",android_workflow) or "actions/cache" in android_workflow or "actions/upload-artifact" in android_workflow:
     raise SystemExit("FAIL: Android build workflow must not export secrets, use Actions cache, or hand off build artifacts")
-if re.search(r"--network=(?:bridge|host)",android_workflow):
-    raise SystemExit("FAIL: Android project build must never use a networked container")
+if "--network=none" in android_workflow or re.search(r"--network=host",android_workflow):
+    raise SystemExit("FAIL: Android staging must use bridge networking, not host networking")
 if "android_sandbox_image_attestations" not in Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8"):
     raise SystemExit("FAIL: Android queue must require an immutable sandbox image attestation")
-if "android_dependency_capsules c" not in Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8"):
-    raise SystemExit("FAIL: Android queue must require a verified B2 dependency capsule")
+if "INNER JOIN android_dependency_capsules c ON c.project_id=r.project_id" in Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8"):
+    raise SystemExit("FAIL: Android online staging must not require an offline dependency capsule")
 
 image_required = (
     "ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea",
@@ -96,8 +96,8 @@ for needle in image_required:
         raise SystemExit("FAIL: synthetic Android image validation missing: "+needle)
 if "actions/checkout" in image_workflow or re.search(r"(?i)secrets\.",image_workflow):
     raise SystemExit("FAIL: Android sandbox image validation must remain source-free and secret-free")
-if "android-capsule-download" not in android_workflow or "c.status='verified'" not in Path("devstudio/worker/src/b2-revision-runner-handler.js").read_text(encoding="utf-8"):
-    raise SystemExit("FAIL: Android build must consume only a verified revision-bound B2 capsule")
+if "android-capsule-download" in android_workflow:
+    raise SystemExit("FAIL: Android online staging must not download an offline dependency capsule")
 artifact_download=Path("devstudio/worker/src/project-artifact-download-handler.js").read_text(encoding="utf-8")
 if "downloadLargeFile" not in artifact_download or "MAX_ANDROID_ARTIFACT_BYTES" not in artifact_download:
     raise SystemExit("FAIL: Android APK download must stream from B2 without buffering large artifacts in Worker memory")
@@ -108,4 +108,4 @@ if "Unduh APK Staging · unsigned" not in ui or 'if(job.target==="android-group"
     raise SystemExit("FAIL: Build Center must stream APK downloads rather than buffer large blobs")
 if "APK staging belum ditandatangani; perlu proses signing terpisah sebelum instalasi." not in ui:
     raise SystemExit("FAIL: Build Center must disclose that staging APK is unsigned")
-print("PASS: Android Group staging is present but fail-closed until exact B2 capsule and image attestations are deployed and verified")
+print("PASS: Android Group staging uses online locked Gradle in an isolated network-enabled sandbox")

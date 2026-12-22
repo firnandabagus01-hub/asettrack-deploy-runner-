@@ -13,7 +13,7 @@ Status: online Android staging implementation under review in PR #566. This cont
 
 ## Online build boundary
 
-Gradle is allowed to resolve dependencies online inside the digest-pinned Android SDK container. This replaces the offline dependency-capsule requirement. The build uses `--no-daemon --no-build-cache --dependency-verification=strict`.
+**Online Gradle resolution** is enabled inside the digest-pinned Android SDK container. This replaces the offline dependency-capsule requirement. The build uses `--no-daemon --no-build-cache --dependency-verification=strict`.
 
 The runner must:
 1. Admit only an active, queued Android Group staging job whose exact B2 revision has a matching immutable source-verification attestation.

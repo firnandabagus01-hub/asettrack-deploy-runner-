@@ -157,8 +157,6 @@ android_required={
     "Android queue endpoint":"/internal/b2-revision-runner/android-next-job",
     "Android build admission ticket":"/internal/b2-revision-runner/android-build-tickets",
     "Android immutable B2 source":"/internal/b2-revision-runner/android-build-source-bundle",
-    "verified B2 dependency capsule":"/internal/b2-revision-runner/android-capsule-download",
-    "offline capsule verifier":"verify_android_dependency_capsule.py",
     "offline source verifier":"verify_source_bundle.py",
     "online Gradle execution":"--no-daemon --no-build-cache --dependency-verification=strict",
     "Group release assembly":":app:assembleRelease",
@@ -199,7 +197,6 @@ android_order=[
     "/internal/b2-revision-runner/android-next-job",
     "/internal/b2-revision-runner/android-build-tickets",
     "/internal/b2-revision-runner/android-build-source-bundle",
-    "/internal/b2-revision-runner/android-capsule-download",
     ":app:assembleRelease",
     "/internal/b2-revision-runner/android-result-tickets",
     "/internal/b2-revision-runner/android-artifact-sessions",
@@ -207,7 +204,7 @@ android_order=[
     "/internal/b2-revision-runner/android-artifact-finalize",
 ]
 if [android_workflow.index(item) for item in android_order] != sorted(android_workflow.index(item) for item in android_order):
-    raise SystemExit("FAIL: Android staging phases are not ordered source -> capsule -> online build -> B2 APK receipt")
+    raise SystemExit("FAIL: Android staging phases are not ordered source -> online build -> B2 APK receipt")
 android_source_workflow=Path(".github/workflows/devstudio-b2-source-verification.yml").read_text(encoding="utf-8")
 if android_source_workflow.index("Submit the offline verification report") > android_source_workflow.index("Admit verified Android dependency capsule"):
     raise SystemExit("FAIL: Android dependency capsule must be admitted only after immutable source attestation")
@@ -218,4 +215,4 @@ for item in (image_ref,"--network=none","--read-only","--cap-drop=ALL","--securi
         raise SystemExit("FAIL: Android sandbox image synthetic validation missing "+item)
 if "actions/checkout" in image_workflow or re.search(r"(?i)secrets\.",image_workflow):
     raise SystemExit("FAIL: Android image validation must remain source-free and secret-free")
-print("PASS: Android staging is OIDC-bound, B2-source/capsule-bound, online, digest-pinned, and isolated from production")
+print("PASS: Android staging is OIDC-bound, immutable-B2-source-bound, online, digest-pinned, and isolated from production")

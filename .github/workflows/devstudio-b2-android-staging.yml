@@ -213,6 +213,29 @@ jobs:
           python3 devstudio/scripts/verify_source_bundle.py --archive "$work/source.zip" --manifest "$work/manifest.json" --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" --workspace "$work/source" --report "$work/source-verification.json" --gradle-distribution-sha256 "$GRADLE_DISTRIBUTION_SHA256"
           [[ -d "$work/source" ]] || { echo "::error::Verified Android source directory missing."; exit 1; }
           cp -a "$work/source" "$work/build"
+          # Staging artifacts must be unsigned. Remove only the release build-type
+          # signing assignment from the disposable B2-derived build copy; never edit
+          # the immutable source archive or production signing configuration.
+          python3 - "$work/build/app/build.gradle.kts" <<'PY'
+          import pathlib,re,sys
+          path=pathlib.Path(sys.argv[1])
+          if not path.is_file():
+              raise SystemExit("Verified Android app Gradle file is missing.")
+          source=path.read_text(encoding="utf-8")
+          # Match only a direct release signing assignment, not signingConfigs declarations.
+          patterns=[
+              r'(?m)^[ \\t]*signingConfig[ \\t]*=[ \\t]*signingConfigs\\.getByName\\([ \\t]*["\\']release["\\'][ \\t]*\\)[ \\t]*(?:\\n|$)',
+              r'(?m)^[ \\t]*signingConfig[ \\t]*=[ \\t]*signingConfigs\\[[ \\t]*["\\']release["\\'][ \\t]*\\][ \\t]*(?:\\n|$)',
+          ]
+          matches=[list(re.finditer(p,source)) for p in patterns]
+          found=[m for group in matches for m in group]
+          if len(found)!=1:
+              raise SystemExit("Expected exactly one explicit release signing assignment for unsigned staging; found "+str(len(found))+". Refusing to alter signing implicitly.")
+          m=found[0]
+          source=source[:m.start()]+source[m.end():]
+          path.write_text(source,encoding="utf-8")
+          print("ANDROID_STAGING_UNSIGNED_SIGNING_OVERRIDE=PASS")
+          PY
           install -d "$work/gradle-home" "$work/output" "$work/gradle-download" "$work/gradle-unpack" "$work/android-sdk-overlay"
           curl --fail --silent --show-error --location --max-time 300 "$GRADLE_DISTRIBUTION_URL" -o "$work/gradle-download/gradle.zip"
           printf '%s  %s\n' "$GRADLE_DISTRIBUTION_SHA256" "$work/gradle-download/gradle.zip" | sha256sum --check --status

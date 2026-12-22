@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   android-staging:
-    name: Build verified Android Group revision offline and admit APK to B2
+    name: Build verified Android Group revision online and admit APK to B2
     runs-on: ubuntu-24.04
     environment: staging
     timeout-minutes: 90
@@ -204,7 +204,7 @@ jobs:
           print("ANDROID_B2_SOURCE_AND_CAPSULE_DIGESTS=PASS")
           PY
 
-      - name: Verify source and capsule, then prepare offline build inputs
+      - name: Verify immutable source and dependency lock metadata
         if: steps.admit.outputs.admitted == 'true'
         shell: bash
         env:
@@ -274,7 +274,7 @@ jobs:
           # Do not chmod the host bind mount: GitHub's runner filesystem rejects mode changes after chown.
           echo "ANDROID_SOURCE_AND_CAPSULE_VERIFICATION=PASS"
 
-      - name: Install checksum-pinned Temurin JDK 17 for offline Gradle toolchains
+      - name: Install checksum-pinned Temurin JDK 17 for Gradle toolchains
         if: steps.admit.outputs.admitted == 'true'
         shell: bash
         run: |
@@ -293,10 +293,10 @@ jobs:
           [[ -x "$jdk/bin/java" && -x "$jdk/bin/javac" ]] || { echo "::error::Pinned JDK 17 executables missing."; exit 1; }
           "$jdk/bin/java" -version 2>&1 | grep -Fq '17.0.21.1'
           "$jdk/bin/javac" -version 2>&1 | grep -Fq '17.0.21.1'
-          echo "ANDROID_OFFLINE_JDK17_SHA256=$actual"
-          echo "ANDROID_OFFLINE_JDK17=PASS"
+          echo "ANDROID_JDK17_SHA256=$actual"
+          echo "ANDROID_JDK17=PASS"
 
-      - name: Build only Group release APK inside pinned offline sandbox
+      - name: Build only Group release APK inside pinned network-enabled sandbox
         id: build
         if: steps.admit.outputs.admitted == 'true'
         shell: bash
@@ -305,7 +305,7 @@ jobs:
           work="$DEVSTUDIO_ANDROID_WORK"
           docker pull --platform linux/amd64 "$ANDROID_SANDBOX_IMAGE"
           docker run --rm --platform linux/amd64 \
-            --network=none --read-only --cap-drop=ALL \
+            --network=bridge --read-only --cap-drop=ALL \
             --security-opt no-new-privileges:true --user=1000:1000 \
             --memory=5g --cpus=4 --pids-limit=256 \
             --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m,uid=1000,gid=1000 \
@@ -322,7 +322,7 @@ jobs:
               gradle_bin="$(find /gradle-dist -type f -path "*/bin/gradle" -print -quit)"
               [[ -x "$gradle_bin" ]] || { echo "Pinned Gradle distribution executable missing."; exit 1; }
               toolchain_args=(-Dorg.gradle.java.installations.paths=/jdk17 -Dorg.gradle.java.installations.auto-download=false)
-              task_list="$("$gradle_bin" "${toolchain_args[@]}" --offline --no-daemon --no-build-cache --dependency-verification=strict \
+              task_list="$("$gradle_bin" "${toolchain_args[@]}"  --no-daemon --no-build-cache --dependency-verification=strict \
                 --init-script /workspace/.devstudio-offline-locking.init.gradle \
                 --max-workers=2 --console=plain :app:tasks --all)"
               variants="$(printf '%s\n' "$task_list" | grep -E '^assemble[A-Za-z0-9]*Release -' | sed 's/ -.*//' || true)"
@@ -337,7 +337,7 @@ jobs:
               fi
               # Word splitting is intentional: build_tasks contains only the three fixed task names above.
               # shellcheck disable=SC2086
-              "$gradle_bin" "${toolchain_args[@]}" --offline --no-daemon --no-build-cache --dependency-verification=strict \
+              "$gradle_bin" "${toolchain_args[@]}"  --no-daemon --no-build-cache --dependency-verification=strict \
                 --init-script /workspace/.devstudio-offline-locking.init.gradle \
                 --max-workers=2 --console=plain $build_tasks
               mapfile -t apks < <(find app/build/outputs/apk -type f -name "*.apk" ! -path "*/androidTest/*" -print)

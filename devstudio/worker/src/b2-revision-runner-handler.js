@@ -374,12 +374,13 @@ export async function handleB2RevisionRunnerRequest({
           "UPDATE jobs SET status='queued',runner_run_id=NULL,finished_at=NULL "+
           "WHERE job_id=? AND revision_id=? AND target='android-group' AND status='failed' "+
           "AND runner_run_id=? AND EXISTS (SELECT 1 FROM audit_events a WHERE a.resource_type='job' "+
-          "AND a.resource_id=jobs.job_id AND a.action='build.android_b2_revision_job.failed' "+
-          "AND json_extract(a.details_json,'$.run_id')=jobs.runner_run_id) "+
+          "AND a.resource_id=? AND a.action='build.android_b2_revision_job.failed' "+
+          "AND json_extract(a.details_json,'$.run_id')=?) "+
           "AND (SELECT COUNT(*) FROM audit_events a2 WHERE a2.resource_type='job' "+
-          "AND a2.resource_id=jobs.job_id AND a2.action='build.android_b2_revision_job.failed') < 2 "+
-          "AND NOT EXISTS (SELECT 1 FROM android_b2_artifact_uploads u WHERE u.job_id=jobs.job_id)"
-        ).bind(failed.job_id,failed.revision_id,failed.previous_run_id),
+          "AND a2.resource_id=? AND a2.action='build.android_b2_revision_job.failed') < 2 "+
+          "AND NOT EXISTS (SELECT 1 FROM android_b2_artifact_uploads u WHERE u.job_id=?)"
+        ).bind(failed.job_id,failed.revision_id,failed.previous_run_id,
+          failed.job_id,failed.previous_run_id,failed.job_id,failed.job_id),
         env.DB.prepare(
           "INSERT INTO audit_events(event_id,actor_id,action,resource_type,resource_id,project_id,details_json) "+
           "SELECT ?,?,'build.android_b2_revision_job.requeued','job',?,?,? "+

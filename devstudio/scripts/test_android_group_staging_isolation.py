@@ -20,7 +20,7 @@ required = {
     "cloud-first source authority": "private Backblaze B2 vault (`devstudio/source/`) is the accepted source of truth",
     "temporary local migration copy": "Local PC folders are independent backup/recovery copies only",
     "online Gradle resolution": "online Gradle resolution",
-    "locked Gradle execution": "--no-daemon --no-build-cache --dependency-verification=strict",
+    "locked Gradle execution": "--no-daemon", "--no-build-cache", "--dependency-verification=strict",
     "network-enabled isolated sandbox": "--network=bridge",
     "no Actions cache": "GitHub Actions cache",
     "dependency locking": "dependency locking",

@@ -6,6 +6,10 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "*/5 * * * *"
+  workflow_run:
+    workflows: ["DevStudio B2 source verification - android-group - latest-unverified"]
+    types: [completed]
+    branches: [main]
   push:
     branches: [main]
     paths:
@@ -21,6 +25,7 @@ concurrency:
 
 jobs:
   android-staging:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     name: Build verified Android Group revision offline and admit APK to B2
     runs-on: ubuntu-24.04
     environment: staging

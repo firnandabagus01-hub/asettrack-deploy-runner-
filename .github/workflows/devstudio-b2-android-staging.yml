@@ -29,6 +29,8 @@ jobs:
       WORKER_ORIGIN: https://palapa-devstudio.firnanda-bagus01.workers.dev
       OIDC_AUDIENCE: palapa-devstudio-staging
       ANDROID_SANDBOX_IMAGE: ghcr.io/cirruslabs/android-sdk:36@sha256:d9c965f2373f9c8cc023b207cdcc7d21508f98e6a45ab66462fe41aa9f866dea
+      GRADLE_DISTRIBUTION_URL: https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+      GRADLE_DISTRIBUTION_SHA256: b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06
     steps:
       - name: Checkout trusted DevStudio verifiers
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -201,10 +203,20 @@ jobs:
           PY
           source_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_sha256"])' "$work/admission.json")"
           manifest_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest_sha256"])' "$work/admission.json")"
-          python3 devstudio/scripts/verify_source_bundle.py --archive "$work/source.zip" --manifest "$work/manifest.json" --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" --workspace "$work/source" --report "$work/source-verification.json"
+          wrapper="$work/source/gradle/wrapper/gradle-wrapper.properties"
+          [[ -f "$wrapper" ]] || { echo "::error::Verified Gradle wrapper properties missing."; exit 1; }
+          actual_url="$(sed -n 's/^distributionUrl=//p' "$wrapper" | tr -d '\r' | tail -n1)"
+          [[ "$actual_url" == "$GRADLE_DISTRIBUTION_URL" ]] || { echo "::error::Gradle wrapper URL differs from the pinned distribution."; exit 1; }
+          python3 devstudio/scripts/verify_source_bundle.py --archive "$work/source.zip" --manifest "$work/manifest.json" --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" --workspace "$work/source" --report "$work/source-verification.json" --gradle-distribution-sha256 "$GRADLE_DISTRIBUTION_SHA256"
           [[ -d "$work/source" ]] || { echo "::error::Verified Android source directory missing."; exit 1; }
           cp -a "$work/source" "$work/build"
           chmod 0755 "$work/build/gradlew"
+          wrapper_copy="$work/build/gradle/wrapper/gradle-wrapper.properties"
+          if grep -q '^distributionSha256Sum=' "$wrapper_copy"; then
+            grep -Fxq "distributionSha256Sum=$GRADLE_DISTRIBUTION_SHA256" "$wrapper_copy" || { echo "::error::Gradle wrapper checksum conflicts with pinned checksum."; exit 1; }
+          else
+            printf '\ndistributionSha256Sum=%s\n' "$GRADLE_DISTRIBUTION_SHA256" >> "$wrapper_copy"
+          fi
           install -d "$work/gradle-home" "$work/output"
           sudo chown -R 1000:1000 "$work/build" "$work/gradle-home" "$work/output"
           echo "ANDROID_SOURCE_VERIFICATION=PASS"

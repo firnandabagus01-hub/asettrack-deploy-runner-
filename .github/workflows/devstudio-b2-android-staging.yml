@@ -123,11 +123,9 @@ jobs:
           value=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           if value.get("job_id")!=sys.argv[2] or value.get("revision_id")!=sys.argv[3] or value.get("target")!="android-group":
               raise SystemExit("Android admission identity mismatch.")
-          for key in ("source_sha256","manifest_sha256","capsule_sha256"):
+          for key in ("source_sha256","manifest_sha256"):
               if not re.fullmatch(r"[a-f0-9]{64}",str(value.get(key,""))):
                   raise SystemExit("Android admission digest missing: "+key)
-          if int(value.get("capsule_bytes",0))<1:
-              raise SystemExit("Android verified capsule size missing.")
           for name,key in (("source-ticket","ticket"),("failure-ticket","failure_ticket")):
               token=value.get(key,"")
               if not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):

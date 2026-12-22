@@ -358,8 +358,12 @@ def main():
             classpath_check=validate_buildscript_classpath_offline(
                 gradle_home,gradle_user_home,project,plugins)
             if not classpath_check.get("ok"):
+                diagnostic=classpath_check.get("output","")
                 print(json.dumps({"ok":False,"reason":"trusted_buildscript_classpath_preflight_failed",
                                   "buildscript_classpath_preflight":classpath_check,
+                                  "gradle_output_head":diagnostic[:24000],
+                                  "gradle_output_tail":diagnostic[-24000:],
+                                  "gradle_diagnostics":diagnostic[-24000:],
                                   "source_gradle_scripts_executed":False},sort_keys=True))
                 return 2
             lock=project/"gradle.lockfile"

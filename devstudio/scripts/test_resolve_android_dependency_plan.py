@@ -42,7 +42,7 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('platform("androidx.compose:compose-bom:2024.09.00")',build)
         self.assertIn('"androidx.compose.ui:ui:1.7.8"',build)
         self.assertIn('"com.android.application:com.android.application.gradle.plugin:9.1.1"',build)
-        self.assertIn('mavenCentral()',build)
+        self.assertIn('https://maven-central.storage-download.googleapis.com/maven2',build)
         self.assertIn('resolveTrustedPlan',build)
         self.assertIn('AndroidJvmKotlinPlatformCompatibilityRule',build)
         self.assertIn('details.consumerValue == "androidJvm" && (details.producerValue == "jvm" || details.producerValue == null)',build)
@@ -50,19 +50,19 @@ class TrustedAndroidResolverTests(unittest.TestCase):
         self.assertIn('details.allVariants { variant ->',build)
         self.assertIn('variant.attributes { attribute(kotlinPlatformAttribute, "androidJvm") }',build)
         self.assertIn("google()",build)
-        self.assertIn('mavenCentral()',build)
         self.assertIn('"--info"',SCRIPT.read_text(encoding="utf-8"))
         self.assertIn('result.stdout[-24000:]',SCRIPT.read_text(encoding="utf-8"))
-        self.assertEqual(build.count("mavenCentral()"),1)
+        self.assertEqual(build.count("https://maven-central.storage-download.googleapis.com/maven2"),1)
         self.assertIn('dependencies { components { withModule("com.google.guava:guava")',build)
         self.assertNotIn('components { all { details ->',build)
         self.assertNotIn("apply from:",build)
 
 
-    def test_uses_canonical_maven_central_repository_for_cache_identity(self):
+    def test_preserves_guava_metadata_source_and_classpath_repository_identity(self):
         build=gradle_build(self.plan(),validate_plan(self.plan()))
-        self.assertIn("google(); mavenCentral();",build)
-        self.assertNotIn("maven-central.storage-download.googleapis.com",build)
+        self.assertIn("google(); maven { url = uri(\"https://maven-central.storage-download.googleapis.com/maven2\")",build)
+        source=SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("repositories { google(); mavenCentral(); gradlePluginPortal() }",source)
 
     def test_buildscript_classpath_preflight_is_required_and_offline(self):
         source=SCRIPT.read_text(encoding="utf-8")

@@ -134,7 +134,7 @@ if "ANDROID_DEPENDENCY_CAPSULE_B2_READBACK=PASS" not in android_source_workflow:
     raise SystemExit("FAIL: Android capsule workflow must require independent B2 read-back before acceptance")
 if "INNER JOIN android_dependency_capsules c ON c.project_id=r.project_id" in worker:
     raise SystemExit("FAIL: online Android staging must not require an offline dependency capsule")
-if "android-capsule-download" in android_workflow:
+if "android-capsule-download" in Path(".github/workflows/devstudio-b2-android-staging.yml").read_text(encoding="utf-8"):
     raise SystemExit("FAIL: online Android staging must not download an offline dependency capsule")
 
 print("PASS: B2 Website staging supports manual dispatch, five-minute polling, and exact main-workflow push polling")

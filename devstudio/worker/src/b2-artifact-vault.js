@@ -7,7 +7,10 @@ const MAX_BYTES = 50 * 1024 * 1024;
 const SHA256 = /^[a-f0-9]{64}$/;
 
 async function readBytes(response, maximum) {
-  if (!response?.ok) throw new Error("b2_artifact_provider_failed");
+  if (!response?.ok) {
+    const status = Number.isInteger(response?.status) ? response.status : 0;
+    throw new Error("b2_artifact_provider_http_" + status);
+  }
   const contentLength = response.headers?.get?.("content-length");
   if (contentLength !== null && contentLength !== undefined) {
     if (!/^\d+$/.test(contentLength) || Number(contentLength) > maximum)

@@ -1883,15 +1883,20 @@ export async function handleB2RevisionRunnerRequest({
         expectedBucketName:env.B2_ARTIFACT_EXPECTED_BUCKET_NAME
       });
       const receipts=parts.map(p=>({partNumber:p.part_number,contentLength:p.content_length,contentSha1:p.sha1}));
+      // Finish the B2 multipart object before attempting range read-back.
+      // If finish reports an error, allow an already-finished object to prove
+      // completion through read-back; otherwise preserve the finish diagnostic.
+      let finishError=null;
+      try {
+        await vault.finishLargeFile({fileId:upload.b2_file_id,parts:receipts,
+          expectedBytes:upload.expected_bytes,expectedPartCount:upload.part_count});
+      } catch(error) { finishError=error; }
       let readback;
       try {
         readback=await vault.readbackLargeFileParts({fileId:upload.b2_file_id,parts:receipts,
           expectedBytes:upload.expected_bytes,expectedSha256:upload.expected_sha256});
-      } catch {
-        await vault.finishLargeFile({fileId:upload.b2_file_id,parts:receipts,
-          expectedBytes:upload.expected_bytes,expectedPartCount:upload.part_count});
-        readback=await vault.readbackLargeFileParts({fileId:upload.b2_file_id,parts:receipts,
-          expectedBytes:upload.expected_bytes,expectedSha256:upload.expected_sha256});
+      } catch(error) {
+        throw finishError || error;
       }
       if (!readback?.readbackVerified || readback.verifiedBytes!==upload.expected_bytes ||
           readback.sha256!==upload.expected_sha256)

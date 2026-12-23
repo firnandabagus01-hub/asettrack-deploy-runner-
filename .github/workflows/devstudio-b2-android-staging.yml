@@ -287,6 +287,7 @@ jobs:
             --mount "type=bind,src=$work/output,dst=/output" \
             --env ANDROID_HOME=/opt/android-sdk-linux \
             --env GRADLE_USER_HOME=/gradle-home \
+            --env CI_VERSION_CODE="$((100000 + GITHUB_RUN_NUMBER))" \
             --env JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=/tmp/sqlite-native \
             --env HOME=/tmp/home --env ANDROID_USER_HOME=/tmp/home/.android --workdir /workspace \
             --entrypoint /bin/bash "$ANDROID_SANDBOX_IMAGE" -euo pipefail -c "$(cat <<'ANDROID_BUILD_SCRIPT'
@@ -312,7 +313,8 @@ jobs:
               export ANDROID_SDK_ROOT="$sdk_overlay"
               gradle_bin="/opt/gradle/bin/gradle"
               [[ -x "$gradle_bin" ]] || { echo "Pinned external Gradle distribution missing."; exit 1; }
-              gradle_common=(--no-daemon --no-build-cache --max-workers=2 --console=plain --init-script /workspace/.devstudio-online-locking.init.gradle)
+              [[ "${CI_VERSION_CODE:-}" =~ ^[0-9]+$ ]] && (( CI_VERSION_CODE > 39 )) || { echo "Invalid monotonic CI versionCode."; exit 1; }
+              gradle_common=(--no-daemon --no-build-cache --max-workers=2 --console=plain --init-script /workspace/.devstudio-online-locking.init.gradle "-PciVersionCode=$CI_VERSION_CODE")
               task_list="$("$gradle_bin" "${gradle_common[@]}" :app:tasks --all)"
               variants="$(printf '%s\n' "$task_list" | grep -E '^assemble[A-Za-z0-9]*Release -' | sed 's/ -.*//' || true)"
               if printf '%s\n' "$variants" | grep -qx "assembleGroupRelease"; then

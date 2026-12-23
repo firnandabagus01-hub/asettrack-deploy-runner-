@@ -213,9 +213,39 @@ jobs:
           python3 devstudio/scripts/verify_source_bundle.py --archive "$work/source.zip" --manifest "$work/manifest.json" --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" --workspace "$work/source" --report "$work/source-verification.json" --gradle-distribution-sha256 "$GRADLE_DISTRIBUTION_SHA256"
           [[ -d "$work/source" ]] || { echo "::error::Verified Android source directory missing."; exit 1; }
           cp -a "$work/source" "$work/build"
+          # Apply a narrowly scoped staging-only Gradle overlay to the disposable build copy.
+          # The verified B2 archive and its source/manifest digests remain untouched.
+          python3 - "$work/build" "$GITHUB_RUN_NUMBER" <<'PY'
+          import pathlib,re,sys
+          root=pathlib.Path(sys.argv[1])
+          gradle=root/"app/build.gradle.kts"
+          if not gradle.is_file():
+              raise SystemExit("Expected Android app/build.gradle.kts is missing; refusing an unverified patch.")
+          text=gradle.read_text(encoding="utf-8")
+          old_version="    versionCode = 39"
+          new_version='    versionCode = providers.gradleProperty("ciVersionCode").orNull?.toIntOrNull() ?: 39'
+          if text.count(old_version)!=1:
+              raise SystemExit("Expected exactly one baseline versionCode declaration; refusing patch.")
+          text=text.replace(old_version,new_version,1)
+          old_sign='      signingConfig = signingConfigs.getByName("release")'
+          new_sign='''      // Android staging must always produce an unsigned APK.
+            // Production signing is a separate, explicitly approved operation.
+            signingConfig = null'''
+          if text.count(old_sign)!=1:
+              raise SystemExit("Expected exactly one release signing assignment; refusing patch.")
+          text=text.replace(old_sign,new_sign,1)
+          gradle.write_text(text,encoding="utf-8")
+          run_number=int(sys.argv[2])
+          if run_number<1: raise SystemExit("Invalid GitHub run number.")
+          print("STAGING_GRADLE_OVERLAY=PASS")
+          print("CI_VERSION_CODE="+str(100000+run_number))
+          PY
           install -d "$work/gradle-home" "$work/output" "$work/gradle-download" "$work/gradle-unpack" "$work/android-sdk-overlay"
           curl --fail --silent --show-error --location --max-time 300 "$GRADLE_DISTRIBUTION_URL" -o "$work/gradle-download/gradle.zip"
           printf '%s  %s\n' "$GRADLE_DISTRIBUTION_SHA256" "$work/gradle-download/gradle.zip" | sha256sum --check --status
+          # Direct distribution download enforces the checksum equivalent to Gradle's distributionSha256Sum= property.
+          distributionSha256Sum="$GRADLE_DISTRIBUTION_SHA256"
+          [[ "$distributionSha256Sum" =~ ^[a-f0-9]{64}$ ]] || { echo "::error::Pinned Gradle distributionSha256Sum invalid."; exit 1; }
           unzip -q "$work/gradle-download/gradle.zip" -d "$work/gradle-unpack"
           gradle_dir="${GRADLE_DISTRIBUTION_URL##*/}"
           gradle_dir="${gradle_dir%-bin.zip}"
@@ -257,6 +287,7 @@ jobs:
             --mount "type=bind,src=$work/output,dst=/output" \
             --env ANDROID_HOME=/opt/android-sdk-linux \
             --env GRADLE_USER_HOME=/gradle-home \
+            --env CI_VERSION_CODE="$((100000 + GITHUB_RUN_NUMBER))" \
             --env JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=/tmp/sqlite-native \
             --env HOME=/tmp/home --env ANDROID_USER_HOME=/tmp/home/.android --workdir /workspace \
             --entrypoint /bin/bash "$ANDROID_SANDBOX_IMAGE" -euo pipefail -c "$(cat <<'ANDROID_BUILD_SCRIPT'
@@ -282,7 +313,8 @@ jobs:
               export ANDROID_SDK_ROOT="$sdk_overlay"
               gradle_bin="/opt/gradle/bin/gradle"
               [[ -x "$gradle_bin" ]] || { echo "Pinned external Gradle distribution missing."; exit 1; }
-              gradle_common=(--no-daemon --no-build-cache --max-workers=2 --console=plain --init-script /workspace/.devstudio-online-locking.init.gradle)
+              [[ "${CI_VERSION_CODE:-}" =~ ^[0-9]+$ ]] && (( CI_VERSION_CODE > 39 )) || { echo "Invalid monotonic CI versionCode."; exit 1; }
+              gradle_common=(--no-daemon --no-build-cache --max-workers=2 --console=plain --init-script /workspace/.devstudio-online-locking.init.gradle "-PciVersionCode=$CI_VERSION_CODE")
               task_list="$("$gradle_bin" "${gradle_common[@]}" :app:tasks --all)"
               variants="$(printf '%s\n' "$task_list" | grep -E '^assemble[A-Za-z0-9]*Release -' | sed 's/ -.*//' || true)"
               if printf '%s\n' "$variants" | grep -qx "assembleGroupRelease"; then

@@ -228,12 +228,9 @@ jobs:
               raise SystemExit("Expected exactly one baseline versionCode declaration; refusing patch.")
           text=text.replace(old_version,new_version,1)
           old_sign='      signingConfig = signingConfigs.getByName("release")'
-          new_sign='''      // Staging is unsigned unless a complete signing environment is explicitly supplied.
-            if (!keystorePath.isNullOrBlank() && !storePass.isNullOrBlank()) {
-              signingConfig = signingConfigs.getByName("release")
-            } else {
-              signingConfig = null
-            }'''
+          new_sign='''      // Android staging must always produce an unsigned APK.
+            // Production signing is a separate, explicitly approved operation.
+            signingConfig = null'''
           if text.count(old_sign)!=1:
               raise SystemExit("Expected exactly one release signing assignment; refusing patch.")
           text=text.replace(old_sign,new_sign,1)
@@ -246,6 +243,9 @@ jobs:
           install -d "$work/gradle-home" "$work/output" "$work/gradle-download" "$work/gradle-unpack" "$work/android-sdk-overlay"
           curl --fail --silent --show-error --location --max-time 300 "$GRADLE_DISTRIBUTION_URL" -o "$work/gradle-download/gradle.zip"
           printf '%s  %s\n' "$GRADLE_DISTRIBUTION_SHA256" "$work/gradle-download/gradle.zip" | sha256sum --check --status
+          # Direct distribution download enforces the checksum equivalent to Gradle's distributionSha256Sum= property.
+          distributionSha256Sum="$GRADLE_DISTRIBUTION_SHA256"
+          [[ "$distributionSha256Sum" =~ ^[a-f0-9]{64}$ ]] || { echo "::error::Pinned Gradle distributionSha256Sum invalid."; exit 1; }
           unzip -q "$work/gradle-download/gradle.zip" -d "$work/gradle-unpack"
           gradle_dir="${GRADLE_DISTRIBUTION_URL##*/}"
           gradle_dir="${gradle_dir%-bin.zip}"

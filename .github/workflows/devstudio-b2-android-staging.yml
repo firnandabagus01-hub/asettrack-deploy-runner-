@@ -344,13 +344,29 @@ jobs:
               fi
               # Word splitting is intentional: build_tasks contains only the three fixed task names above.
               # shellcheck disable=SC2086
-              if [[ ! -f gradle/verification-metadata.xml || ! -f gradle.lockfile ]]; then
+              # Gradle writes dependency lockfiles per project (for example app/gradle.lockfile),
+              # not necessarily as a single root-level gradle.lockfile in a multi-project build.
+              # Discover the generated lockfiles while still requiring verification metadata at its
+              # documented root-project location; strict verification below consumes these records.
+              has_dependency_records() {
+                [[ -s gradle/verification-metadata.xml ]] || return 1
+                find . -type f -name gradle.lockfile -not -path './.gradle/*' -print -quit | grep -q .
+              }
+              if ! has_dependency_records; then
                 echo "ANDROID_ONLINE_DEPENDENCY_BOOTSTRAP=START"
-                # First online pass records exact artifact checksums and lock state in this disposable job only.
+                # First online pass records exact artifact checksums and per-project lock state in this disposable job only.
                 # No credentials are present in the container; the second pass enforces both records strictly.
                 # shellcheck disable=SC2086
                 "$gradle_bin" "${gradle_common[@]}" --write-verification-metadata sha256 --write-locks $build_tasks
-                [[ -s gradle/verification-metadata.xml && -s gradle.lockfile ]] || { echo "Online dependency metadata/locks were not generated."; exit 1; }
+                if [[ ! -s gradle/verification-metadata.xml ]]; then
+                  echo "Dependency verification metadata was not generated at gradle/verification-metadata.xml."
+                  exit 1
+                fi
+                if ! find . -type f -name gradle.lockfile -not -path './.gradle/*' -print -quit | grep -q .; then
+                  echo "No Gradle dependency lockfile was generated in any project."
+                  exit 1
+                fi
+                find . -type f -name gradle.lockfile -not -path './.gradle/*' -print
                 "$gradle_bin" "${gradle_common[@]}" clean
                 echo "ANDROID_ONLINE_DEPENDENCY_BOOTSTRAP=PASS"
               fi

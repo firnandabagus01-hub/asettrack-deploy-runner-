@@ -265,6 +265,7 @@ jobs:
           echo "::add-mask::$ANDROID_KEY_PASSWORD"
           echo "ANDROID_PRODUCTION_KEYSTORE_VERIFIED=PASS"
           unset ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD
+          sudo chown 1000:1000 "$work/production-signing.jks"
           chmod 0400 "$work/production-signing.jks"
 
       - name: Build only Group release APK inside pinned network-enabled sandbox
@@ -295,7 +296,7 @@ jobs:
             --env ANDROID_HOME=/opt/android-sdk-linux \
             --env GRADLE_USER_HOME=/gradle-home \
             --env KEYSTORE_PATH=/run/signing/production.jks \
-            --env KEYSTORE_STORE_PASSWORD \
+            --env KEYSTORE_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD" \
             --env ANDROID_KEY_PASSWORD \
             --env ANDROID_KEY_ALIAS \
             --env JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=/tmp/sqlite-native \

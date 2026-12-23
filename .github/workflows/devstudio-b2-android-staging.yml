@@ -213,6 +213,36 @@ jobs:
           python3 devstudio/scripts/verify_source_bundle.py --archive "$work/source.zip" --manifest "$work/manifest.json" --source-sha256 "$source_sha" --manifest-sha256 "$manifest_sha" --workspace "$work/source" --report "$work/source-verification.json" --gradle-distribution-sha256 "$GRADLE_DISTRIBUTION_SHA256"
           [[ -d "$work/source" ]] || { echo "::error::Verified Android source directory missing."; exit 1; }
           cp -a "$work/source" "$work/build"
+          # Apply a narrowly scoped staging-only Gradle overlay to the disposable build copy.
+          # The verified B2 archive and its source/manifest digests remain untouched.
+          python3 - "$work/build" "$GITHUB_RUN_NUMBER" <<'PY'
+          import pathlib,re,sys
+          root=pathlib.Path(sys.argv[1])
+          gradle=root/"app/build.gradle.kts"
+          if not gradle.is_file():
+              raise SystemExit("Expected Android app/build.gradle.kts is missing; refusing an unverified patch.")
+          text=gradle.read_text(encoding="utf-8")
+          old_version="    versionCode = 39"
+          new_version='    versionCode = providers.gradleProperty("ciVersionCode").orNull?.toIntOrNull() ?: 39'
+          if text.count(old_version)!=1:
+              raise SystemExit("Expected exactly one baseline versionCode declaration; refusing patch.")
+          text=text.replace(old_version,new_version,1)
+          old_sign='      signingConfig = signingConfigs.getByName("release")'
+          new_sign='''      // Staging is unsigned unless a complete signing environment is explicitly supplied.
+            if (!keystorePath.isNullOrBlank() && !storePass.isNullOrBlank()) {
+              signingConfig = signingConfigs.getByName("release")
+            } else {
+              signingConfig = null
+            }'''
+          if text.count(old_sign)!=1:
+              raise SystemExit("Expected exactly one release signing assignment; refusing patch.")
+          text=text.replace(old_sign,new_sign,1)
+          gradle.write_text(text,encoding="utf-8")
+          run_number=int(sys.argv[2])
+          if run_number<1: raise SystemExit("Invalid GitHub run number.")
+          print("STAGING_GRADLE_OVERLAY=PASS")
+          print("CI_VERSION_CODE="+str(100000+run_number))
+          PY
           install -d "$work/gradle-home" "$work/output" "$work/gradle-download" "$work/gradle-unpack" "$work/android-sdk-overlay"
           curl --fail --silent --show-error --location --max-time 300 "$GRADLE_DISTRIBUTION_URL" -o "$work/gradle-download/gradle.zip"
           printf '%s  %s\n' "$GRADLE_DISTRIBUTION_SHA256" "$work/gradle-download/gradle.zip" | sha256sum --check --status

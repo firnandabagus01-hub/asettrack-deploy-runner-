@@ -235,10 +235,46 @@ jobs:
           sudo chown -R 1000:1000 "$work/build" "$work/gradle-home" "$work/output" "$work/android-sdk-overlay"
           echo "ANDROID_SOURCE_VERIFICATION=PASS"
 
+      - name: Prepare and verify production Android signing key
+        if: steps.admit.outputs.admitted == 'true'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          work="$DEVSTUDIO_ANDROID_WORK"
+          : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+          [[ "$ANDROID_KEY_ALIAS" == "palapa-upload" ]] || { echo "::error::Unexpected production signing alias."; exit 1; }
+          [[ "$ANDROID_KEY_PASSWORD" == "$ANDROID_KEYSTORE_PASSWORD" ]] || { echo "::error::Keystore/key password mismatch; refusing signing."; exit 1; }
+          python3 - "$work/production-signing.jks" <<'PY'
+          import base64,os,pathlib,sys
+          raw=base64.b64decode(os.environ["ANDROID_KEYSTORE_BASE64"],validate=True)
+          if len(raw)<1024: raise SystemExit("Production keystore payload is unexpectedly small.")
+          p=pathlib.Path(sys.argv[1]); p.write_bytes(raw); p.chmod(0o600)
+          PY
+          fingerprint="$(keytool -list -v -keystore "$work/production-signing.jks" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | awk -F": " '/SHA256:/{print $2; exit}' | tr -d ':')"
+          expected="E49EF8E960660E47FA457F9541E4270209906C290D38FDE9E7017AE99CFC2C6A"
+          [[ "$fingerprint" == "$expected" ]] || { echo "::error::Production signing certificate fingerprint mismatch."; exit 1; }
+          echo "::add-mask::$ANDROID_KEYSTORE_PASSWORD"
+          echo "::add-mask::$ANDROID_KEY_PASSWORD"
+          echo "ANDROID_PRODUCTION_KEYSTORE_VERIFIED=PASS"
+          unset ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD
+          chmod 0400 "$work/production-signing.jks"
+
       - name: Build only Group release APK inside pinned network-enabled sandbox
         id: build
         if: steps.admit.outputs.admitted == 'true'
         shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
           work="$DEVSTUDIO_ANDROID_WORK"
@@ -255,8 +291,13 @@ jobs:
             --mount "type=bind,src=$work/gradle-dist,dst=/opt/gradle,readonly" \
             --mount "type=bind,src=$work/gradle-home,dst=/gradle-home" \
             --mount "type=bind,src=$work/output,dst=/output" \
+            --mount "type=bind,src=$work/production-signing.jks,dst=/run/signing/production.jks,readonly" \
             --env ANDROID_HOME=/opt/android-sdk-linux \
             --env GRADLE_USER_HOME=/gradle-home \
+            --env KEYSTORE_PATH=/run/signing/production.jks \
+            --env KEYSTORE_STORE_PASSWORD \
+            --env ANDROID_KEY_PASSWORD \
+            --env ANDROID_KEY_ALIAS \
             --env JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=/tmp/sqlite-native \
             --env HOME=/tmp/home --env ANDROID_USER_HOME=/tmp/home/.android --workdir /workspace \
             --entrypoint /bin/bash "$ANDROID_SANDBOX_IMAGE" -euo pipefail -c "$(cat <<'ANDROID_BUILD_SCRIPT'
@@ -332,9 +373,20 @@ jobs:
               fi
               "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "${apks[0]}" | grep -Eq "^package: name=.com\\.palapa\\.toserba\\.group.[[:space:]]"
               zipinfo -t "${apks[0]}"
-              if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "${apks[0]}" >/tmp/apk-signature-check.txt 2>&1; then
-                echo "Signed APK output is prohibited in Android staging."; exit 1
-              fi
+              "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "${apks[0]}" > /tmp/apk-signature-check.txt
+              grep -Eiq "Signer #1 certificate SHA-256 digest: e49ef8e960660e47fa457f9541e4270209906c290d38fde9e7017ae99cfc2c6a" /tmp/apk-signature-check.txt || {
+                echo "APK was not signed by the verified production certificate."; exit 1;
+              }
+              badging="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "${apks[0]}")"
+              printf '%s\n' "$badging" | grep -Eq "^package: name='com\.palapa\.toserba\.group' "
+              version_code="$(printf '%s\n' "$badging" | sed -n "s/^package:.*versionCode='\([0-9][0-9]*\)'.*/\1/p" | head -n1)"
+              [[ -n "$version_code" ]] && (( version_code > 39 )) || {
+                echo "APK versionCode must exceed the known production baseline 39."; exit 1;
+              }
+              printf '%s\n' "$version_code" > /output/release.apk.version-code
+              echo "ANDROID_PRODUCTION_SIGNATURE=PASS"
+              echo "ANDROID_PACKAGE_IDENTITY=PASS"
+              echo "ANDROID_VERSION_CODE=$version_code"
               cp "${apks[0]}" /output/release.apk
               sha256sum /output/release.apk > /output/release.apk.sha256
               stat -c '%s' /output/release.apk > /output/release.apk.bytes
@@ -490,7 +542,7 @@ jobs:
                  "B2 object: "+str(value["object_key"]),
                  "APK SHA-256: "+str(value["sha256"]),
                  "APK bytes: "+str(value["byte_length"]),
-                 "APK signing: **UNSIGNED** — production signing keys were not used; a separate approved signing step is required before installation.",
+                 "APK signing: **PRODUCTION CERTIFICATE VERIFIED** — certificate SHA-256 E49EF8E960660E47FA457F9541E4270209906C290D38FDE9E7017AE99CFC2C6A.",
                  "Independent B2 read-back: **PASS**",
                  "Build Center job status: **succeeded**",
                  "Production release/deployment: **not performed**"]

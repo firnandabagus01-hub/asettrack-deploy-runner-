@@ -1581,7 +1581,7 @@ test("Android multipart finalize requires every verified part and independent B2
   assert.equal(readbackArgs.parts[0].partNumber,1);
   assert.equal(readbackArgs.expectedBytes,4);
   assert.equal(readbackArgs.expectedSha256,expectedSha);
-  assert.equal(finishCalled,false);
+  assert.equal(finishCalled,true, "finalize attempts B2 finish first and accepts an already-finished object only after read-back verifies it");
   assert.ok(seen.some(sql=>sql.includes("SET status='finishing'")));
   assert.ok(seen.some(sql=>sql.includes("SET status='verified'")));
 });

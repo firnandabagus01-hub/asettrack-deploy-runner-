@@ -274,6 +274,7 @@ jobs:
         shell: bash
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEYSTORE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
@@ -292,11 +293,11 @@ jobs:
             --mount "type=bind,src=$work/gradle-dist,dst=/opt/gradle,readonly" \
             --mount "type=bind,src=$work/gradle-home,dst=/gradle-home" \
             --mount "type=bind,src=$work/output,dst=/output" \
-            --mount "type=bind,src=$work/production-signing.jks,dst=/run/signing/production.jks,readonly" \
+            --mount "type=bind,src=$work/production-signing.jks,dst=/workspace/.devstudio-production.jks,readonly" \
             --env ANDROID_HOME=/opt/android-sdk-linux \
             --env GRADLE_USER_HOME=/gradle-home \
-            --env KEYSTORE_PATH=/run/signing/production.jks \
-            --env KEYSTORE_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD" \
+            --env KEYSTORE_PATH=/workspace/.devstudio-production.jks \
+            --env KEYSTORE_STORE_PASSWORD \
             --env ANDROID_KEY_PASSWORD \
             --env ANDROID_KEY_ALIAS \
             --env JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=/tmp/sqlite-native \
